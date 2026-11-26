@@ -105,7 +105,7 @@ function getConfiguredUsers(): ConfiguredUser[] {
 }
 
 // برای جلوگیری از افشای وجود نام کاربری با زمان پاسخ.
-const DUMMY_HASH = 'scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$' + Buffer.alloc(64).toString('base64');
+const DUMMY_HASH = 'scrypt:16384:8:1:AAAAAAAAAAAAAAAAAAAAAA==:' + Buffer.alloc(64).toString('base64');
 
 export function verifyCredentials(username: string, password: string): AuthUser | null {
   const users = getConfiguredUsers();

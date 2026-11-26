@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { hashPassword, verifyPasswordHash } from '../lib/passwords';
+import { hashPassword, isPasswordHash, verifyPasswordHash } from '../lib/passwords';
 import { LoginRateLimiter } from '../lib/rate-limit';
 import {
   createSessionToken,
@@ -28,7 +28,10 @@ function project(id: string, name: string, extra: Partial<PortalProject> = {}): 
 
 test('scrypt password hashes verify and reject wrong passwords', () => {
   const hash = hashPassword('S3cret!pass', { N: 1024, r: 8, p: 1 });
-  assert.ok(hash.startsWith('scrypt$1024$'));
+  assert.ok(hash.startsWith('scrypt:1024:'));
+  const legacy = hash.replace(/:/g, '$');
+  assert.ok(isPasswordHash(legacy));
+  assert.ok(verifyPasswordHash('S3cret!pass', legacy));
   assert.equal(verifyPasswordHash('S3cret!pass', hash), true);
   assert.equal(verifyPasswordHash('wrong', hash), false);
   assert.equal(verifyPasswordHash('S3cret!pass', 'plain-text'), false);
