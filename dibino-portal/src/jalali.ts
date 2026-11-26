@@ -201,7 +201,11 @@ export function attachJalaliPicker(root: Document | HTMLElement = document): () 
 
   const onFocusIn = (event: Event) => {
     const target = event.target as HTMLElement | null;
-    if (!(target instanceof HTMLInputElement) || !target.hasAttribute('data-jalali-date')) return;
+    if (!(target instanceof HTMLInputElement) || !target.hasAttribute('data-jalali-date')) {
+      // با رفتن فوکوس به فیلد دیگر (مثلاً با Tab) تقویم بسته شود و روی دکمه‌ها نیفتد.
+      if (popover && target && !popover.contains(target)) close();
+      return;
+    }
     activeInput = target;
     const parsedIso = jalaliStringToIso(target.value);
     const refIso = parsedIso || getTodayIsoTehran();
