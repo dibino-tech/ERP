@@ -1,0 +1,185 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { hashPassword, verifyPasswordHash } from '../lib/passwords';
+import { LoginRateLimiter } from '../lib/rate-limit';
+import {
+  createSessionToken,
+  parseConfiguredUsers,
+  resolveRole,
+  revokeSessionToken,
+  verifyCredentials,
+  verifySessionToken,
+} from '../lib/auth';
+import { getWorkspaceRepository, WorkspaceConflictError } from '../lib/storage';
+import { createEmptyWorkspace, mergeWorkspaces, needsAttention, normalizeWorkspacePayload, stageToStatus } from '../src/workspace-config';
+import { validateWorkspace } from '../src/workspace-schema';
+import type { PortalProject, WorkspacePayload } from '../src/types';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-test-'));
+process.env.DATA_DIR = tmp;
+process.env.AUTH_SESSION_SECRET = 'unit-test-secret-0123456789abcdef-0123456789';
+
+function project(id: string, name: string, extra: Partial<PortalProject> = {}): PortalProject {
+  return normalizeWorkspacePayload({ projects: [{ id, name, stage: 'in-progress', ...extra }] }).projects[0] as PortalProject;
+}
+
+test('scrypt password hashes verify and reject wrong passwords', () => {
+  const hash = hashPassword('S3cret!pass', { N: 1024, r: 8, p: 1 });
+  assert.ok(hash.startsWith('scrypt$1024$'));
+  assert.equal(verifyPasswordHash('S3cret!pass', hash), true);
+  assert.equal(verifyPasswordHash('wrong', hash), false);
+  assert.equal(verifyPasswordHash('S3cret!pass', 'plain-text'), false);
+});
+
+test('users: hashed + legacy plain passwords, roles enforced from config', () => {
+  const hash = hashPassword('hashed-pass', { N: 1024, r: 8, p: 1 });
+  process.env.PORTAL_USERS_JSON = JSON.stringify([
+    { username: 'boss', passwordHash: hash, displayName: 'مدیر', role: 'admin' },
+    { username: 'old', password: 'plain-pass', role: 'مدیر سامانه' },
+    { username: 'guest', password: 'guest-pass', role: 'something-else' },
+  ]);
+  assert.equal(verifyCredentials('boss', 'hashed-pass')?.role, 'admin');
+  assert.equal(verifyCredentials('BOSS', 'nope'), null);
+  assert.equal(verifyCredentials('old', 'plain-pass')?.role, 'admin');
+  assert.equal(verifyCredentials('guest', 'guest-pass')?.role, 'viewer');
+  assert.equal(verifyCredentials('nobody', 'x'), null);
+  assert.equal(resolveRole('editor', 'x'), 'editor');
+  assert.equal(parseConfiguredUsers('[{"username":"no-pass"}]').length, 0);
+});
+
+test('no default admin without explicit AUTH_DEV_FALLBACK', () => {
+  const saved = process.env.PORTAL_USERS_JSON;
+  delete process.env.PORTAL_USERS_JSON;
+  delete process.env.AUTH_DEV_FALLBACK;
+  assert.throws(() => verifyCredentials('admin', 'ChangeMe@1405'));
+  process.env.AUTH_DEV_FALLBACK = '1';
+  assert.equal(verifyCredentials('admin', 'ChangeMe@1405')?.role, 'admin');
+  delete process.env.AUTH_DEV_FALLBACK;
+  process.env.PORTAL_USERS_JSON = saved;
+});
+
+test('logout revokes the session server-side', () => {
+  const token = createSessionToken({ username: 'boss', displayName: 'مدیر', role: 'admin', roleLabel: 'مدیر سامانه' });
+  assert.equal(verifySessionToken(token)?.username, 'boss');
+  revokeSessionToken(token);
+  assert.equal(verifySessionToken(token), null);
+  const other = createSessionToken({ username: 'boss', displayName: 'مدیر', role: 'admin', roleLabel: 'مدیر سامانه' });
+  assert.equal(verifySessionToken(other)?.username, 'boss');
+  assert.ok(fs.existsSync(path.join(tmp, 'revoked-sessions.json')));
+});
+
+test('login rate limiter locks per IP+username and per IP', () => {
+  const rl = new LoginRateLimiter({ windowMs: 60000, maxPerUser: 3, maxPerIp: 5 });
+  const t = 1_000_000;
+  for (let i = 0; i < 3; i += 1) rl.recordFailure('1.1.1.1', 'boss', t);
+  assert.ok(rl.retryAfter('1.1.1.1', 'boss', t) > 0);
+  assert.equal(rl.retryAfter('1.1.1.1', 'other', t), 0);
+  rl.recordFailure('1.1.1.1', 'a', t);
+  rl.recordFailure('1.1.1.1', 'b', t);
+  assert.ok(rl.retryAfter('1.1.1.1', 'fresh', t) > 0, 'IP-wide lock');
+  assert.equal(rl.retryAfter('2.2.2.2', 'boss', t), 0);
+  assert.equal(rl.retryAfter('1.1.1.1', 'boss', t + 61000), 0, 'lock expires');
+});
+
+test('file storage: optimistic concurrency rejects stale writes (no silent overwrite)', async () => {
+  const repo = getWorkspaceRepository();
+  const start = await repo.read();
+  assert.equal(start.revision, 0);
+  const a = structuredClone(start);
+  a.projects.push(project('pa', 'پروژهٔ A'));
+  const savedA = await repo.write(a, 0);
+  assert.equal(savedA.revision, 1);
+  const b = structuredClone(start);
+  b.projects.push(project('pb', 'پروژهٔ B'));
+  await assert.rejects(repo.write(b, 0), (e: unknown) => e instanceof WorkspaceConflictError && e.current.revision === 1);
+  const after = await repo.read();
+  assert.deepEqual(after.projects.map((p) => p.id), ['pa']);
+});
+
+test('parallel writes with the same base: exactly one wins', async () => {
+  const repo = getWorkspaceRepository();
+  const base = await repo.read();
+  const results = await Promise.allSettled(
+    [1, 2, 3].map((n) => {
+      const ws = structuredClone(base);
+      ws.projects.push(project(`par-${n}`, `موازی ${n}`));
+      return repo.write(ws, base.revision);
+    }),
+  );
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+});
+
+test('three-way merge keeps both users\' new projects and reports real conflicts', () => {
+  const base = createEmptyWorkspace();
+  base.projects = [project('p1', 'مشترک')];
+  base.revision = 3;
+  const mine: WorkspacePayload = structuredClone(base);
+  mine.projects.push(project('mine', 'مال من'));
+  const theirs: WorkspacePayload = structuredClone(base);
+  theirs.projects.push(project('theirs', 'مال دیگری'));
+  theirs.revision = 4;
+  const { merged, conflicts } = mergeWorkspaces(base, mine, theirs);
+  assert.deepEqual(merged.projects.map((p) => p.id).sort(), ['mine', 'p1', 'theirs']);
+  assert.equal(conflicts.length, 0);
+  assert.equal(merged.revision, 4);
+
+  const mine2 = structuredClone(base);
+  (mine2.projects[0] as PortalProject).name = 'نام من';
+  const theirs2 = structuredClone(base);
+  (theirs2.projects[0] as PortalProject).name = 'نام دیگری';
+  const r2 = mergeWorkspaces(base, mine2, theirs2);
+  assert.deepEqual(r2.conflicts, ['project:p1']);
+  assert.equal(r2.merged.projects[0]?.name, 'نام دیگری');
+
+  const mine3 = structuredClone(base);
+  mine3.projects = [];
+  const r3 = mergeWorkspaces(base, mine3, structuredClone(base));
+  assert.equal(r3.merged.projects.length, 0, 'local delete applies when remote untouched');
+});
+
+test('schema validation rejects bad nested data and enforces limits', () => {
+  const ws = createEmptyWorkspace();
+  ws.projects = [project('p1', 'سالم')];
+  assert.equal(validateWorkspace(ws).ok, true);
+  const bad = structuredClone(ws) as unknown as { projects: Array<Record<string, unknown>> };
+  (bad.projects[0] as Record<string, unknown>).milestoneDetails = [{ id: 'm', title: '', status: 'weird' }];
+  const res = validateWorkspace(bad);
+  assert.equal(res.ok, false);
+  if (!res.ok) assert.ok(res.issues.some((i) => i.path.startsWith('projects.0.milestoneDetails.0')));
+  const tooMany = structuredClone(ws);
+  tooMany.labels = Array.from({ length: 201 }, (_, i) => ({ name: `l${i}`, color: 'red' }));
+  assert.equal(validateWorkspace(tooMany).ok, false);
+  const js = structuredClone(ws);
+  (js.projects[0] as PortalProject).logoUrl = 'javascript:alert(1)';
+  assert.equal(validateWorkspace(js).ok, false);
+});
+
+test('normalizer repairs malformed nested records instead of crashing the UI', () => {
+  const ws = normalizeWorkspacePayload({
+    projects: [
+      {
+        id: 'p',
+        name: 'x',
+        milestoneDetails: [{ title: 'بدون فیلد' }, 'junk', null, { id: 'm2', title: '' }],
+        meetings: [{ id: 'mt', title: 'جلسه', attendees: 'not-an-array' }],
+        history: [{ id: 'h', title: 'رویداد', at: 'not-a-date' }],
+      },
+    ],
+  });
+  const p = ws.projects[0] as PortalProject;
+  assert.equal(p.milestoneDetails.length, 1);
+  assert.equal(p.milestoneDetails[0]?.customerDeadline, '');
+  assert.deepEqual(p.meetings[0]?.attendees, []);
+  assert.equal(p.history[0]?.at, '');
+});
+
+test('paused is its own status and does not count as attention', () => {
+  assert.equal(stageToStatus('paused'), 'paused');
+  const paused = project('p', 'متوقف', { stage: 'paused', finalDeadline: '2020-01-01' });
+  assert.equal(needsAttention(paused, '2026-11-27'), false);
+  const late = project('q', 'دیرکرد', { finalDeadline: '2026-01-01' });
+  assert.equal(needsAttention(late, '2026-11-27'), true);
+});

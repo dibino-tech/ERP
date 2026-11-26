@@ -97,7 +97,7 @@ test('Empty workspace contains zero hardcoded labels, clients, or projects', () 
 });
 
 test('Session token verifies valid user and rejects tampered tokens', () => {
-  const token = createSessionToken({ username: 'admin', displayName: 'مدیر پروژه', role: 'admin' });
+  const token = createSessionToken({ username: 'admin', displayName: 'مدیر پروژه', role: 'admin', roleLabel: 'مدیر سامانه' });
   const verified = verifySessionToken(token);
   assert.equal(verified?.username, 'admin');
   assert.equal(verified?.displayName, 'مدیر پروژه');

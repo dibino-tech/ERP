@@ -11,12 +11,36 @@ export interface WorkspaceResponse {
   storageMode: 'file' | 'remote-api';
 }
 
+/** خطای قابل‌نمایش؛ fields برای نمایش خطا زیر هر فیلد است. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly fields: Record<string, string> = {},
+    readonly code = '',
+  ) {
+    super(message);
+  }
+}
+
+export class ConflictError extends Error {
+  constructor(readonly current: WorkspacePayload) {
+    super('CONFLICT');
+  }
+}
+
+async function readJson(res: Response): Promise<Record<string, unknown>> {
+  try {
+    return (await res.json()) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
 export async function fetchSession(): Promise<SessionState> {
   const res = await fetch('/api/auth/me', { cache: 'no-store' });
-  const data = (await res.json()) as SessionState;
-  if (!res.ok) {
-    return { authenticated: false, devMode: Boolean(data.devMode) };
-  }
+  const data = (await readJson(res)) as unknown as SessionState;
+  if (!res.ok) return { authenticated: false, devMode: Boolean(data.devMode) };
   return data;
 }
 
@@ -26,11 +50,15 @@ export async function loginRequest(username: string, password: string): Promise<
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),
   });
-  const data = (await res.json()) as { user?: AuthUser; error?: string };
+  const data = await readJson(res);
   if (!res.ok || !data.user) {
-    throw new Error(data.error || 'ورود ناموفق بود.');
+    throw new ApiError(
+      res.status,
+      typeof data.error === 'string' ? data.error : 'ورود ناموفق بود.',
+      (data.fields as Record<string, string>) || {},
+    );
   }
-  return data.user;
+  return data.user as AuthUser;
 }
 
 export async function logoutRequest(): Promise<void> {
@@ -39,28 +67,28 @@ export async function logoutRequest(): Promise<void> {
 
 export async function fetchWorkspace(): Promise<WorkspaceResponse> {
   const res = await fetch('/api/workspace', { cache: 'no-store' });
-  if (res.status === 401) {
-    throw new Error('UNAUTHORIZED');
-  }
-  const data = (await res.json()) as WorkspaceResponse & { error?: string };
+  if (res.status === 401) throw new Error('UNAUTHORIZED');
+  const data = (await readJson(res)) as unknown as WorkspaceResponse & { error?: string };
   if (!res.ok || !data.workspace) {
     throw new Error(data.error || 'بارگذاری فضای کاری ناموفق بود.');
   }
   return data;
 }
 
-export async function saveWorkspaceApi(payload: WorkspacePayload): Promise<WorkspaceResponse> {
+export async function saveWorkspaceApi(
+  payload: WorkspacePayload,
+  baseRevision: number,
+): Promise<WorkspaceResponse> {
   const res = await fetch('/api/workspace', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ workspace: payload, baseRevision }),
   });
-  if (res.status === 401) {
-    throw new Error('UNAUTHORIZED');
-  }
-  const data = (await res.json()) as WorkspaceResponse & { error?: string };
+  if (res.status === 401) throw new Error('UNAUTHORIZED');
+  const data = (await readJson(res)) as unknown as WorkspaceResponse & { error?: string; code?: string };
+  if (res.status === 409 && data.workspace) throw new ConflictError(data.workspace);
   if (!res.ok || !data.workspace) {
-    throw new Error(data.error || 'ذخیره‌سازی در سرور ناموفق بود.');
+    throw new ApiError(res.status, data.error || 'ذخیره‌سازی در سرور ناموفق بود.', {}, data.code || '');
   }
   return data;
 }

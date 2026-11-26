@@ -25,9 +25,12 @@ import {
 } from './sanitize';
 import {
   createEmptyWorkspace,
+  mergeWorkspaces,
+  needsAttention,
   stageToStatus,
 } from './workspace-config';
 import {
+  ConflictError,
   fetchSession,
   fetchWorkspace,
   loginRequest,
@@ -106,14 +109,14 @@ export function initPortal(): () => void {
   const syncBadge = mustEl<HTMLElement>('#sync-status-badge');
   const footerSyncStatus = mustEl<HTMLElement>('#footer-sync-status');
 
-  const toast = (msg: string): void => {
+  const toast = (msg: string, duration = 2800): void => {
     const node = document.querySelector<HTMLElement>('#toast');
     const text = node?.querySelector('b');
     if (!node || !text) return;
     text.textContent = msg;
     node.classList.add('show');
     if (toastTimer !== undefined) window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => node.classList.remove('show'), 2800);
+    toastTimer = window.setTimeout(() => node.classList.remove('show'), duration);
   };
 
   const setSyncIndicator = (status: 'synced' | 'saving' | 'error'): void => {
@@ -130,17 +133,62 @@ export function initPortal(): () => void {
     }
   };
 
+  /** آخرین نسخه‌ای که سرور تأیید کرده؛ مبنای ادغام سه‌طرفه هنگام تعارض. */
+  let serverBase: WorkspacePayload = structuredClone(workspace);
+  let dirty = false;
+
+  const isReadOnly = (): boolean => currentUser?.role === 'viewer';
+
+  const applyServerWorkspace = (next: WorkspacePayload): void => {
+    workspace = structuredClone(next);
+    serverBase = structuredClone(next);
+  };
+
+  const flushSave = async (): Promise<void> => {
+    for (let attempt = 0; attempt < 3 && dirty; attempt += 1) {
+      dirty = false;
+      const snapshot: WorkspacePayload = structuredClone(workspace);
+      try {
+        const res = await saveWorkspaceApi(snapshot, serverBase.revision);
+        storageMode = res.storageMode;
+        serverBase = structuredClone(res.workspace);
+        workspace.revision = res.workspace.revision;
+        workspace.updatedAt = res.workspace.updatedAt;
+        setSyncIndicator('synced');
+        return;
+      } catch (reason: unknown) {
+        if (!(reason instanceof ConflictError)) throw reason;
+        // کاربر دیگری هم‌زمان ذخیره کرده: تغییرات ما روی نسخهٔ جدید سرور ادغام می‌شود.
+        const { merged, conflicts } = mergeWorkspaces(serverBase, workspace, reason.current);
+        workspace = merged;
+        serverBase = structuredClone(reason.current);
+        refreshAll();
+        if (conflicts.length) {
+          toast(
+            `هم‌زمان کاربر دیگری ${toPersianDigits(conflicts.length)} مورد مشترک را تغییر داده بود؛ برای آن موارد نسخهٔ سرور نگه داشته شد.`,
+            6000,
+          );
+        } else {
+          toast('تغییرات کاربر دیگر دریافت و با تغییرات شما ادغام شد.');
+        }
+        dirty = JSON.stringify(merged) !== JSON.stringify(reason.current);
+      }
+    }
+    if (!dirty) setSyncIndicator('synced');
+  };
+
   const persistWorkspace = (): void => {
     if (!currentUser) return;
-    workspace.updatedAt = new Date().toISOString();
+    if (isReadOnly()) {
+      toast('حساب شما فقط اجازهٔ مشاهده دارد؛ تغییرات ذخیره نمی‌شود.');
+      workspace = structuredClone(serverBase);
+      refreshAll();
+      return;
+    }
+    dirty = true;
     setSyncIndicator('saving');
-    const snapshot: WorkspacePayload = structuredClone(workspace);
     saveQueue = saveQueue
-      .then(async () => {
-        const res = await saveWorkspaceApi(snapshot);
-        storageMode = res.storageMode;
-        setSyncIndicator('synced');
-      })
+      .then(flushSave)
       .catch((reason: unknown) => {
         setSyncIndicator('error');
         if (reason instanceof Error && reason.message === 'UNAUTHORIZED') {
@@ -150,6 +198,20 @@ export function initPortal(): () => void {
         toast(reason instanceof Error ? reason.message : 'ذخیره‌سازی در سرور ناموفق بود.');
       });
   };
+
+  /** دریافت دوره‌ای تغییرات دیگران وقتی کاربر در حال ویرایش نیست. */
+  const pollTimer = window.setInterval(() => {
+    if (!currentUser || dirty || document.hidden) return;
+    const active = document.activeElement;
+    if (active && active.closest('form')) return;
+    void fetchWorkspace()
+      .then((res) => {
+        if (dirty || res.workspace.revision === serverBase.revision) return;
+        applyServerWorkspace(res.workspace);
+        refreshAll();
+      })
+      .catch(() => undefined);
+  }, 30000);
 
   const applyTheme = (theme: 'light' | 'dark'): void => {
     document.documentElement.dataset.theme = theme;
@@ -189,7 +251,8 @@ export function initPortal(): () => void {
 
   const applyUserToUi = (user: AuthUser | null): void => {
     const displayName = user?.displayName || 'کاربر';
-    const role = user?.role || 'اعضای تیم';
+    const role = user?.roleLabel || 'اعضای تیم';
+    document.documentElement.dataset.readonly = user?.role === 'viewer' ? 'true' : 'false';
     const initial = displayName.slice(0, 1) || 'ک';
     mustEl('#current-user-name').textContent = displayName;
     mustEl('#current-user-role').textContent = role;
@@ -216,8 +279,10 @@ export function initPortal(): () => void {
     );
 
   const labelTone = (p: PortalProject): string =>
-    p.status === 'attention'
+    needsAttention(p)
       ? 'label-attention'
+      : p.status === 'paused'
+        ? 'label-muted'
       : p.status === 'planning'
         ? 'label-plan'
         : p.status === 'done'
@@ -242,7 +307,7 @@ export function initPortal(): () => void {
           : !isArchived &&
             (currentFilter === 'all' ||
               (currentFilter === 'active' && p.status === 'progress') ||
-              (currentFilter === 'attention' && p.status === 'attention') ||
+              (currentFilter === 'attention' && needsAttention(p)) ||
               (currentFilter === 'done' && p.status === 'done'));
       if (!match) return false;
       if (!q) return true;
@@ -256,7 +321,7 @@ export function initPortal(): () => void {
     const activeRecords = workspace.projects.filter((p) => p.recordStatus !== 'archived');
     const active = activeRecords.filter((p) => p.status !== 'done');
     const progress = activeRecords.filter((p) => p.status === 'progress');
-    const attention = activeRecords.filter((p) => p.status === 'attention');
+    const attention = activeRecords.filter((p) => needsAttention(p));
     const done = activeRecords.filter((p) => p.status === 'done');
     const archived = workspace.projects.filter((p) => p.recordStatus === 'archived');
     const totalMilestones = activeRecords.reduce((sum, p) => sum + p.milestoneDetails.length, 0);
@@ -341,7 +406,7 @@ export function initPortal(): () => void {
         </div>
         <div class="card-footer">
           <span class="card-team"><span class="team-avatar">${escapeHtml(ownerInitial)}</span>${escapeHtml(ownerLabel)}</span>
-          <span class="card-date ${p.status === 'attention' ? 'warning' : ''}">◷ ${escapeHtml(dueLabel)}</span>
+          <span class="card-date ${needsAttention(p) ? 'warning' : ''}">◷ ${escapeHtml(dueLabel)}</span>
         </div>
       `;
 
@@ -394,8 +459,7 @@ export function initPortal(): () => void {
       .filter(
         (p) =>
           p.recordStatus !== 'archived' &&
-          (p.status === 'attention' ||
-            (Boolean(p.finalDeadline) && p.finalDeadline < todayIso && p.status !== 'done')),
+          needsAttention(p, todayIso),
       )
       .slice(0, 4);
     const icons = ['◷', '⌁', '!'];
@@ -449,12 +513,12 @@ export function initPortal(): () => void {
           .map(
             ({ p, title, dueIso }) => `
           <div class="milestone-item" data-id="${escapeHtml(p.id)}">
-            <span class="milestone-dot ${p.status === 'attention' ? 'orange' : ''}"></span>
+            <span class="milestone-dot ${needsAttention(p) ? 'orange' : ''}"></span>
             <div class="milestone-info">
               <b>${escapeHtml(title)}</b>
               <small>${escapeHtml(p.name)}</small>
             </div>
-            <span class="milestone-date ${p.status === 'attention' ? 'soon' : ''}">${escapeHtml(dueIso ? formatJalaliHuman(dueIso) : 'بدون ددلاین')}</span>
+            <span class="milestone-date ${needsAttention(p) ? 'soon' : ''}">${escapeHtml(dueIso ? formatJalaliHuman(dueIso) : 'بدون ددلاین')}</span>
           </div>`,
           )
           .join('')
@@ -938,7 +1002,7 @@ export function initPortal(): () => void {
   const loadAuthenticatedWorkspace = async (): Promise<void> => {
     try {
       const res = await fetchWorkspace();
-      workspace = res.workspace;
+      applyServerWorkspace(res.workspace);
       storageMode = res.storageMode;
       authBackdrop.hidden = true;
       setSyncIndicator('synced');
@@ -1381,6 +1445,7 @@ export function initPortal(): () => void {
 
   return () => {
     detachJalali();
+    window.clearInterval(pollTimer);
     document.removeEventListener('keydown', onKeyDown);
     if (toastTimer !== undefined) window.clearTimeout(toastTimer);
   };
