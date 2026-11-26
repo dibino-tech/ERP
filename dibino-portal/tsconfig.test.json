@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "lib": [
+      "ES2022",
+      "DOM"
+    ],
+    "outDir": ".test-dist",
+    "rootDir": ".",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": false
+  },
+  "include": [
+    "src/sanitize.ts",
+    "src/jalali.ts",
+    "src/types.ts",
+    "src/project-domain.ts",
+    "src/workspace-config.ts",
+    "lib/auth.ts",
+    "tests/**/*.ts"
+  ]
+}
