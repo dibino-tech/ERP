@@ -9,3 +9,6 @@ data/
 !.env.local.example
 npm-debug.log*
 *.tsbuildinfo
+e2e/.data/
+test-results/
+playwright-report/

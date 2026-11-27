@@ -19,6 +19,7 @@ process.env.PORTAL_USERS_JSON = JSON.stringify([
 const login = require('../app/api/auth/login/route') as typeof import('../app/api/auth/login/route');
 const logout = require('../app/api/auth/logout/route') as typeof import('../app/api/auth/logout/route');
 const ws = require('../app/api/workspace/route') as typeof import('../app/api/workspace/route');
+const dash = require('../app/api/dashboard/route') as typeof import('../app/api/dashboard/route');
 
 const BASE = 'http://portal.test';
 const req = (url: string, init: { method?: string; body?: string; headers?: Record<string, string> } = {}) =>
@@ -196,4 +197,34 @@ test('role-scoped workspace: developer sees only own data and cannot clobber hid
   // تغییر اعضا فقط برای مدیر
   const bad3 = { ...structuredClone(again.workspace), members: [] };
   assert.equal((await put(dev, bad3, again.workspace.revision)).status, 403);
+});
+
+test('dashboard API: developer gets a personal dashboard without hidden projects; admin sees all', async () => {
+  // داده از آزمون قبلی (p-own، p-task، p-hidden) باقی است
+  const dev = await signIn('dev', 'dev-pass-1', '5.5.5.3');
+  const admin = await signIn('ad', 'ad-pass-1', '5.5.5.4');
+  const anon = await dash.GET(req('/api/dashboard'));
+  assert.equal(anon.status, 401);
+
+  const devRes = await dash.GET(req('/api/dashboard', { headers: { cookie: dev } }));
+  assert.equal(devRes.status, 200);
+  const devText = await devRes.text();
+  assert.ok(!devText.includes('p-hidden') && !devText.includes('خیلی محرمانه'));
+  const devBody = JSON.parse(devText) as { view: string; dashboard: { projects: Array<{ id: string; partial: boolean }>; kpis: { openActions: number }; recentActions: Array<{ id: string }> } };
+  assert.equal(devBody.view, 'mine');
+  assert.deepEqual(devBody.dashboard.projects.map((p) => p.id).sort(), ['p-own', 'p-task']);
+  assert.equal(devBody.dashboard.projects.find((p) => p.id === 'p-task')?.partial, true);
+  assert.deepEqual(devBody.dashboard.recentActions.map((a) => a.id), ['a2']);
+  assert.equal(devBody.dashboard.kpis.openActions, 1);
+
+  // کاربر عادی نمی‌تواند با view=all نمای کل را بگیرد
+  const devAll = (await (await dash.GET(req('/api/dashboard?view=all', { headers: { cookie: dev } }))).json()) as { view: string };
+  assert.equal(devAll.view, 'mine');
+
+  const adminBody = (await (await dash.GET(req('/api/dashboard', { headers: { cookie: admin } }))).json()) as { view: string; dashboard: { projects: Array<{ id: string }>; kpis: { openActions: number } } };
+  assert.equal(adminBody.view, 'all');
+  assert.equal(adminBody.dashboard.projects.length, 3);
+  assert.equal(adminBody.dashboard.kpis.openActions, 4);
+  const filtered = (await (await dash.GET(req('/api/dashboard?stage=prd', { headers: { cookie: admin } }))).json()) as { dashboard: { projects: Array<{ id: string }> } };
+  assert.deepEqual(filtered.dashboard.projects.map((p) => p.id), ['p-hidden']);
 });
