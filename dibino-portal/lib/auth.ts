@@ -1,99 +1,206 @@
 import crypto from 'node:crypto';
 import type { NextRequest } from 'next/server';
-import type { AuthUser } from '../src/types';
+import type { AuthUser, UserRole } from '../src/types';
+import { isPasswordHash, safeEqual, verifyPasswordHash } from './passwords';
+import { isSessionRevoked, revokeSession } from './session-store';
 
 export const SESSION_COOKIE_NAME = 'portal_session';
-const SESSION_TTL_SECONDS = 60 * 60 * 12;
+export const SESSION_TTL_SECONDS = 60 * 60 * 12;
+
+const ROLE_LABELS: Record<UserRole, string> = {
+  admin: 'مدیر سامانه',
+  editor: 'ویرایشگر',
+  viewer: 'فقط مشاهده',
+};
+
+/** نقش‌های قدیمی که فقط متن نمایشی بودند. */
+const LEGACY_ROLE_MAP: Record<string, UserRole> = {
+  'مدیر سامانه': 'admin',
+  'مدیر': 'admin',
+  'ویرایشگر': 'editor',
+  'فقط مشاهده': 'viewer',
+};
 
 interface ConfiguredUser extends AuthUser {
-  password: string;
+  password?: string;
+  passwordHash?: string;
+}
+
+const warned = new Set<string>();
+function warnOnce(key: string, message: string): void {
+  if (warned.has(key)) return;
+  warned.add(key);
+  console.warn(`[auth] ${message}`);
 }
 
 function getSessionSecret(): string {
   const secret = process.env.AUTH_SESSION_SECRET?.trim();
-  if (secret && secret.length >= 16) return secret;
+  if (secret && secret.length >= 16) {
+    if (secret.length < 32) warnOnce('secret', 'AUTH_SESSION_SECRET is shorter than 32 characters; use a longer random value.');
+    return secret;
+  }
   if (process.env.NODE_ENV === 'production') {
-    throw new Error('AUTH_SESSION_SECRET must be set (min 16 chars) in production.');
+    throw new Error('AUTH_SESSION_SECRET must be set (min 16, recommended 32+ chars) in production.');
   }
   return 'dev-only-insecure-session-secret-change-me';
 }
 
-function getConfiguredUsers(): ConfiguredUser[] {
-  const raw = process.env.PORTAL_USERS_JSON?.trim();
-  if (raw) {
-    const parsed = JSON.parse(raw) as ConfiguredUser[];
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-  }
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('PORTAL_USERS_JSON must be configured in production.');
-  }
-  return [
-    {
-      username: 'admin',
-      password: 'ChangeMe@1405',
-      displayName: 'مدیر پروژه',
-      role: 'مدیر سامانه',
-    },
-  ];
+export function isDevFallbackEnabled(): boolean {
+  return process.env.NODE_ENV !== 'production' && process.env.AUTH_DEV_FALLBACK === '1';
 }
 
-function safeCompare(a: string, b: string): boolean {
-  const aBuf = Buffer.from(a, 'utf8');
-  const bBuf = Buffer.from(b, 'utf8');
-  if (aBuf.length !== bBuf.length) return false;
-  return crypto.timingSafeEqual(aBuf, bBuf);
+export function resolveRole(raw: unknown, username: string): UserRole {
+  const value = String(raw ?? '').trim();
+  if (value === 'admin' || value === 'editor' || value === 'viewer') return value;
+  const legacy = LEGACY_ROLE_MAP[value];
+  if (legacy) {
+    warnOnce(`role:${username}`, `user "${username}" uses legacy role label "${value}"; mapped to "${legacy}". Use role: admin|editor|viewer.`);
+    return legacy;
+  }
+  warnOnce(`role:${username}`, `user "${username}" has unknown role "${value}"; treated as read-only viewer.`);
+  return 'viewer';
 }
+
+export function parseConfiguredUsers(raw: string | undefined): ConfiguredUser[] {
+  if (!raw?.trim()) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('PORTAL_USERS_JSON is not valid JSON.');
+  }
+  if (!Array.isArray(parsed)) throw new Error('PORTAL_USERS_JSON must be a JSON array.');
+  return parsed
+    .filter((u): u is Record<string, unknown> => Boolean(u && typeof u === 'object'))
+    .map((u) => {
+      const username = String(u.username ?? '').trim();
+      const role = resolveRole(u.role, username);
+      return {
+        username,
+        displayName: String(u.displayName ?? username).trim() || username,
+        role,
+        roleLabel: String(u.roleLabel ?? '').trim() || ROLE_LABELS[role],
+        password: typeof u.password === 'string' ? u.password : undefined,
+        passwordHash: typeof u.passwordHash === 'string' ? u.passwordHash : undefined,
+      };
+    })
+    .filter((u) => u.username && (u.password || u.passwordHash));
+}
+
+function getConfiguredUsers(): ConfiguredUser[] {
+  const users = parseConfiguredUsers(process.env.PORTAL_USERS_JSON);
+  if (users.length) return users;
+  if (isDevFallbackEnabled()) {
+    return [
+      {
+        username: 'admin',
+        displayName: 'مدیر محیط توسعه',
+        role: 'admin',
+        roleLabel: ROLE_LABELS.admin,
+        password: 'ChangeMe@1405',
+      },
+    ];
+  }
+  throw new Error('PORTAL_USERS_JSON must be configured (or AUTH_DEV_FALLBACK=1 in development).');
+}
+
+// برای جلوگیری از افشای وجود نام کاربری با زمان پاسخ.
+const DUMMY_HASH = 'scrypt:16384:8:1:AAAAAAAAAAAAAAAAAAAAAA==:' + Buffer.alloc(64).toString('base64');
 
 export function verifyCredentials(username: string, password: string): AuthUser | null {
   const users = getConfiguredUsers();
   const target = users.find((u) => u.username.toLowerCase() === username.trim().toLowerCase());
-  if (!target) return null;
-  if (!safeCompare(target.password, password)) return null;
+  if (!target) {
+    verifyPasswordHash(password, DUMMY_HASH);
+    return null;
+  }
+  let ok = false;
+  if (target.passwordHash) {
+    if (!isPasswordHash(target.passwordHash)) {
+      warnOnce(`hash:${target.username}`, `user "${target.username}" has an invalid passwordHash format.`);
+      return null;
+    }
+    ok = verifyPasswordHash(password, target.passwordHash);
+  } else if (target.password) {
+    warnOnce(
+      `plain:${target.username}`,
+      `user "${target.username}" uses a plain-text password; replace it with passwordHash (npm run hash-password).`,
+    );
+    ok = safeEqual(target.password, password);
+  }
+  if (!ok) return null;
   return {
     username: target.username,
     displayName: target.displayName,
     role: target.role,
+    roleLabel: target.roleLabel,
   };
+}
+
+interface TokenPayload extends AuthUser {
+  sid: string;
+  exp: number;
+}
+
+function sign(encoded: string): string {
+  return crypto.createHmac('sha256', getSessionSecret()).update(encoded).digest('base64url');
 }
 
 export function createSessionToken(user: AuthUser): string {
-  const payload = {
-    ...user,
+  const payload: TokenPayload = {
+    username: user.username,
+    displayName: user.displayName,
+    role: user.role,
+    roleLabel: user.roleLabel,
+    sid: crypto.randomBytes(16).toString('base64url'),
     exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = crypto
-    .createHmac('sha256', getSessionSecret())
-    .update(encoded)
-    .digest('base64url');
-  return `${encoded}.${sig}`;
+  return `${encoded}.${sign(encoded)}`;
 }
 
-export function verifySessionToken(token: string | undefined): AuthUser | null {
-  if (!token || !token.includes('.')) return null;
-  const [encoded, sig] = token.split('.');
+function decodeToken(token: string | undefined): TokenPayload | null {
+  if (!token) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts as [string, string];
   if (!encoded || !sig) return null;
-  const expected = crypto
-    .createHmac('sha256', getSessionSecret())
-    .update(encoded)
-    .digest('base64url');
-  if (!safeCompare(sig, expected)) return null;
+  const expected = sign(encoded);
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try {
-    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as AuthUser & {
-      exp: number;
-    };
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as TokenPayload;
     if (!parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) return null;
-    return {
-      username: parsed.username,
-      displayName: parsed.displayName,
-      role: parsed.role,
-    };
+    if (!parsed.sid || typeof parsed.sid !== 'string') return null;
+    return parsed;
   } catch {
     return null;
   }
 }
 
+export function verifySessionToken(token: string | undefined): AuthUser | null {
+  const parsed = decodeToken(token);
+  if (!parsed || isSessionRevoked(parsed.sid)) return null;
+  const role = resolveRole(parsed.role, parsed.username);
+  return {
+    username: parsed.username,
+    displayName: parsed.displayName,
+    role,
+    roleLabel: parsed.roleLabel || ROLE_LABELS[role],
+  };
+}
+
+/** ابطال سمت سرور برای خروج. */
+export function revokeSessionToken(token: string | undefined): void {
+  const parsed = decodeToken(token);
+  if (parsed) revokeSession(parsed.sid, parsed.exp);
+}
+
 export function getRequestUser(request: NextRequest): AuthUser | null {
-  const cookie = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  return verifySessionToken(cookie);
+  return verifySessionToken(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+}
+
+export function canEdit(user: AuthUser): boolean {
+  return user.role === 'admin' || user.role === 'editor';
 }

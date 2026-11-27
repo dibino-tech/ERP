@@ -1,4 +1,8 @@
 import { attachProjectSections } from './project-profile';
+import { clearFormErrors, installFormValidation, setFieldError } from './form-validation';
+import { installSearchableSelects } from './searchable-select';
+import { createLabelPicker } from './label-picker';
+import { ApiError } from './api-client';
 import {
   calculateProjectPriority,
   calculateProjectProgress,
@@ -25,9 +29,12 @@ import {
 } from './sanitize';
 import {
   createEmptyWorkspace,
+  mergeWorkspaces,
+  needsAttention,
   stageToStatus,
 } from './workspace-config';
 import {
+  ConflictError,
   fetchSession,
   fetchWorkspace,
   loginRequest,
@@ -91,6 +98,17 @@ export function initPortal(): () => void {
   let saveQueue: Promise<void> = Promise.resolve();
 
   const detachJalali = attachJalaliPicker(document);
+  const detachValidation = installFormValidation(document);
+  const detachSelects = installSearchableSelects(document);
+  type SortMode = 'manual' | 'name' | 'deadline';
+  let sortMode: SortMode = 'manual';
+  let customerFilter = '';
+  let teamFilter = '';
+  const createLabelsPicker = createLabelPicker(mustEl<HTMLElement>('#project-label-picker'), {
+    name: 'labels',
+    labels: () => workspace.labels,
+    value: [],
+  });
   const grid = mustEl<HTMLElement>('#project-grid');
   const timelineView = mustEl<HTMLElement>('#timeline-view');
   const milestonesView = mustEl<HTMLElement>('#milestones-view');
@@ -106,17 +124,18 @@ export function initPortal(): () => void {
   const syncBadge = mustEl<HTMLElement>('#sync-status-badge');
   const footerSyncStatus = mustEl<HTMLElement>('#footer-sync-status');
 
-  const toast = (msg: string): void => {
+  const toast = (msg: string, duration = 2800): void => {
     const node = document.querySelector<HTMLElement>('#toast');
     const text = node?.querySelector('b');
     if (!node || !text) return;
     text.textContent = msg;
     node.classList.add('show');
     if (toastTimer !== undefined) window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => node.classList.remove('show'), 2800);
+    toastTimer = window.setTimeout(() => node.classList.remove('show'), duration);
   };
 
   const setSyncIndicator = (status: 'synced' | 'saving' | 'error'): void => {
+    syncBadge.dataset.state = status;
     const modeLabel = storageMode === 'remote-api' ? 'متصل به API کارفرما' : 'ذخیره روی سرور';
     if (status === 'saving') {
       syncBadge.textContent = '● در حال همگام‌سازی…';
@@ -130,17 +149,62 @@ export function initPortal(): () => void {
     }
   };
 
+  /** آخرین نسخه‌ای که سرور تأیید کرده؛ مبنای ادغام سه‌طرفه هنگام تعارض. */
+  let serverBase: WorkspacePayload = structuredClone(workspace);
+  let dirty = false;
+
+  const isReadOnly = (): boolean => currentUser?.role === 'viewer';
+
+  const applyServerWorkspace = (next: WorkspacePayload): void => {
+    workspace = structuredClone(next);
+    serverBase = structuredClone(next);
+  };
+
+  const flushSave = async (): Promise<void> => {
+    for (let attempt = 0; attempt < 3 && dirty; attempt += 1) {
+      dirty = false;
+      const snapshot: WorkspacePayload = structuredClone(workspace);
+      try {
+        const res = await saveWorkspaceApi(snapshot, serverBase.revision);
+        storageMode = res.storageMode;
+        serverBase = structuredClone(res.workspace);
+        workspace.revision = res.workspace.revision;
+        workspace.updatedAt = res.workspace.updatedAt;
+        setSyncIndicator('synced');
+        return;
+      } catch (reason: unknown) {
+        if (!(reason instanceof ConflictError)) throw reason;
+        // کاربر دیگری هم‌زمان ذخیره کرده: تغییرات ما روی نسخهٔ جدید سرور ادغام می‌شود.
+        const { merged, conflicts } = mergeWorkspaces(serverBase, workspace, reason.current);
+        workspace = merged;
+        serverBase = structuredClone(reason.current);
+        refreshAll();
+        if (conflicts.length) {
+          toast(
+            `هم‌زمان کاربر دیگری ${toPersianDigits(conflicts.length)} مورد مشترک را تغییر داده بود؛ برای آن موارد نسخهٔ سرور نگه داشته شد.`,
+            6000,
+          );
+        } else {
+          toast('تغییرات کاربر دیگر دریافت و با تغییرات شما ادغام شد.');
+        }
+        dirty = JSON.stringify(merged) !== JSON.stringify(reason.current);
+      }
+    }
+    if (!dirty) setSyncIndicator('synced');
+  };
+
   const persistWorkspace = (): void => {
     if (!currentUser) return;
-    workspace.updatedAt = new Date().toISOString();
+    if (isReadOnly()) {
+      toast('حساب شما فقط اجازهٔ مشاهده دارد؛ تغییرات ذخیره نمی‌شود.');
+      workspace = structuredClone(serverBase);
+      refreshAll();
+      return;
+    }
+    dirty = true;
     setSyncIndicator('saving');
-    const snapshot: WorkspacePayload = structuredClone(workspace);
     saveQueue = saveQueue
-      .then(async () => {
-        const res = await saveWorkspaceApi(snapshot);
-        storageMode = res.storageMode;
-        setSyncIndicator('synced');
-      })
+      .then(flushSave)
       .catch((reason: unknown) => {
         setSyncIndicator('error');
         if (reason instanceof Error && reason.message === 'UNAUTHORIZED') {
@@ -150,6 +214,20 @@ export function initPortal(): () => void {
         toast(reason instanceof Error ? reason.message : 'ذخیره‌سازی در سرور ناموفق بود.');
       });
   };
+
+  /** دریافت دوره‌ای تغییرات دیگران وقتی کاربر در حال ویرایش نیست. */
+  const pollTimer = window.setInterval(() => {
+    if (!currentUser || dirty || document.hidden) return;
+    const active = document.activeElement;
+    if (active && active.closest('form')) return;
+    void fetchWorkspace()
+      .then((res) => {
+        if (dirty || res.workspace.revision === serverBase.revision) return;
+        applyServerWorkspace(res.workspace);
+        refreshAll();
+      })
+      .catch(() => undefined);
+  }, 30000);
 
   const applyTheme = (theme: 'light' | 'dark'): void => {
     document.documentElement.dataset.theme = theme;
@@ -189,7 +267,8 @@ export function initPortal(): () => void {
 
   const applyUserToUi = (user: AuthUser | null): void => {
     const displayName = user?.displayName || 'کاربر';
-    const role = user?.role || 'اعضای تیم';
+    const role = user?.roleLabel || 'اعضای تیم';
+    document.documentElement.dataset.readonly = user?.role === 'viewer' ? 'true' : 'false';
     const initial = displayName.slice(0, 1) || 'ک';
     mustEl('#current-user-name').textContent = displayName;
     mustEl('#current-user-role').textContent = role;
@@ -216,8 +295,10 @@ export function initPortal(): () => void {
     );
 
   const labelTone = (p: PortalProject): string =>
-    p.status === 'attention'
+    needsAttention(p)
       ? 'label-attention'
+      : p.status === 'paused'
+        ? 'label-muted'
       : p.status === 'planning'
         ? 'label-plan'
         : p.status === 'done'
@@ -232,6 +313,17 @@ export function initPortal(): () => void {
     return tag ? `label-${sanitizeLabelColor(tag.color)}` : labelTone(p);
   };
 
+  /** همهٔ برچسب‌های پروژه (یا مرحله، اگر برچسبی ندارد). */
+  const renderLabelChips = (p: PortalProject): string =>
+    p.labels.length
+      ? p.labels
+          .map((name) => {
+            const tag = workspace.labels.find((x) => x.name === name);
+            return `<span class="label label-${sanitizeLabelColor(tag?.color ?? 'orange')}"><i></i>${escapeHtml(name)}</span>`;
+          })
+          .join('')
+      : `<span class="label ${labelClass(p)}"><i></i>${escapeHtml(labelText(p))}</span>`;
+
   const filteredProjects = (): PortalProject[] => {
     const q = currentQuery.trim().toLowerCase();
     return workspace.projects.filter((p) => {
@@ -242,13 +334,20 @@ export function initPortal(): () => void {
           : !isArchived &&
             (currentFilter === 'all' ||
               (currentFilter === 'active' && p.status === 'progress') ||
-              (currentFilter === 'attention' && p.status === 'attention') ||
+              (currentFilter === 'attention' && needsAttention(p)) ||
               (currentFilter === 'done' && p.status === 'done'));
       if (!match) return false;
+      if (customerFilter && p.customerId !== customerFilter) return false;
+      if (teamFilter && (p.team || p.department) !== teamFilter) return false;
       if (!q) return true;
       return `${p.name} ${p.client} ${p.code} ${p.team} ${p.owner} ${p.labels.join(' ')}`
         .toLowerCase()
         .includes(q);
+    }).sort((a, b) => {
+      // مرتب‌سازی فقط روی نمایش اعمال می‌شود و ترتیب ذخیره‌شده را عوض نمی‌کند.
+      if (sortMode === 'name') return a.name.localeCompare(b.name, 'fa');
+      if (sortMode === 'deadline') return (a.finalDeadline || '9999').localeCompare(b.finalDeadline || '9999');
+      return 0;
     });
   };
 
@@ -256,7 +355,7 @@ export function initPortal(): () => void {
     const activeRecords = workspace.projects.filter((p) => p.recordStatus !== 'archived');
     const active = activeRecords.filter((p) => p.status !== 'done');
     const progress = activeRecords.filter((p) => p.status === 'progress');
-    const attention = activeRecords.filter((p) => p.status === 'attention');
+    const attention = activeRecords.filter((p) => needsAttention(p));
     const done = activeRecords.filter((p) => p.status === 'done');
     const archived = workspace.projects.filter((p) => p.recordStatus === 'archived');
     const totalMilestones = activeRecords.reduce((sum, p) => sum + p.milestoneDetails.length, 0);
@@ -285,9 +384,17 @@ export function initPortal(): () => void {
     mustEl<HTMLElement>('#stat-attention-bar').style.width = `${active.length ? Math.round((attention.length / active.length) * 100) : 0}%`;
 
     mustEl('#active-filter-status').textContent = FILTER_LABELS[currentFilter];
-    mustEl('#active-filter-query').textContent = currentQuery.trim()
-      ? `جست‌وجو: ${currentQuery.trim()}`
-      : 'همه‌ی مشتریان';
+    const queryChip = mustEl('#active-filter-query');
+    queryChip.textContent = currentQuery.trim() ? `جست‌وجو: ${currentQuery.trim()}` : '';
+    queryChip.hidden = !currentQuery.trim();
+    const customerName = workspace.customers.find((c) => c.id === customerFilter)?.name;
+    mustEl('#active-filter-customer').textContent = customerName
+      ? `مشتری: ${customerName}`
+      : teamFilter
+        ? `بخش: ${teamFilter}`
+        : 'همه‌ی مشتریان';
+    const indicator = document.querySelector<HTMLElement>('.filter-indicator');
+    if (indicator) indicator.hidden = !(customerFilter || teamFilter || sortMode !== 'manual');
   };
 
   const renderProjects = (): void => {
@@ -303,7 +410,7 @@ export function initPortal(): () => void {
     list.forEach((p) => {
       const card = document.createElement('article');
       card.className = 'project-card';
-      card.draggable = true;
+      card.draggable = !isReadOnly() && sortMode === 'manual';
       card.dataset.id = p.id;
 
       const score = calculateProjectPriority(p.ratings);
@@ -341,7 +448,7 @@ export function initPortal(): () => void {
         </div>
         <div class="card-footer">
           <span class="card-team"><span class="team-avatar">${escapeHtml(ownerInitial)}</span>${escapeHtml(ownerLabel)}</span>
-          <span class="card-date ${p.status === 'attention' ? 'warning' : ''}">◷ ${escapeHtml(dueLabel)}</span>
+          <span class="card-date ${needsAttention(p) ? 'warning' : ''}">◷ ${escapeHtml(dueLabel)}</span>
         </div>
       `;
 
@@ -394,8 +501,7 @@ export function initPortal(): () => void {
       .filter(
         (p) =>
           p.recordStatus !== 'archived' &&
-          (p.status === 'attention' ||
-            (Boolean(p.finalDeadline) && p.finalDeadline < todayIso && p.status !== 'done')),
+          needsAttention(p, todayIso),
       )
       .slice(0, 4);
     const icons = ['◷', '⌁', '!'];
@@ -449,12 +555,12 @@ export function initPortal(): () => void {
           .map(
             ({ p, title, dueIso }) => `
           <div class="milestone-item" data-id="${escapeHtml(p.id)}">
-            <span class="milestone-dot ${p.status === 'attention' ? 'orange' : ''}"></span>
+            <span class="milestone-dot ${needsAttention(p) ? 'orange' : ''}"></span>
             <div class="milestone-info">
               <b>${escapeHtml(title)}</b>
               <small>${escapeHtml(p.name)}</small>
             </div>
-            <span class="milestone-date ${p.status === 'attention' ? 'soon' : ''}">${escapeHtml(dueIso ? formatJalaliHuman(dueIso) : 'بدون ددلاین')}</span>
+            <span class="milestone-date ${needsAttention(p) ? 'soon' : ''}">${escapeHtml(dueIso ? formatJalaliHuman(dueIso) : 'بدون ددلاین')}</span>
           </div>`,
           )
           .join('')
@@ -696,7 +802,7 @@ export function initPortal(): () => void {
           </div>
         </div>
         <div class="drawer-labels">
-          <span class="label ${labelClass(p)}"><i></i>${escapeHtml(labelText(p))}</span>
+          <span class="drawer-label-list">${renderLabelChips(p)}</span>
           <span class="label label-muted">${escapeHtml(p.team || 'داخلی')}</span>
           <span class="label label-muted">${escapeHtml(STAGE_LABELS[p.stage])}</span>
           <button type="button" class="add-label-chip" data-action="assign-label">＋ برچسب</button>
@@ -705,27 +811,32 @@ export function initPortal(): () => void {
 
     mustEl('#drawer-backdrop').hidden = false;
     drawer.querySelector<HTMLButtonElement>('.drawer-close')?.addEventListener('click', closeDrawer);
-    drawer.querySelector<HTMLButtonElement>('[data-action="assign-label"]')?.addEventListener('click', () => {
-      if (!workspace.labels.length) {
-        toast('ابتدا از بخش «تنظیمات و برچسب‌ها» حداقل یک برچسب بسازید.');
+    drawer.querySelector<HTMLButtonElement>('[data-action="assign-label"]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const existing = drawer.querySelector('.drawer-label-popover');
+      if (existing) {
+        existing.remove();
         return;
       }
-      const selected = new Set(p.labels);
-      const options = workspace.labels.map((tag, index) => `${index + 1}. ${tag.name}`).join('\n');
-      const defaultIdx = Math.max(1, workspace.labels.findIndex((tag) => selected.has(tag.name)) + 1);
-      const choice = window.prompt(`شمارهٔ برچسب را وارد کنید:\n${options}`, String(defaultIdx));
-      if (!choice) return;
-      const index = Number(choice) - 1;
-      const picked = workspace.labels[index];
-      if (!picked) {
-        toast('شمارهٔ برچسب معتبر نیست');
-        return;
-      }
-      p.labels = [picked.name];
-      p.updatedAt = new Date().toISOString();
-      persistWorkspace();
-      refreshAll();
-      openDrawer(projectId);
+      const pop = document.createElement('div');
+      pop.className = 'drawer-label-popover';
+      pop.setAttribute('role', 'dialog');
+      pop.setAttribute('aria-label', 'افزودن یا حذف برچسب');
+      pop.innerHTML = '<b>برچسب‌های پروژه</b><div class="drawer-label-picker"></div><small>با کلیک روی هر برچسب اضافه یا حذف می‌شود.</small>';
+      (e.currentTarget as HTMLElement).closest('.drawer-labels')?.append(pop);
+      const picker = createLabelPicker(pop.querySelector<HTMLElement>('.drawer-label-picker') as HTMLElement, {
+        labels: () => workspace.labels,
+        value: p.labels,
+        onChange: (next) => {
+          p.labels = next;
+          p.updatedAt = new Date().toISOString();
+          persistWorkspace();
+          refreshAll();
+          const labelsRow = drawer.querySelector('.drawer-label-list');
+          if (labelsRow) labelsRow.innerHTML = renderLabelChips(p);
+        },
+      });
+      picker.focus();
     });
 
     attachProjectSections(drawer, p, {
@@ -737,6 +848,8 @@ export function initPortal(): () => void {
       customerIdFor,
       isActiveCustomer,
       actorName: () => currentUser?.displayName || 'کاربر سامانه',
+      customerNames: () => workspace.customers.filter((c) => c.status === 'active').map((c) => c.name),
+      labels: () => workspace.labels,
     });
   };
 
@@ -784,6 +897,22 @@ export function initPortal(): () => void {
     }
   };
 
+  const fillFilterSelects = (): void => {
+    const customerSelect = mustEl<HTMLSelectElement>('#filter-customer');
+    customerSelect.innerHTML =
+      '<option value="">همهٔ مشتریان</option>' +
+      workspace.customers
+        .map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}${c.status === 'archived' ? ' (بایگانی)' : ''}</option>`)
+        .join('');
+    customerSelect.value = customerFilter;
+    const teams = Array.from(new Set(workspace.projects.map((p) => p.team || p.department).filter(Boolean)));
+    const teamSelect = mustEl<HTMLSelectElement>('#filter-team');
+    teamSelect.innerHTML =
+      '<option value="">همهٔ بخش‌ها</option>' +
+      teams.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+    teamSelect.value = teamFilter;
+  };
+
   const renderCustomers = (): void => {
     const list = mustEl<HTMLElement>('#customer-list');
     list.innerHTML =
@@ -805,6 +934,7 @@ export function initPortal(): () => void {
       .filter((c) => c.status === 'active')
       .map((c) => `<option value="${escapeHtml(c.name)}"></option>`)
       .join('');
+    fillFilterSelects();
 
     list.querySelectorAll<HTMLButtonElement>('[data-edit-customer]').forEach((button) => {
       button.onclick = () => {
@@ -881,20 +1011,21 @@ export function initPortal(): () => void {
     mustEl('#labels-backdrop').hidden = false;
   };
 
+  const fillCustomerSelect = (select: HTMLSelectElement | null, current: string): void => {
+    if (!select) return;
+    const names = workspace.customers.filter((c) => c.status === 'active').map((c) => c.name);
+    if (current && !names.includes(current)) names.unshift(current);
+    select.innerHTML =
+      '<option value="">انتخاب مشتری فعال</option>' +
+      names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
+    select.value = current;
+  };
+
   const openCreateProjectModal = (): void => {
-    const labelSelect = mustEl<HTMLSelectElement>('#project-label-select');
-    labelSelect.innerHTML = workspace.labels.length
-      ? workspace.labels
-          .map((tag) => `<option value="${escapeHtml(tag.name)}">${escapeHtml(tag.name)}</option>`)
-          .join('')
-      : '<option value="" disabled>هنوز برچسبی تعریف نشده است</option>';
-
-    mustEl('#project-customers').innerHTML = workspace.customers
-      .filter((c) => c.status === 'active')
-      .map((c) => `<option value="${escapeHtml(c.name)}"></option>`)
-      .join('');
-
     const form = mustEl<HTMLFormElement>('#project-form');
+    clearFormErrors(form);
+    createLabelsPicker.setValue([]);
+    fillCustomerSelect(form.elements.namedItem('client') as HTMLSelectElement | null, '');
     const codeInput = form.elements.namedItem('code') as HTMLInputElement | null;
     if (codeInput && !codeInput.value) {
       codeInput.value = getNextProjectCode(
@@ -938,7 +1069,7 @@ export function initPortal(): () => void {
   const loadAuthenticatedWorkspace = async (): Promise<void> => {
     try {
       const res = await fetchWorkspace();
-      workspace = res.workspace;
+      applyServerWorkspace(res.workspace);
       storageMode = res.storageMode;
       authBackdrop.hidden = true;
       setSyncIndicator('synced');
@@ -980,8 +1111,10 @@ export function initPortal(): () => void {
     btn.addEventListener('click', () => {
       const team = btn.dataset.teamFilter || '';
       switchView('projects');
-      currentQuery = team;
-      mustEl<HTMLInputElement>('#search').value = team;
+      teamFilter = teamFilter === team ? '' : team;
+      document.querySelectorAll<HTMLElement>('.space-item[data-team-filter]').forEach((x) => {
+        x.classList.toggle('active', x.dataset.teamFilter === teamFilter);
+      });
       renderProjects();
     });
   });
@@ -1008,21 +1141,50 @@ export function initPortal(): () => void {
     toast('چیدمان اولیه بازگردانی شد');
   };
 
-  mustEl<HTMLButtonElement>('#sort-button').onclick = () => {
-    workspace.projects.sort((a, b) => a.name.localeCompare(b.name, 'fa'));
-    persistWorkspace();
+  const sortButton = mustEl<HTMLButtonElement>('#sort-button');
+  const filterSort = mustEl<HTMLSelectElement>('#filter-sort');
+  const setSortMode = (mode: SortMode): void => {
+    sortMode = mode;
+    filterSort.value = mode;
+    sortButton.setAttribute('aria-pressed', String(mode !== 'manual'));
+    sortButton.querySelector('span')!.textContent = mode === 'name' ? 'مرتب: نام' : mode === 'deadline' ? 'مرتب: ددلاین' : 'مرتب‌سازی';
     renderProjects();
-    toast('پروژه‌ها بر اساس نام مرتب شدند');
   };
+  sortButton.onclick = () => {
+    // فقط ترتیب نمایش عوض می‌شود؛ ترتیب ذخیره‌شده (کشیدن و رها کردن) دست نمی‌خورد.
+    setSortMode(sortMode === 'manual' ? 'name' : sortMode === 'name' ? 'deadline' : 'manual');
+    toast(sortMode === 'manual' ? 'نمایش به ترتیب دستی برگشت' : 'مرتب‌سازی فقط روی نمایش اعمال شد');
+  };
+  filterSort.addEventListener('change', () => setSortMode(filterSort.value as SortMode));
 
-  mustEl<HTMLButtonElement>('.filter-button').onclick = () => {
-    const value = window.prompt('فیلتر بر اساس مشتری یا بخش (عبارت را وارد کنید):', currentQuery);
-    if (value !== null) {
-      currentQuery = value;
-      mustEl<HTMLInputElement>('#search').value = value;
-      renderProjects();
+  const filterButton = mustEl<HTMLButtonElement>('.filter-button');
+  const filterPanel = mustEl<HTMLElement>('#filter-panel');
+  filterButton.onclick = (e) => {
+    e.stopPropagation();
+    fillFilterSelects();
+    filterPanel.hidden = !filterPanel.hidden;
+    filterButton.setAttribute('aria-expanded', String(!filterPanel.hidden));
+  };
+  const onDocClick = (e: MouseEvent): void => {
+    const target = e.target as HTMLElement | null;
+    if (!filterPanel.hidden && target && !target.closest('.filter-popover-host')) {
+      filterPanel.hidden = true;
+      filterButton.setAttribute('aria-expanded', 'false');
+    }
+    const labelPop = document.querySelector<HTMLElement>('.drawer-label-popover');
+    if (labelPop && target && !target.closest('.drawer-label-popover') && !target.closest('[data-action="assign-label"]')) {
+      labelPop.remove();
     }
   };
+  document.addEventListener('click', onDocClick);
+  mustEl<HTMLSelectElement>('#filter-customer').addEventListener('change', (e) => {
+    customerFilter = (e.target as HTMLSelectElement).value;
+    renderProjects();
+  });
+  mustEl<HTMLSelectElement>('#filter-team').addEventListener('change', (e) => {
+    teamFilter = (e.target as HTMLSelectElement).value;
+    renderProjects();
+  });
 
   viewToggle.onclick = () => {
     const isList = grid.classList.toggle('list-view');
@@ -1034,6 +1196,11 @@ export function initPortal(): () => void {
   mustEl<HTMLButtonElement>('.clear-filter').onclick = () => {
     currentQuery = '';
     currentFilter = 'all';
+    customerFilter = '';
+    teamFilter = '';
+    mustEl<HTMLSelectElement>('#filter-customer').value = '';
+    mustEl<HTMLSelectElement>('#filter-team').value = '';
+    setSortMode('manual');
     mustEl<HTMLInputElement>('#search').value = '';
     document.querySelectorAll<HTMLElement>('.filter-tab').forEach((x, i) => {
       x.classList.toggle('selected', i === 0);
@@ -1096,7 +1263,7 @@ export function initPortal(): () => void {
     const name = sanitizePlainText(data.get('name'), 140);
     if (!name) return;
     if (workspace.customers.some((c) => c.name.toLowerCase() === name.toLowerCase() && c.id !== id)) {
-      toast('مشتری دیگری با این نام ثبت شده است');
+      setFieldError(form, 'name', 'مشتری دیگری با این نام ثبت شده است.');
       return;
     }
     let customer: CustomerRecord | undefined = workspace.customers.find((c) => c.id === id);
@@ -1166,7 +1333,7 @@ export function initPortal(): () => void {
     const name = sanitizePlainText(form.get('label'), 50);
     if (!name) return;
     if (workspace.labels.some((x) => x.name === name)) {
-      toast('این برچسب از قبل وجود دارد');
+      setFieldError(formEl, 'label', 'این برچسب از قبل وجود دارد.');
       return;
     }
     workspace.labels.push({
@@ -1216,33 +1383,18 @@ export function initPortal(): () => void {
     const clientName = sanitizePlainText(val('client'), 140);
 
     if (!isActiveCustomer(clientName)) {
-      toast('ابتدا مشتری فعال را در بخش «مشتری‌ها» ثبت و سپس انتخاب کنید');
+      setFieldError(formEl, 'client', 'مشتری فعال را انتخاب کنید؛ اگر در فهرست نیست، اول از «مشتری‌ها» ثبتش کنید.');
       return;
     }
     if (workspace.projects.some((p) => (p.code || p.id).toLowerCase() === code.toLowerCase())) {
-      toast('این کد پروژه قبلاً استفاده شده است');
+      setFieldError(formEl, 'code', 'این کد پروژه قبلاً استفاده شده است.');
       return;
-    }
-    for (const key of ['logoUrl', 'prd', 'agreementUrl', 'driveFolderUrl']) {
-      const url = val(key);
-      if (url && !sanitizeHttpUrl(url)) {
-        toast('لینک‌ها باید URL معتبر با http یا https باشند');
-        return;
-      }
     }
 
     const regIn = val('registeredAt');
     const dueIn = val('finalDeadline');
     const registeredAt = regIn ? jalaliStringToIso(regIn) : getTodayIsoTehran();
     const finalDeadline = dueIn ? jalaliStringToIso(dueIn) : '';
-    if (regIn && !registeredAt) {
-      toast('تاریخ ثبت شمسی معتبر نیست (مثلاً ۱۴۰۵/۰۹/۰۵)');
-      return;
-    }
-    if (dueIn && !finalDeadline) {
-      toast('ددلاین نهایی شمسی معتبر نیست (مثلاً ۱۴۰۵/۱۰/۱۵)');
-      return;
-    }
 
     const stage = (val('stage') || 'in-progress') as ProjectStage;
     const now = new Date().toISOString();
@@ -1266,10 +1418,7 @@ export function initPortal(): () => void {
       progress: 0,
       registeredAt,
       finalDeadline,
-      labels: f
-        .getAll('labels')
-        .map((x) => sanitizePlainText(x, 50))
-        .filter(Boolean),
+      labels: createLabelsPicker.getValue().map((x) => sanitizePlainText(x, 50)).filter(Boolean),
       initials: name.slice(0, 1),
       tone: (workspace.projects.length % 14) + 1,
       desc: sanitizePlainText(val('description'), 2000),
@@ -1315,6 +1464,8 @@ export function initPortal(): () => void {
     persistWorkspace();
     refreshAll();
     formEl.reset();
+    clearFormErrors(formEl);
+    createLabelsPicker.setValue([]);
     closeProjectModal();
     toast('پروژه ساخته شد');
     openDrawer(project.id);
@@ -1335,8 +1486,18 @@ export function initPortal(): () => void {
       await loadAuthenticatedWorkspace();
       toast(`خوش آمدید، ${user.displayName}`);
     } catch (reason: unknown) {
-      authError.textContent = reason instanceof Error ? reason.message : 'ورود ناموفق بود.';
-      authError.hidden = false;
+      if (reason instanceof ApiError && Object.keys(reason.fields).length) {
+        Object.entries(reason.fields).forEach(([field, msg]) => setFieldError(formEl, field, msg));
+        return;
+      }
+      if (reason instanceof ApiError && reason.status === 401) {
+        // خطای اعتبارنامه فقط یک‌بار و زیر فیلد رمز نشان داده می‌شود.
+        authError.hidden = true;
+        setFieldError(formEl, 'password', 'نام کاربری یا رمز عبور نادرست است.');
+      } else {
+        authError.textContent = reason instanceof Error ? reason.message : 'ورود ناموفق بود.';
+        authError.hidden = false;
+      }
     }
   };
 
@@ -1349,6 +1510,12 @@ export function initPortal(): () => void {
       e.preventDefault();
       mustEl<HTMLInputElement>('#search').focus();
     }
+    const views: Record<string, ViewMode> = { '1': 'overview', '2': 'projects', '3': 'timeline', '4': 'milestones' };
+    const digit = e.key.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && views[digit] && currentUser) {
+      e.preventDefault();
+      switchView(views[digit] as ViewMode);
+    }
     if (e.key === 'Escape') {
       closeProjectModal();
       mustEl('#customer-backdrop').hidden = true;
@@ -1357,6 +1524,12 @@ export function initPortal(): () => void {
     }
   };
   document.addEventListener('keydown', onKeyDown);
+
+  // راهنمای میانبرها مطابق سیستم‌عامل (⌘ در مک، Ctrl در بقیه)
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  document.querySelectorAll<HTMLElement>('.shortcut-hint[data-shortcut]').forEach((k) => {
+    k.textContent = `${isMac ? '⌘' : 'Ctrl'} ${k.dataset.shortcut === 'K' ? 'K' : toPersianDigits(k.dataset.shortcut || '')}`;
+  });
 
   // Initial theme + session bootstrap
   let savedTheme: 'light' | 'dark' = 'dark';
@@ -1381,7 +1554,11 @@ export function initPortal(): () => void {
 
   return () => {
     detachJalali();
+    detachValidation();
+    detachSelects();
+    window.clearInterval(pollTimer);
     document.removeEventListener('keydown', onKeyDown);
+    document.removeEventListener('click', onDocClick);
     if (toastTimer !== undefined) window.clearTimeout(toastTimer);
   };
 }

@@ -20,7 +20,15 @@
     "src/types.ts",
     "src/project-domain.ts",
     "src/workspace-config.ts",
+    "src/workspace-schema.ts",
     "lib/auth.ts",
+    "lib/passwords.ts",
+    "lib/rate-limit.ts",
+    "lib/session-store.ts",
+    "lib/storage.ts",
+    "lib/data-dir.ts",
+    "lib/http.ts",
+    "app/api/**/*.ts",
     "tests/**/*.ts"
   ]
 }

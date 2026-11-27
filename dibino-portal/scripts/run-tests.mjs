@@ -9,4 +9,8 @@ const outDir = path.join(process.cwd(), '.test-dist');
 fs.rmSync(outDir, { recursive: true, force: true });
 execFileSync(tscBin, ['-p', 'tsconfig.test.json'], { stdio: 'inherit', shell: isWin });
 fs.writeFileSync(path.join(outDir, 'package.json'), JSON.stringify({ type: 'commonjs' }, null, 2));
-execFileSync(process.execPath, ['--test', path.join(outDir, 'tests', 'core.test.js')], { stdio: 'inherit' });
+const testFiles = fs
+  .readdirSync(path.join(outDir, 'tests'))
+  .filter((f) => f.endsWith('.test.js'))
+  .map((f) => path.join(outDir, 'tests', f));
+execFileSync(process.execPath, ['--test', '--test-concurrency=1', ...testFiles], { stdio: 'inherit' });

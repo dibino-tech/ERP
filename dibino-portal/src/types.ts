@@ -11,12 +11,17 @@ import type {
   ProjectStage,
 } from './project-domain';
 
-export type ProjectStatus = 'progress' | 'attention' | 'planning' | 'done';
+export type ProjectStatus = 'progress' | 'attention' | 'planning' | 'done' | 'paused';
+
+export type UserRole = 'admin' | 'editor' | 'viewer';
 
 export interface AuthUser {
   username: string;
   displayName: string;
-  role: string;
+  /** سطح دسترسی که سمت سرور اعمال می‌شود. */
+  role: UserRole;
+  /** عنوان نمایشی نقش (مثلاً «مدیر سامانه»). */
+  roleLabel: string;
 }
 
 export interface CustomerRecord {
@@ -91,4 +96,6 @@ export interface WorkspacePayload {
   tabColors: TabColors;
   settings: WorkspaceSettings;
   updatedAt: string;
+  /** شمارندهٔ نسخه برای جلوگیری از بازنویسی همزمان (optimistic concurrency). */
+  revision: number;
 }

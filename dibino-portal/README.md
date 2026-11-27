@@ -1,41 +1,84 @@
 # پورتال مدیریت پروژه‌ها
 
-برنامه با Next.js، React 19 و TypeScript (`strict: true`) ساخته شده و شامل ورود امن کاربر، API سمت سرور، آداپتور آماده برای اتصال به API/دیتابیس کارفرما، تقویم کامل شمسی، محافظت XSS، ESLint و تست خودکار است.
+برنامهٔ Next.js 16 + React 19 + TypeScript (`strict`) برای مدیریت پروژه‌ها، مشتری‌ها، مایلستون‌ها و جلسات تیم؛ با تقویم شمسی، تم روشن/تیره و چیدمان راست‌به‌چپ.
 
-## راه‌اندازی سریع (ویندوز / لینوکس / مک)
+## پیش‌نیاز
 
-پیش‌نیاز: Node.js نسخهٔ ۲۰.۹ یا بالاتر.
+- Node.js نسخهٔ ۲۰.۹ یا بالاتر
+- npm
 
-1. فایل `.env.local.example` را کپی کنید و نام آن را به `.env.local` تغییر دهید (و رمز عبور و `AUTH_SESSION_SECRET` را عوض کنید).
-2. در پوشهٔ پروژه ترمینال (PowerShell) باز کنید و اجرا کنید:
+## راه‌اندازی
 
-```powershell
-npm.cmd install
-npm.cmd run typecheck
-npm.cmd run lint
-npm.cmd run test
-npm.cmd run dev
+```bash
+cp .env.local.example .env.local      # ویندوز: copy .env.local.example .env.local
+npm ci
+npm run hash-password -- 'رمز-قوی'    # خروجی را در passwordHash کاربر بگذارید
+npm run dev                           # http://127.0.0.1:3000
 ```
 
-3. برنامه را در `http://127.0.0.1:3000` باز کنید و وارد شوید.
+> در PowerShell ویندوز اگر اجرای اسکریپت `npm` مسدود بود، به‌جای `npm` از `npm.cmd` استفاده کنید (مثلاً `npm.cmd run dev`).
 
-## اتصال به API و دیتابیس کارفرما
+## دستورهای توسعه
 
-در حالت پیش‌فرض (`STORAGE_MODE=file`)، داده‌ها روی سرور در `data/workspace.json` ذخیره می‌شوند (و دیگر محدود به مرورگر یک کاربر نیستند).
+| کار | دستور |
+| --- | --- |
+| بررسی نوع‌ها | `npm run typecheck` |
+| لینت | `npm run lint` |
+| تست‌ها (واحد + API) | `npm test` |
+| بیلد تولید | `npm run build` |
+| اجرای نسخهٔ تولید | `npm run start` |
+| ساخت هش رمز | `npm run hash-password -- '<password>'` |
 
-برای اتصال مستقیم به بک‌اند/دیتابیس کارفرما بدون تغییر یک خط کد در رابط کاربری:
-1. کارفرما دو اندپوینت `GET /workspace` و `PUT /workspace` را روی API خود فراهم می‌کند.
-2. در `.env.local` مقادیر زیر را تنظیم کنید:
+## متغیرهای محیطی
 
-```env
-STORAGE_MODE=remote-api
-WORKSPACE_API_URL=https://api.example.com
-WORKSPACE_API_TOKEN=your-bearer-token
+| متغیر | توضیح |
+| --- | --- |
+| `AUTH_SESSION_SECRET` | الزامی در production؛ حداقل ۱۶ و ترجیحاً ۳۲+ کاراکتر تصادفی. |
+| `PORTAL_USERS_JSON` | آرایهٔ کاربران: `[{"username":"ali","displayName":"علی","role":"admin","passwordHash":"scrypt:..."}]`. نقش‌ها: `admin`، `editor`، `viewer`. فیلد `password` (متن ساده) هنوز پشتیبانی می‌شود ولی هشدار می‌دهد. |
+| `AUTH_DEV_FALLBACK` | فقط برای توسعهٔ محلی: با `1` و بدون `PORTAL_USERS_JSON` یک کاربر admin موقت ساخته می‌شود. در production هیچ‌وقت فعال نمی‌شود. |
+| `STORAGE_MODE` | `file` (پیش‌فرض) یا `remote-api`. |
+| `DATA_DIR` | پوشهٔ داده در حالت file (پیش‌فرض `./data`). در Docker روی volume بگذارید. |
+| `WORKSPACE_API_URL` / `WORKSPACE_API_TOKEN` | برای حالت `remote-api`. |
+| `WORKSPACE_MAX_BYTES` | سقف حجم بدنهٔ PUT (پیش‌فرض ۵ مگابایت). |
+| `LOGIN_RATE_WINDOW_MINUTES`، `LOGIN_MAX_FAILURES_PER_USER`، `LOGIN_MAX_FAILURES_PER_IP` | محدودیت تلاش ورود (پیش‌فرض ۱۵ دقیقه، ۵ و ۳۰). |
+| `TRUSTED_PROXY_HOPS` | تعداد پراکسی معتمد جلوی برنامه برای خواندن IP از `X-Forwarded-For` (پیش‌فرض ۱). |
+| `AUTH_COOKIE_INSECURE` | فقط برای تست بدون HTTPS؛ در production استفاده نکنید. |
+
+## نقش‌ها
+
+- **admin**: همهٔ کارها، از جمله تنظیمات، برچسب‌ها و رنگ تب‌ها.
+- **editor**: ویرایش پروژه‌ها و مشتری‌ها؛ بدون تغییر تنظیمات/برچسب‌ها.
+- **viewer**: فقط مشاهده؛ سرور هر PUT را با 403 رد می‌کند.
+
+نقش‌های قدیمی فارسی (`مدیر سامانه`، `مدیر`) به admin نگاشت می‌شوند؛ نقش ناشناخته viewer در نظر گرفته می‌شود.
+
+## ذخیره‌سازی و کنترل هم‌زمانی
+
+هر workspace یک عدد `revision` دارد.
+
+- `GET /api/workspace` → `{ workspace, storageMode, user }` همراه هدر `ETag`.
+- `PUT /api/workspace` با بدنهٔ `{ workspace, baseRevision }`. اگر `baseRevision` با نسخهٔ فعلی سرور برابر نباشد، پاسخ `409` با `{ code: "conflict", workspace }` برمی‌گردد. کلاینت تغییرات خودش را با نسخهٔ سرور ادغام می‌کند (سه‌طرفه، در سطح هر پروژه/مشتری/برچسب) و دوباره ذخیره می‌کند.
+- داده قبل از ذخیره با schema (zod) اعتبارسنجی می‌شود؛ دادهٔ نامعتبر `422` می‌گیرد. محدودیت تعداد آیتم‌ها در `src/workspace-schema.ts` (`WORKSPACE_LIMITS`) است.
+- حالت file با قفل و نوشتن اتمی (فایل موقت + rename) کار می‌کند و نشست‌های خارج‌شده را در `DATA_DIR/revoked-sessions.json` نگه می‌دارد.
+
+### قرارداد `remote-api`
+
+بک‌اند کارفرما باید این دو اندپوینت را داشته باشد:
+
+- `GET {WORKSPACE_API_URL}/workspace` → JSON workspace شامل `revision`.
+- `PUT {WORKSPACE_API_URL}/workspace` با هدر `If-Match: "<revision>"` و بدنهٔ `{ workspace, expectedRevision }`. در صورت ناهمخوانی نسخه، `409` یا `412` برگرداند (ترجیحاً همراه workspace فعلی). در موفقیت، workspace ذخیره‌شده را با `revision` جدید برگرداند.
+
+## ساختار
+
 ```
-
-3. برنامه را build و اجرا کنید:
-
-```powershell
-npm.cmd run build
-npm.cmd run start
+app/                 صفحه (page.tsx)، پوستهٔ رابط (portal-shell.tsx)، استایل‌ها و API routeها
+app/api/             auth (login/logout/me) و workspace
+lib/                 احراز هویت، هش رمز، rate limit، ذخیره‌سازی، ابزار HTTP
+src/main.ts          منطق تعاملی رابط (بعد از mount به DOM پوسته وصل می‌شود)
+src/project-profile.ts  بخش‌های کشوی پروژه
+src/form-validation.ts  اعتبارسنجی فرم‌ها با پیام زیر هر فیلد
+src/searchable-select.ts  تبدیل همهٔ selectها به انتخاب‌گر جست‌وجوپذیر
+src/label-picker.ts  انتخاب چندتایی برچسب با چیپ
+src/workspace-schema.ts  schema و محدودیت‌های داده
+tests/               تست‌های node:test (هسته، سرور، API)
 ```

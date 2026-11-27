@@ -1,4 +1,6 @@
-import type { PortalProject } from './types';
+import type { PortalProject, WorkspaceLabel } from './types';
+import { setFieldError } from './form-validation';
+import { createLabelPicker } from './label-picker';
 import type {
   ActionStatus,
   AgreementStatus,
@@ -35,6 +37,8 @@ export interface ProjectContext {
   customerIdFor: (name: string) => string;
   isActiveCustomer: (name: string) => boolean;
   actorName: () => string;
+  customerNames: () => string[];
+  labels: () => WorkspaceLabel[];
 }
 
 const projectTabMemory = new Map<string, string>();
@@ -45,8 +49,9 @@ const selectHtml = (
   name: string,
   options: Array<[string, string]>,
   current = '',
+  attrs = '',
 ): string =>
-  `<select name="${escapeHtml(name)}">${options
+  `<select name="${escapeHtml(name)}" ${attrs}>${options
     .map(
       ([value, title]) =>
         `<option value="${escapeHtml(value)}" ${value === current ? 'selected' : ''}>${escapeHtml(title)}</option>`,
@@ -296,14 +301,23 @@ export function attachProjectSections(
         </button>
       </section>
 
-      <section class="project-record-section">
-        <details class="project-record-form">
-          <summary>ویرایش مشخصات اصلی پروژه</summary>
+      <section class="project-record-section project-details-section">
+        <div class="project-record-heading">
+          <div><h3>مشخصات اصلی پروژه</h3><p>اطلاعات پایه که روی کارت و گزارش‌ها دیده می‌شود.</p></div>
+        </div>
+        <dl class="project-facts">
+          <div><dt>مالک پروژه</dt><dd>${escapeHtml(project.owner || 'تعیین نشده')}</dd></div>
+          <div><dt>مدیر فنی</dt><dd>${escapeHtml(project.technicalManager || 'تعیین نشده')}</dd></div>
+          <div><dt>تاریخ ثبت</dt><dd>${escapeHtml(project.registeredAt ? formatJalaliHuman(project.registeredAt) : '—')}</dd></div>
+          <div><dt>ددلاین نهایی</dt><dd>${escapeHtml(project.finalDeadline ? formatJalaliHuman(project.finalDeadline) : 'بدون ددلاین')}</dd></div>
+        </dl>
+        <details class="project-record-form project-details-edit">
+          <summary>✎ ویرایش مشخصات</summary>
           <form data-form="project-details">
             <div class="project-record-form-grid">
               ${fieldHtml('نام پروژه', 'name', 'text', `required value="${escapeHtml(project.name)}"`)}
-              ${fieldHtml('مشتری', 'client', 'text', `required list="project-customers" value="${escapeHtml(project.client)}"`)}
-              ${fieldHtml('کد یکتا', 'code', 'text', `required value="${escapeHtml(project.code || project.id)}"`)}
+              <label>مشتری${selectHtml('client', [['', 'انتخاب مشتری فعال'], ...Array.from(new Set([project.client, ...context.customerNames()].filter(Boolean))).map((n): [string, string] => [n, n])], project.client, 'required')}</label>
+              ${fieldHtml('کد یکتا', 'code', 'text', `required maxlength="60" value="${escapeHtml(project.code || project.id)}"`)}
               ${fieldHtml('بخش', 'department', 'text', `value="${escapeHtml(project.department || project.team || '')}"`)}
               ${fieldHtml('مالک پروژه', 'owner', 'text', `value="${escapeHtml(project.owner || '')}"`)}
               ${fieldHtml('مدیر فنی', 'technicalManager', 'text', `value="${escapeHtml(project.technicalManager || '')}"`)}
@@ -323,8 +337,8 @@ export function attachProjectSections(
                 project.stage,
               )}</label>
               ${jalaliFieldHtml('تاریخ ثبت (شمسی)', 'registeredAt', project.registeredAt)}
-              ${jalaliFieldHtml('ددلاین نهایی (شمسی)', 'finalDeadline', project.finalDeadline)}
-              ${fieldHtml('برچسب‌ها (با ویرگول جدا کنید)', 'labels', 'text', `value="${escapeHtml(project.labels.join('، '))}"`)}
+              ${jalaliFieldHtml('ددلاین نهایی (شمسی)', 'finalDeadline', project.finalDeadline, 'data-after="registeredAt"')}
+              <div class="project-form-wide picker-field"><span class="picker-field-label">برچسب‌ها</span><div class="project-details-labels"></div></div>
               ${textareaHtml('یادداشت', 'notes')}
             </div>
             <button type="submit" class="primary-button">ذخیرهٔ مشخصات</button>
@@ -444,7 +458,7 @@ export function attachProjectSections(
     const sections = Array.from(root.querySelectorAll<HTMLElement>(':scope > .project-record-section'));
     const summary = sections.shift();
     const tabDefinitions = [
-      { id: 'overview', label: 'نمای کلی', match: ['ویرایش مشخصات اصلی پروژه', 'فازهای تحویل', 'امتیاز اولویت', 'لوگوی پروژه'] },
+      { id: 'overview', label: 'نمای کلی', match: ['مشخصات اصلی پروژه', 'فازهای تحویل', 'امتیاز اولویت', 'لوگوی پروژه'] },
       { id: 'milestones', label: 'مایلستون‌ها', match: ['مایلستون‌های تحویل'] },
       { id: 'actions', label: 'اقدام‌ها', match: ['اقدام‌های پروژه'] },
       { id: 'meetings', label: 'جلسات', match: ['جلسات پروژه'] },
@@ -498,6 +512,8 @@ export function attachProjectSections(
       '[data-form="project-details"] [name="notes"]',
     );
     if (notesInput) notesInput.value = project.notes || project.desc || '';
+    const labelsHost = root.querySelector<HTMLElement>('.project-details-labels');
+    if (labelsHost) createLabelPicker(labelsHost, { name: 'labels', labels: context.labels, value: project.labels });
   }
 
   root.addEventListener('submit', (event) => {
@@ -507,6 +523,7 @@ export function attachProjectSections(
     const formData = new FormData(form);
     const val = (key: string): string => String(formData.get(key) ?? '').trim();
     const formKind = form.dataset.form || '';
+    const fail = (field: string, message: string): void => setFieldError(form, field, message);
 
     if (formKind === 'ratings') {
       const parseNum = (k: string): number | null => {
@@ -525,18 +542,18 @@ export function attachProjectSections(
       const duplicate = context
         .allProjects()
         .some((item) => item.id !== project.id && (item.code || item.id).toLowerCase() === nextCode.toLowerCase());
-      if (duplicate) return context.notify('این کد پروژه قبلاً برای پروژهٔ دیگری ثبت شده است.');
+      if (duplicate) return fail('code', 'این کد پروژه قبلاً برای پروژهٔ دیگری ثبت شده است.');
       const clientName = val('client');
-      if (!clientName) return context.notify('نام مشتری را وارد کنید.');
+      if (!clientName) return fail('client', 'مشتری را انتخاب کنید.');
       if (!context.isActiveCustomer(clientName)) {
-        return context.notify('مشتری فعال را از بخش مشتری‌ها انتخاب کنید.');
+        return fail('client', 'مشتری فعال را از فهرست انتخاب کنید.');
       }
       const regInput = val('registeredAt');
       const dueInput = val('finalDeadline');
       const regIso = regInput ? jalaliStringToIso(regInput) : '';
       const dueIso = dueInput ? jalaliStringToIso(dueInput) : '';
-      if (regInput && !regIso) return context.notify('فرمت تاریخ ثبت شمسی معتبر نیست (مثلاً ۱۴۰۵/۰۹/۰۵).');
-      if (dueInput && !dueIso) return context.notify('فرمت ددلاین نهایی شمسی معتبر نیست.');
+      if (regInput && !regIso) return fail('registeredAt', 'تاریخ شمسی معتبر نیست (مثلاً ۱۴۰۵/۰۹/۰۵).');
+      if (dueInput && !dueIso) return fail('finalDeadline', 'تاریخ شمسی معتبر نیست.');
 
       const previousCode = project.code || project.id;
       const stage = (val('stage') || 'in-progress') as ProjectStage;
@@ -553,8 +570,8 @@ export function attachProjectSections(
       project.status = stageToStatus(stage);
       project.registeredAt = regIso;
       project.finalDeadline = dueIso;
-      project.labels = val('labels')
-        .split(/[،,]/)
+      project.labels = formData
+        .getAll('labels')
         .map((label) => sanitizePlainText(label, 50))
         .filter(Boolean);
       project.notes = sanitizePlainText(val('notes'), 2000);
@@ -569,7 +586,7 @@ export function attachProjectSections(
       const driveFolderUrl = val('driveFolderUrl');
       for (const link of [prdUrl, agreementUrl, driveFolderUrl]) {
         if (link && !sanitizeHttpUrl(link)) {
-          return context.notify('فقط لینک معتبر http یا https پذیرفته می‌شود.');
+          return fail(link === prdUrl ? 'prdUrl' : link === agreementUrl ? 'agreementUrl' : 'driveFolderUrl', 'نشانی معتبر با http:// یا https:// وارد کنید.');
         }
       }
       project.keyDocuments = {
@@ -583,14 +600,14 @@ export function attachProjectSections(
     } else if (formKind === 'logo') {
       const logoUrl = val('logoUrl');
       if (logoUrl && !sanitizeHttpUrl(logoUrl)) {
-        return context.notify('URL لوگو باید با http یا https شروع شود.');
+        return fail('logoUrl', 'نشانی معتبر با http:// یا https:// وارد کنید.');
       }
       project.logoUrl = sanitizeHttpUrl(logoUrl);
       log('لوگوی پروژه به‌روزرسانی شد', 'نشانی لوگوی پروژه تغییر کرد.');
     } else {
       const detail = form.closest('details');
       const title = sanitizePlainText(val('title'), 160);
-      if (!title) return context.notify('عنوان را وارد کنید.');
+      if (!title) return fail('title', '«عنوان» را وارد کنید.');
 
       if (formKind === 'phase') {
         project.phases.push({
@@ -608,9 +625,9 @@ export function attachProjectSections(
         const customerDeadline = cIn ? jalaliStringToIso(cIn) : '';
         const developerDeadline = dIn ? jalaliStringToIso(dIn) : '';
         const actualDeliveryDate = aIn ? jalaliStringToIso(aIn) : '';
-        if ((cIn && !customerDeadline) || (dIn && !developerDeadline) || (aIn && !actualDeliveryDate)) {
-          return context.notify('فرمت تاریخ شمسی مایلستون معتبر نیست (مثلاً ۱۴۰۵/۱۰/۲۰).');
-        }
+        if (cIn && !customerDeadline) return fail('customerDeadline', 'تاریخ شمسی معتبر نیست.');
+        if (dIn && !developerDeadline) return fail('developerDeadline', 'تاریخ شمسی معتبر نیست.');
+        if (aIn && !actualDeliveryDate) return fail('actualDeliveryDate', 'تاریخ شمسی معتبر نیست.');
         project.milestoneDetails.push({
           id: createProjectId(),
           title,
@@ -627,7 +644,7 @@ export function attachProjectSections(
         log('مایلستون تحویل اضافه شد', title);
       } else if (formKind === 'asset') {
         const safeUrl = sanitizeHttpUrl(val('url'));
-        if (!safeUrl) return context.notify('فقط لینک معتبر http یا https پذیرفته می‌شود.');
+        if (!safeUrl) return fail('url', 'نشانی معتبر با http:// یا https:// وارد کنید.');
         project.assets.push({
           id: createProjectId(),
           title,
@@ -639,7 +656,7 @@ export function attachProjectSections(
         log('دارایی لینک‌شده اضافه شد', title);
       } else if (formKind === 'address') {
         const safeUrl = sanitizeHttpUrl(val('url'));
-        if (!safeUrl) return context.notify('فقط لینک معتبر http یا https پذیرفته می‌شود.');
+        if (!safeUrl) return fail('url', 'نشانی معتبر با http:// یا https:// وارد کنید.');
         project.addresses.push({
           id: createProjectId(),
           title,
@@ -651,7 +668,7 @@ export function attachProjectSections(
       } else if (formKind === 'action') {
         const dlIn = val('deadline');
         const deadline = dlIn ? jalaliStringToIso(dlIn) : '';
-        if (dlIn && !deadline) return context.notify('فرمت تاریخ شمسی ددلاین معتبر نیست.');
+        if (dlIn && !deadline) return fail('deadline', 'تاریخ شمسی معتبر نیست.');
         project.actions.push({
           id: createProjectId(),
           title,
@@ -667,19 +684,19 @@ export function attachProjectSections(
       } else if (formKind === 'meeting') {
         const dateIn = val('meetingDate');
         const dateIso = jalaliStringToIso(dateIn);
-        if (!dateIso) return context.notify('تاریخ شمسی جلسه را معتبر وارد کنید.');
+        if (!dateIso) return fail('meetingDate', 'تاریخ شمسی جلسه را وارد کنید.');
         const timeIn = val('meetingTime') || '10:00';
         const onlineUrl = sanitizeHttpUrl(val('onlineUrl'));
-        if (!onlineUrl) return context.notify('لینک جلسه آنلاین باید URL معتبر http/https باشد.');
+        if (!onlineUrl) return fail('onlineUrl', 'لینک جلسهٔ آنلاین را با http:// یا https:// وارد کنید.');
         const rawMinutes = val('minutesUrl');
         const minutesUrl = rawMinutes ? sanitizeHttpUrl(rawMinutes) : '';
-        if (rawMinutes && !minutesUrl) return context.notify('لینک صورت‌جلسه معتبر نیست.');
+        if (rawMinutes && !minutesUrl) return fail('minutesUrl', 'لینک صورت‌جلسه معتبر نیست.');
         const status = (val('status') || 'scheduled') as MeetingStatus;
         if (status === 'held' && !val('outcome') && !minutesUrl) {
-          return context.notify('برای جلسهٔ برگزارشده نتیجه یا لینک صورت‌جلسه را ثبت کنید.');
+          return fail('outcome', 'برای جلسهٔ برگزارشده نتیجه یا لینک صورت‌جلسه را ثبت کنید.');
         }
         if (status === 'not-held' && !val('notHeldReason')) {
-          return context.notify('علت برگزارنشدن جلسه را ثبت کنید.');
+          return fail('notHeldReason', 'علت برگزارنشدن جلسه را ثبت کنید.');
         }
         project.meetings.push({
           id: createProjectId(),
