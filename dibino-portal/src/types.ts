@@ -22,6 +22,17 @@ export interface AuthUser {
   role: UserRole;
   /** عنوان نمایشی نقش (مثلاً «مدیر سامانه»). */
   roleLabel: string;
+  /** اختیاری: شناسهٔ عضو تیم در workspace.members (از PORTAL_USERS_JSON). */
+  memberId?: string;
+}
+
+/** عضو تیم؛ مالک، مدیر فنی و مسئول اقدام به این شناسه (یا نام قدیمی) اشاره می‌کنند. */
+export interface WorkspaceMember {
+  id: string;
+  name: string;
+  /** نام کاربری ورود؛ اگر در PORTAL_USERS_JSON memberId نباشد، با همین تطبیق داده می‌شود. */
+  username: string;
+  active: boolean;
 }
 
 export interface CustomerRecord {
@@ -92,6 +103,8 @@ export interface PortalProject {
 export interface WorkspacePayload {
   projects: PortalProject[];
   customers: CustomerRecord[];
+  /** اعضای تیم. دادهٔ قدیمی بدون این فیلد با آرایهٔ خالی خوانده می‌شود. */
+  members: WorkspaceMember[];
   labels: WorkspaceLabel[];
   tabColors: TabColors;
   settings: WorkspaceSettings;

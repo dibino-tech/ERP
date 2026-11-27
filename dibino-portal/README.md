@@ -34,7 +34,7 @@ npm run dev                           # http://127.0.0.1:3000
 | متغیر | توضیح |
 | --- | --- |
 | `AUTH_SESSION_SECRET` | الزامی در production؛ حداقل ۱۶ و ترجیحاً ۳۲+ کاراکتر تصادفی. |
-| `PORTAL_USERS_JSON` | آرایهٔ کاربران: `[{"username":"ali","displayName":"علی","role":"admin","passwordHash":"scrypt:..."}]`. نقش‌ها: `admin`، `editor`، `viewer`. فیلد `password` (متن ساده) هنوز پشتیبانی می‌شود ولی هشدار می‌دهد. |
+| `PORTAL_USERS_JSON` | آرایهٔ کاربران: `[{"username":"ali","displayName":"علی","role":"admin","passwordHash":"scrypt:..."}]`. نقش‌ها: `admin`، `editor`، `viewer`. فیلد `password` (متن ساده) هنوز پشتیبانی می‌شود ولی هشدار می‌دهد. فیلد اختیاری `memberId` کاربر را به عضو تیم (`members[].id`) وصل می‌کند؛ بدون آن، تطبیق با نام کاربری یا نام نمایشی عضو انجام می‌شود. |
 | `AUTH_DEV_FALLBACK` | فقط برای توسعهٔ محلی: با `1` و بدون `PORTAL_USERS_JSON` یک کاربر admin موقت ساخته می‌شود. در production هیچ‌وقت فعال نمی‌شود. |
 | `STORAGE_MODE` | `file` (پیش‌فرض) یا `remote-api`. |
 | `DATA_DIR` | پوشهٔ داده در حالت file (پیش‌فرض `./data`). در Docker روی volume بگذارید. |
@@ -82,3 +82,10 @@ src/label-picker.ts  انتخاب چندتایی برچسب با چیپ
 src/workspace-schema.ts  schema و محدودیت‌های داده
 tests/               تست‌های node:test (هسته، سرور، API)
 ```
+
+## دسترسی نقش‌محور
+
+- `admin` همهٔ پروژه‌ها، اقدام‌ها و هشدارها را می‌بیند و تنظیمات، اعضا و برچسب‌ها را مدیریت می‌کند.
+- کاربر عادی (`editor`/`viewer`) پروژه‌هایی را که «مالک» یا «مدیر فنی» آن‌هاست کامل می‌بیند و از بقیهٔ پروژه‌ها فقط اقدام‌هایی که «مسئول» آن‌هاست.
+- این فیلتر سمت سرور در `GET /api/workspace` و `GET /api/dashboard` اعمال می‌شود (`src/access.ts`).
+- در `PUT /api/workspace` برای غیرمدیر، سرور نسخهٔ ذخیره‌شده را مبنا می‌گیرد و فقط بخش مجاز را ادغام می‌کند؛ پروژه‌ها و اقدام‌های پنهان دست نمی‌خورند و پروژه حذف نمی‌شود.

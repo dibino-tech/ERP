@@ -18,6 +18,7 @@
     "src/sanitize.ts",
     "src/jalali.ts",
     "src/types.ts",
+    "src/access.ts",
     "src/project-domain.ts",
     "src/workspace-config.ts",
     "src/workspace-schema.ts",

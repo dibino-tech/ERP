@@ -186,3 +186,20 @@ test('paused is its own status and does not count as attention', () => {
   const late = project('q', 'دیرکرد', { finalDeadline: '2026-01-01' });
   assert.equal(needsAttention(late, '2026-11-27'), true);
 });
+
+test('memberId is optional, carried in session; legacy workspace without members still loads', () => {
+  process.env.PORTAL_USERS_JSON = JSON.stringify([
+    { username: 'kamyar', password: 'k-pass', role: 'admin' },
+    { username: 'ali', password: 'a-pass', role: 'editor', memberId: 'm-ali' },
+  ]);
+  const k = verifyCredentials('kamyar', 'k-pass');
+  assert.equal(k?.role, 'admin');
+  assert.equal(k?.memberId, undefined);
+  const a = verifyCredentials('ali', 'a-pass');
+  assert.equal(a?.memberId, 'm-ali');
+  assert.equal(verifySessionToken(createSessionToken(a!))?.memberId, 'm-ali');
+  const legacy = normalizeWorkspacePayload({ projects: [{ id: 'p', name: 'قدیمی', team: 'داخلی' }] });
+  assert.deepEqual(legacy.members, []);
+  assert.equal(legacy.projects[0]?.team, 'داخلی');
+  assert.equal(validateWorkspace({ ...legacy, members: undefined }).ok, true);
+});

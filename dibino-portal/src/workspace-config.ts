@@ -1,6 +1,7 @@
 import type {
   CustomerRecord,
   PortalProject,
+  WorkspaceMember,
   WorkspacePayload,
   WorkspaceSettings,
 } from './types';
@@ -51,6 +52,7 @@ export function createEmptyWorkspace(): WorkspacePayload {
   return {
     projects: [],
     customers: [],
+    members: [],
     labels: [],
     tabColors: { actions: 'orange', meetings: 'copper' },
     settings: { ...DEFAULT_WORKSPACE_SETTINGS },
@@ -181,6 +183,15 @@ function normalizeCustomer(raw: unknown): CustomerRecord | null {
   };
 }
 
+function normalizeMember(raw: unknown): WorkspaceMember | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Partial<WorkspaceMember>;
+  const id = sanitizePlainText(rec.id, 100);
+  const name = sanitizePlainText(rec.name, 100);
+  if (!id || !name) return null;
+  return { id, name, username: sanitizePlainText(rec.username, 100), active: rec.active !== false };
+}
+
 function normalizeProject(raw: unknown, index: number): PortalProject | null {
   if (!raw || typeof raw !== 'object') return null;
   const rec = raw as Partial<PortalProject>;
@@ -305,6 +316,14 @@ export function normalizeWorkspacePayload(input: unknown): WorkspacePayload {
     ? raw.customers.slice(0, WORKSPACE_LIMITS.customers).map(normalizeCustomer).filter((c): c is CustomerRecord => c !== null)
     : [];
 
+  const seenMembers = new Set<string>();
+  const members = Array.isArray(raw.members)
+    ? raw.members
+        .slice(0, WORKSPACE_LIMITS.members)
+        .map(normalizeMember)
+        .filter((m): m is WorkspaceMember => m !== null && !seenMembers.has(m.id) && Boolean(seenMembers.add(m.id)))
+    : [];
+
   const projects = Array.isArray(raw.projects)
     ? raw.projects
         .slice(0, WORKSPACE_LIMITS.projects)
@@ -315,6 +334,7 @@ export function normalizeWorkspacePayload(input: unknown): WorkspacePayload {
   return {
     projects,
     customers,
+    members,
     labels,
     tabColors: {
       actions: sanitizeLabelColor(raw.tabColors?.actions ?? 'orange'),
@@ -392,6 +412,7 @@ export function mergeWorkspaces(
       ...remote,
       projects: mergeById(base.projects, local.projects, remote.projects, conflicts, 'project'),
       customers: mergeById(base.customers, local.customers, remote.customers, conflicts, 'customer'),
+      members: mergeById(base.members ?? [], local.members ?? [], remote.members ?? [], conflicts, 'member'),
       labels,
       tabColors: pick(base.tabColors, local.tabColors, remote.tabColors, 'tabColors'),
       settings: pick(base.settings, local.settings, remote.settings, 'settings'),
