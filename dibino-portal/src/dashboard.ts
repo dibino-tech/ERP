@@ -5,7 +5,7 @@
  */
 import { gregorianToJalali, JALALI_MONTHS, getTodayIsoTehran, toPersianDigits } from './jalali';
 import { calculateProjectPriority, getCurrentMilestone, getNextDeadline } from './project-domain';
-import type { ProjectAction, ProjectMeeting, ProjectMilestone, ProjectStage } from './project-domain';
+import type { ProjectAction, ProjectKeyDocument, ProjectMeeting, ProjectMilestone, ProjectStage } from './project-domain';
 import type { ManualHealth, PortalProject, WeeklyPulse, WorkspacePayload } from './types';
 
 export type ProjectHealth = 'critical' | 'at-risk' | 'healthy' | 'paused' | 'done';
@@ -33,6 +33,7 @@ export interface DashboardFilters {
   department?: string;
   stage?: string;
   owner?: string;
+  technicalManager?: string;
   health?: string;
   kind?: string;
 }
@@ -65,6 +66,12 @@ export interface ProjectRow {
   computedHealth: ProjectHealth;
   healthReasons: string[];
   latestPulse: WeeklyPulse | null;
+  openActions: number;
+  overdueActions: number;
+  attention: boolean;
+  attentionReasons: string[];
+  next: NextItem | null;
+  progress: number | null;
   kind: ProjectKind;
   driveUrl: string;
   partial: boolean;
@@ -74,6 +81,8 @@ export interface ActionRow extends ProjectAction {
   projectId: string;
   projectName: string;
   overdue: boolean;
+  /** چند روز از ددلاین گذشته (۰ اگر معوق نیست). */
+  daysOverdue: number;
 }
 
 export interface MeetingRow extends ProjectMeeting {
@@ -119,10 +128,13 @@ export interface Dashboard {
     openActions: number;
     overdueActions: number;
     upcomingMeetings: number;
-    awaitingMeetings: number;
+    /** جلسه‌های گذشته‌ای که وضعیتشان تعیین نشده یا برگزار شده‌اند ولی نتیجه/صورت‌جلسه ندارند. */
+    meetingsWithoutOutcome: number;
     overdueMilestones: number;
-    unapprovedPrds: number;
-    unsignedAgreements: number;
+    attentionProjects: number;
+    prdMissing: number;
+    prdUnapproved: number;
+    agreements: Record<AgreementState, number>;
   };
   projects: ProjectRow[];
   capacity: CapacityRow[];
@@ -130,17 +142,22 @@ export interface Dashboard {
   recentActions: ActionRow[];
   alerts: {
     openActions: ActionRow[];
+    overdueActions: ActionRow[];
     incompleteActions: ActionRow[];
     upcomingMeetings: MeetingRow[];
     awaitingMeetings: MeetingRow[];
     heldWithoutOutcome: MeetingRow[];
     milestonesDue: MilestoneRow[];
-    projectsWithoutPrd: ProjectRow[];
+    projectsMissingPrd: ProjectRow[];
+    projectsUnapprovedPrd: ProjectRow[];
+    projectsWithoutAgreement: ProjectRow[];
   };
   facets: {
     customers: Array<{ value: string; label: string }>;
     departments: string[];
+    /** فقط مالک‌های واقعی پروژه‌ها. */
     owners: string[];
+    technicalManagers: string[];
   };
 }
 
@@ -228,6 +245,135 @@ export function computeHealth(p: PortalProject, today: string, now: string, isMi
   return { health: 'healthy', reasons: [] };
 }
 
+/** وضعیت مؤثر قرارداد: اگر لینک/فایل ثبت شده ولی وضعیت «ندارد» مانده، «ثبت‌شده/نامشخص» است نه بدون قرارداد. */
+export type AgreementState = 'signed' | 'sent' | 'registered' | 'none';
+export const AGREEMENT_STATE_LABELS: Record<AgreementState, string> = {
+  signed: 'امضاشده',
+  sent: 'ارسال‌شده',
+  registered: 'ثبت‌شده/نامشخص',
+  none: 'بدون قرارداد',
+};
+export function agreementState(kd: Pick<ProjectKeyDocument, 'agreementStatus' | 'agreementUrl'>): AgreementState {
+  if (kd.agreementStatus === 'signed') return 'signed';
+  if (kd.agreementStatus === 'sent') return 'sent';
+  return (kd.agreementUrl ?? '').trim() ? 'registered' : 'none';
+}
+
+/** وضعیت PRD: تأییدشده، لینک دارد ولی تأیید نشده، یا اصلاً لینک ندارد. */
+export type PrdState = 'approved' | 'unapproved' | 'missing';
+export function prdState(kd: Pick<ProjectKeyDocument, 'prdStatus' | 'prdUrl'>): PrdState {
+  if (kd.prdStatus === 'approved') return 'approved';
+  return (kd.prdUrl ?? '').trim() ? 'unapproved' : 'missing';
+}
+
+/** قرارداد پشتیبانی (کد CTR) و پروژهٔ تمام‌شده/متوقف PRD لازم ندارد. */
+export const needsPrd = (p: Pick<PortalProject, 'stage' | 'code'>): boolean =>
+  p.stage !== 'completed' && p.stage !== 'paused' && projectKindOf(p.code) !== 'support';
+
+export interface NextItem {
+  kind: 'milestone' | 'final';
+  title: string;
+  /** خالی یعنی مایلستون بدون تاریخ. */
+  date: string;
+  overdue: boolean;
+}
+
+export type ProgressBasis = 'milestones' | 'actions' | 'stored' | 'completed';
+
+export interface ProjectInsight {
+  health: ProjectHealth;
+  healthSource: HealthSource;
+  computedHealth: ProjectHealth;
+  reasons: string[];
+  openActions: number;
+  overdueActions: number;
+  overdueMilestones: number;
+  finalOverdue: boolean;
+  /** «نیازمند توجه»: سلامت در خطر/بحرانی (دستی یا محاسبه‌شده)، اقدام معوق یا ددلاین/مایلستون گذشته. */
+  attention: boolean;
+  attentionReasons: string[];
+  next: NextItem | null;
+  /** null یعنی مبنایی برای محاسبهٔ پیشرفت نیست (نمایش «—»). */
+  progress: number | null;
+  progressBasis: ProgressBasis | null;
+}
+
+/** یک منبع واحد برای سلامت، معوق‌ها، «نیازمند توجه»، موعد بعدی و پیشرفت؛ داشبورد و صفحهٔ پروژه‌ها هر دو از این استفاده می‌کنند. */
+export function projectInsight(p: PortalProject, opts: { today?: string; now?: string; isMine?: (id: string) => boolean } = {}): ProjectInsight {
+  const now = opts.now ?? nowTehran();
+  const today = opts.today ?? now.slice(0, 10);
+  const { health: computedHealth, reasons } = computeHealth(p, today, now, opts.isMine);
+  const { health, source } = effectiveHealth(p, computedHealth);
+  const actions = p.actions.filter((a) => !opts.isMine || opts.isMine(a.assigneeId));
+  const open = actions.filter(isOpen);
+  const overdueActions = open.filter((a) => a.deadline && a.deadline.slice(0, 10) < today).length;
+  const pending = [...p.milestoneDetails].filter((m) => m.status !== 'delivered');
+  const overdueMilestones = pending.filter((m) => milestoneDue(m) && milestoneDue(m).slice(0, 10) < today).length;
+  const finalOverdue = Boolean(p.finalDeadline) && p.finalDeadline.slice(0, 10) < today && p.stage !== 'completed';
+  const closed = p.stage === 'completed' || p.stage === 'paused';
+  const attentionReasons: string[] = [];
+  if (!closed) {
+    if (health === 'critical' || health === 'at-risk') attentionReasons.push(`سلامت ${HEALTH_LABELS[health]}${source === 'manual' ? ' (دستی)' : ''}`);
+    if (overdueActions) attentionReasons.push(`${toPersianDigits(overdueActions)} اقدام معوق`);
+    if (overdueMilestones) attentionReasons.push(`${toPersianDigits(overdueMilestones)} مایلستون معوق`);
+    if (finalOverdue) attentionReasons.push('ددلاین نهایی گذشته');
+  }
+
+  const dated = pending
+    .filter((m) => milestoneDue(m))
+    .sort((a, b) => milestoneDue(a).localeCompare(milestoneDue(b)) || a.order - b.order);
+  let next: NextItem | null = null;
+  const firstDated = dated[0];
+  if (firstDated) next = { kind: 'milestone', title: firstDated.title, date: milestoneDue(firstDated).slice(0, 10), overdue: milestoneDue(firstDated).slice(0, 10) < today };
+  else if (p.finalDeadline && p.stage !== 'completed') next = { kind: 'final', title: 'ددلاین نهایی', date: p.finalDeadline.slice(0, 10), overdue: finalOverdue };
+  else {
+    const undated = [...pending].sort((a, b) => a.order - b.order)[0];
+    if (undated) next = { kind: 'milestone', title: undated.title, date: '', overdue: false };
+  }
+
+  let progress: number | null = null;
+  let progressBasis: ProgressBasis | null = null;
+  const steps = p.milestoneDetails.length + p.phases.length;
+  const countable = p.actions.filter((a) => a.status !== 'cancelled');
+  if (steps) {
+    const doneSteps = p.milestoneDetails.filter((m) => m.status === 'delivered').length + p.phases.filter((x) => x.status === 'completed').length;
+    progress = Math.round((doneSteps / steps) * 100);
+    progressBasis = 'milestones';
+  } else if (countable.length) {
+    progress = Math.round((countable.filter((a) => a.status === 'done').length / countable.length) * 100);
+    progressBasis = 'actions';
+  } else if (p.progress > 0) {
+    progress = Math.min(100, p.progress);
+    progressBasis = 'stored';
+  } else if (p.stage === 'completed') {
+    progress = 100;
+    progressBasis = 'completed';
+  }
+
+  return {
+    health,
+    healthSource: source,
+    computedHealth,
+    reasons,
+    openActions: open.length,
+    overdueActions,
+    overdueMilestones,
+    finalOverdue,
+    attention: attentionReasons.length > 0,
+    attentionReasons,
+    next,
+    progress,
+    progressBasis,
+  };
+}
+
+export const PROGRESS_BASIS_LABELS: Record<ProgressBasis, string> = {
+  milestones: 'بر اساس مایلستون‌ها و فازهای تکمیل‌شده',
+  actions: 'بر اساس اقدام‌های انجام‌شده',
+  stored: 'مقدار ثبت‌شده',
+  completed: 'پروژه تکمیل شده',
+};
+
 export function buildDashboard(workspace: WorkspacePayload, options: DashboardOptions & { partialProjectIds?: string[] } = {}): Dashboard {
   const now = options.now ?? nowTehran();
   const today = now.slice(0, 10) || getTodayIsoTehran();
@@ -238,10 +384,16 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
   const customerName = (p: PortalProject) => workspace.customers.find((c) => c.id === p.customerId)?.name ?? p.client;
 
   const pulseMap = latestPulseByProject(workspace.pulses ?? []);
+  // ارجاع قدیمی با نام عضو (مثلاً «رضا کریمی») و شناسهٔ عضو یک نفرند؛ فیلتر و فهرست افراد یکی می‌شوند.
+  const memberKey = new Map<string, string>();
+  for (const m of workspace.members ?? []) {
+    memberKey.set(m.id, m.id);
+    if (m.name && !memberKey.has(m.name)) memberKey.set(m.name, m.id);
+  }
+  const canon = (v: string) => (v ? memberKey.get(v) ?? v : '');
   const allRows: ProjectRow[] = active.map((p) => {
     const current = getCurrentMilestone(p.milestoneDetails);
-    const { health: computedHealth, reasons } = computeHealth(p, today, now, isMine);
-    const { health, source } = effectiveHealth(p, computedHealth);
+    const ins = projectInsight(p, { today, now, isMine });
     return {
       id: p.id,
       code: p.code,
@@ -256,11 +408,17 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
       currentMilestone: current?.title ?? [...p.phases].sort((a, b) => a.order - b.order).find((x) => x.status === 'active')?.title ?? '',
       nextDeadline: getNextDeadline(current) || p.finalDeadline,
       score: calculateProjectPriority(p.ratings),
-      health,
-      healthSource: source,
-      computedHealth,
-      healthReasons: reasons,
+      health: ins.health,
+      healthSource: ins.healthSource,
+      computedHealth: ins.computedHealth,
+      healthReasons: ins.reasons,
       latestPulse: pulseMap.get(p.id) ?? null,
+      openActions: ins.openActions,
+      overdueActions: ins.overdueActions,
+      attention: ins.attention,
+      attentionReasons: ins.attentionReasons,
+      next: ins.next,
+      progress: ins.progress,
       kind: projectKindOf(p.code),
       driveUrl: p.keyDocuments.driveFolderUrl,
       partial: partial.has(p.id),
@@ -272,7 +430,8 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
       (!f.customerId || r.customerId === f.customerId) &&
       (!f.department || r.department === f.department) &&
       (!f.stage || (f.stage === 'none' ? r.stage === '' : r.stage === f.stage)) &&
-      (!f.owner || r.owner === f.owner || r.technicalManager === f.owner) &&
+      (!f.owner || canon(r.owner) === f.owner) &&
+      (!f.technicalManager || canon(r.technicalManager) === f.technicalManager) &&
       (!f.health || r.health === f.health) &&
       (!f.kind || (f.kind === 'none' ? r.kind === null : r.kind === f.kind)),
   );
@@ -284,7 +443,11 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
   const actions: ActionRow[] = projects.flatMap((p) =>
     p.actions
       .filter((a) => !isMine || isMine(a.assigneeId))
-      .map((a) => ({ ...a, projectId: p.id, projectName: p.name, overdue: isOpen(a) && Boolean(a.deadline) && a.deadline < today })),
+      .map((a) => {
+        const overdue = isOpen(a) && Boolean(a.deadline) && a.deadline.slice(0, 10) < today;
+        const daysOverdue = overdue ? Math.max(1, Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${a.deadline.slice(0, 10)}T00:00:00Z`)) / DAY)) : 0;
+        return { ...a, projectId: p.id, projectName: p.name, overdue, daysOverdue };
+      }),
   );
   const openActions = actions
     .filter(isOpen)
@@ -304,7 +467,15 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
 
   const full = projects.filter((p) => !partial.has(p.id));
   const needsDocs = full.filter((p) => p.stage !== 'completed' && p.stage !== 'paused');
-  const withoutPrd = rows.filter((r) => !r.partial && r.stage !== 'completed' && r.stage !== 'paused' && full.find((p) => p.id === r.id)?.keyDocuments.prdStatus !== 'approved');
+  const byId = new Map(full.map((p) => [p.id, p]));
+  const docRows = rows.filter((r) => !r.partial && r.stage !== 'completed' && r.stage !== 'paused' && byId.has(r.id));
+  const prdOf = (r: ProjectRow) => prdState(byId.get(r.id)!.keyDocuments);
+  const prdRows = docRows.filter((r) => needsPrd(r));
+  const missingPrd = prdRows.filter((r) => prdOf(r) === 'missing');
+  const unapprovedPrd = prdRows.filter((r) => prdOf(r) === 'unapproved');
+  const agreementCounts: Record<AgreementState, number> = { signed: 0, sent: 0, registered: 0, none: 0 };
+  for (const p of needsDocs) agreementCounts[agreementState(p.keyDocuments)] += 1;
+  const withoutAgreement = docRows.filter((r) => agreementState(byId.get(r.id)!.keyDocuments) === 'none');
 
   // ظرفیت در برابر اقدام‌های باز (در نمای شخصی فقط ردیف خود کاربر)
   const weekStart = weekStartOf(today);
@@ -355,10 +526,12 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
       openActions: openActions.length,
       overdueActions: openActions.filter((a) => a.overdue).length,
       upcomingMeetings: upcoming.length,
-      awaitingMeetings: awaiting.length,
+      meetingsWithoutOutcome: awaiting.length + heldWithoutOutcome.length,
       overdueMilestones: milestones.filter((m) => m.overdue).length,
-      unapprovedPrds: needsDocs.filter((p) => p.keyDocuments.prdStatus !== 'approved').length,
-      unsignedAgreements: needsDocs.filter((p) => p.keyDocuments.agreementStatus !== 'signed').length,
+      attentionProjects: rows.filter((r) => r.attention).length,
+      prdMissing: missingPrd.length,
+      prdUnapproved: unapprovedPrd.length,
+      agreements: agreementCounts,
     },
     projects: rows,
     capacity,
@@ -366,17 +539,21 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
     recentActions: [...actions].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')).slice(0, 10),
     alerts: {
       openActions,
+      overdueActions: openActions.filter((a) => a.overdue).sort((a, b) => b.daysOverdue - a.daysOverdue),
       incompleteActions: openActions.filter((a) => !a.assigneeId || !a.deadline),
       upcomingMeetings: upcoming.slice(0, 20),
       awaitingMeetings: awaiting,
       heldWithoutOutcome,
       milestonesDue: milestones,
-      projectsWithoutPrd: withoutPrd,
+      projectsMissingPrd: missingPrd,
+      projectsUnapprovedPrd: unapprovedPrd,
+      projectsWithoutAgreement: withoutAgreement,
     },
     facets: {
       customers: workspace.customers.filter((c) => active.some((p) => p.customerId === c.id)).map((c) => ({ value: c.id, label: c.name })),
       departments: [...new Set(allRows.map((r) => r.department).filter(Boolean))],
-      owners: [...new Set(allRows.flatMap((r) => [r.owner, r.technicalManager]).filter(Boolean))],
+      owners: [...new Set(allRows.map((r) => canon(r.owner)).filter(Boolean))],
+      technicalManagers: [...new Set(allRows.map((r) => canon(r.technicalManager)).filter(Boolean))],
     },
   };
 }

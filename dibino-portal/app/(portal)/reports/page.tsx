@@ -2,16 +2,17 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Activity, Building2, ChartColumn, FolderKanban, History, Layers, ListChecks, TimerOff, UsersRound } from 'lucide-react';
+import { Activity, Building2, ChartColumn, FilterX, FolderKanban, History, Layers, ListChecks, TimerOff, UsersRound } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { identityKeys, refersTo } from '../../../src/access';
 import { formatJalaliHuman, toPersianDigits } from '../../../src/jalali';
-import { ACTION_STATUS_LABELS, stageLabel } from '../../../src/labels';
-import { buildReports } from '../../../src/reports';
+import { stageLabel } from '../../../src/labels';
+import { ACTION_BUCKET_LABELS, ACTION_BUCKETS, buildReports } from '../../../src/reports';
 import type { CountRow } from '../../../src/reports';
 import { Combobox } from '../../../src/ui/combobox';
 import { EmptyState } from '../../../src/ui/empty-state';
-import { Badge, cx, PageHeader, Section, Segmented, Stat } from '../../../src/ui/primitives';
+import { JalaliInput } from '../../../src/ui/jalali-input';
+import { Badge, Button, cx, Field, PageHeader, Section, Segmented, Stat } from '../../../src/ui/primitives';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
 const BAR_TONE: Record<string, string> = {
@@ -43,20 +44,38 @@ function Bars({ rows, testId, toneKey = false }: { rows: CountRow[]; testId: str
 export default function ReportsPage() {
   const { workspace, user, isAdmin, memberName } = useWorkspace();
   const [view, setView] = useState<'all' | 'mine'>('all');
-  const [historyProject, setHistoryProject] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [showAdmin, setShowAdmin] = useState(false);
   const personal = !isAdmin || view === 'mine';
+  const rangeInvalid = Boolean(from && to && from > to);
   const r = useMemo(() => {
     const keys = identityKeys(user, workspace.members);
-    return buildReports(workspace, { isMine: personal ? (id) => refersTo(id, keys) : undefined, stageLabel, memberName });
-  }, [workspace, user, personal, memberName]);
-  const history = historyProject ? r.history.filter((h) => h.projectId === historyProject) : r.history;
+    return buildReports(workspace, {
+      isMine: personal ? (id) => refersTo(id, keys) : undefined,
+      stageLabel,
+      memberName,
+      filters: { projectId: projectId || undefined, from: rangeInvalid ? undefined : from || undefined, to: rangeInvalid ? undefined : to || undefined },
+    });
+  }, [workspace, user, personal, memberName, projectId, from, to, rangeInvalid]);
+  const hiddenAdmin = r.history.filter((h) => h.administrative).length;
+  const history = showAdmin ? r.history : r.history.filter((h) => !h.administrative);
   const projectHref = (id: string, tab?: string) => `/projects/${encodeURIComponent(id)}${tab ? `?tab=${tab}` : ''}`;
+  const hasFilters = Boolean(projectId || from || to);
+  const b = r.bucketTotals;
 
-  const stats: Array<{ label: string; value: number; icon: LucideIcon; tone: 'accent' | 'danger' | 'ok' | 'info' }> = [
-    { label: 'پروژهٔ فعال', value: r.totals.projects, icon: FolderKanban, tone: 'info' },
-    { label: personal ? 'اقدام‌های من' : 'کل اقدام‌ها', value: r.totals.actions, icon: ListChecks, tone: 'accent' },
-    { label: 'اقدام باز', value: r.totals.openActions, icon: Activity, tone: 'accent' },
-    { label: 'اقدام معوق', value: r.totals.overdue, icon: TimerOff, tone: r.totals.overdue ? 'danger' : 'ok' },
+  const stats: Array<{ label: string; value: number; icon: LucideIcon; tone: 'accent' | 'danger' | 'ok' | 'info'; hint?: string }> = [
+    { label: projectId ? 'پروژهٔ انتخاب‌شده' : 'پروژهٔ فعال', value: r.totals.projects, icon: FolderKanban, tone: 'info' },
+    { label: personal ? 'اقدام‌های من' : 'کل اقدام‌ها', value: r.totals.actions, icon: ListChecks, tone: 'accent', hint: `انجام‌شده ${toPersianDigits(b.done)} · لغوشده ${toPersianDigits(b.cancelled)}` },
+    {
+      label: 'اقدام باز (شامل معوق)',
+      value: r.totals.openActions,
+      icon: Activity,
+      tone: 'accent',
+      hint: `در موعد ${toPersianDigits(b.open)} · در حال انجام ${toPersianDigits(b['in-progress'])} · معوق ${toPersianDigits(b.overdue)}`,
+    },
+    { label: 'اقدام معوق', value: r.totals.overdue, icon: TimerOff, tone: r.totals.overdue ? 'danger' : 'ok', hint: 'باز یا در حال انجام با ددلاین گذشته' },
   ];
 
   return (
@@ -71,9 +90,36 @@ export default function ReportsPage() {
           ) : null
         }
       />
+      <div className="card mb-5 grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto]" aria-label="فیلترهای گزارش" data-testid="report-filters">
+        <Field label="پروژه" htmlFor="report-project">
+          <Combobox
+            id="report-project"
+            label="فیلتر پروژه"
+            placeholder="همهٔ پروژه‌ها"
+            clearable
+            value={projectId}
+            onChange={setProjectId}
+            options={workspace.projects.filter((p) => p.recordStatus === 'active').map((p) => ({ value: p.id, label: p.name }))}
+          />
+        </Field>
+        <Field label="از تاریخ" htmlFor="report-from">
+          <JalaliInput id="report-from" label="از تاریخ" placeholder="از ابتدا" value={from} onChange={setFrom} invalid={rangeInvalid} />
+        </Field>
+        <Field label="تا تاریخ" htmlFor="report-to">
+          <JalaliInput id="report-to" label="تا تاریخ" placeholder="تا امروز" value={to} onChange={setTo} invalid={rangeInvalid} />
+        </Field>
+        <Button className="self-end" icon={FilterX} disabled={!hasFilters} onClick={() => { setProjectId(''); setFrom(''); setTo(''); }}>
+          حذف فیلترها
+        </Button>
+        <p className={cx('text-xs sm:col-span-2 lg:col-span-4', rangeInvalid ? 'font-semibold text-danger' : 'text-muted')} role={rangeInvalid ? 'alert' : undefined}>
+          {rangeInvalid
+            ? '«از تاریخ» بعد از «تا تاریخ» است؛ بازه اعمال نشد.'
+            : `بازهٔ تاریخ روی تاریخ ایجاد اقدام‌ها و تاریخ رویدادهای تاریخچه اعمال می‌شود.${r.totals.undatedExcluded ? ` ${toPersianDigits(r.totals.undatedExcluded)} اقدام بدون تاریخ ایجاد کنار گذاشته شد.` : ''}`}
+        </p>
+      </div>
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="report-totals">
         {stats.map((s) => (
-          <Stat key={s.label} icon={s.icon} label={s.label} value={toPersianDigits(s.value)} tone={s.tone} />
+          <Stat key={s.label} icon={s.icon} label={s.label} value={toPersianDigits(s.value)} tone={s.tone} hint={s.hint} />
         ))}
       </div>
 
@@ -82,33 +128,46 @@ export default function ReportsPage() {
           {r.actionsByMember.length === 0 ? (
             <EmptyState art="people" title="اقدامی ثبت نشده" />
           ) : (
-            <div className="overflow-x-auto rounded-2xl border border-line" data-testid="report-by-member">
-              <table className="w-full min-w-max text-sm">
-                <thead>
-                  <tr className="bg-surface-2 text-xs text-muted">
-                    <th scope="col" className="px-3 py-2 text-start font-semibold">مسئول</th>
-                    {(['open', 'in-progress', 'done', 'cancelled'] as const).map((s) => (
-                      <th key={s} scope="col" className="px-3 py-2 text-start font-semibold">{ACTION_STATUS_LABELS[s]}</th>
-                    ))}
-                    <th scope="col" className="px-3 py-2 text-start font-semibold">معوق</th>
-                    <th scope="col" className="px-3 py-2 text-start font-semibold">جمع</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {r.actionsByMember.map((m) => (
-                    <tr key={m.key || 'none'} className="hover:bg-accent-soft/40">
-                      <td className="px-3 py-2 font-semibold">{m.name}</td>
-                      <td className="px-3 py-2">{toPersianDigits(m.counts.open)}</td>
-                      <td className="px-3 py-2">{toPersianDigits(m.counts['in-progress'])}</td>
-                      <td className="px-3 py-2 text-ok">{toPersianDigits(m.counts.done)}</td>
-                      <td className="px-3 py-2 text-muted">{toPersianDigits(m.counts.cancelled)}</td>
-                      <td className="px-3 py-2">{m.overdue ? <Badge tone="danger">{toPersianDigits(m.overdue)}</Badge> : toPersianDigits(0)}</td>
-                      <td className="px-3 py-2 font-bold">{toPersianDigits(m.total)}</td>
+            <>
+              <div className="overflow-x-auto rounded-2xl border border-line" data-testid="report-by-member">
+                <table className="w-full min-w-max text-sm">
+                  <thead>
+                    <tr className="bg-surface-2 text-xs text-muted">
+                      <th scope="col" className="px-3 py-2 text-start font-semibold">مسئول</th>
+                      {ACTION_BUCKETS.map((k) => (
+                        <th key={k} scope="col" className="px-3 py-2 text-start font-semibold">{ACTION_BUCKET_LABELS[k]}</th>
+                      ))}
+                      <th scope="col" className="px-3 py-2 text-start font-semibold">جمع</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {r.actionsByMember.map((m) => (
+                      <tr key={m.key || 'none'} className="hover:bg-accent-soft/40" data-testid="report-member-row">
+                        <td className="px-3 py-2 font-semibold">{m.name}</td>
+                        {ACTION_BUCKETS.map((k) => (
+                          <td key={k} className={cx('px-3 py-2', k === 'done' && 'text-ok', k === 'cancelled' && 'text-muted')} data-bucket={k}>
+                            {k === 'overdue' && m.counts.overdue ? <Badge tone="danger">{toPersianDigits(m.counts.overdue)}</Badge> : toPersianDigits(m.counts[k])}
+                          </td>
+                        ))}
+                        <td className="px-3 py-2 font-bold">{toPersianDigits(m.total)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-line bg-surface-2/60 font-bold" data-testid="report-member-totals">
+                      <th scope="row" className="px-3 py-2 text-start">جمع</th>
+                      {ACTION_BUCKETS.map((k) => (
+                        <td key={k} className="px-3 py-2" data-bucket={k}>{toPersianDigits(b[k])}</td>
+                      ))}
+                      <td className="px-3 py-2">{toPersianDigits(r.totals.actions)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              <p className="mt-2 text-xs text-muted">
+                ستون‌ها هم‌پوشانی ندارند: اقدام باز یا در حال انجامی که ددلاینش گذشته فقط در «معوق» شمرده می‌شود. «باز (در موعد)» + «در حال انجام» + «معوق» = کارت «اقدام باز».
+              </p>
+            </>
           )}
         </Section>
 
@@ -147,27 +206,24 @@ export default function ReportsPage() {
           icon={History}
           count={toPersianDigits(history.length)}
           actions={
-            <div className="w-56 max-w-full">
-              <Combobox
-                label="فیلتر پروژه"
-                placeholder="همهٔ پروژه‌ها"
-                clearable
-                value={historyProject}
-                onChange={setHistoryProject}
-                options={workspace.projects.filter((p) => p.recordStatus === 'active').map((p) => ({ value: p.id, label: p.name }))}
-              />
-            </div>
+            hiddenAdmin || showAdmin ? (
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-muted">
+                <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={showAdmin} onChange={(e) => setShowAdmin(e.target.checked)} data-testid="toggle-admin-events" />
+                {`نمایش رویدادهای سیستمی/اداری (${toPersianDigits(hiddenAdmin)})`}
+              </label>
+            ) : null
           }
         >
           {history.length === 0 ? (
-            <EmptyState art="calendar" title="رویدادی ثبت نشده" />
+            <EmptyState art="calendar" title="رویدادی ثبت نشده" text={hiddenAdmin && !showAdmin ? `${toPersianDigits(hiddenAdmin)} رویداد سیستمی/اداری پنهان است.` : undefined} />
           ) : (
             <ol className="relative flex flex-col gap-3 border-s border-line ps-4" data-testid="report-history">
               {history.slice(0, 60).map((h) => (
-                <li key={`${h.projectId}-${h.id}`} className="relative">
-                  <span className="absolute -start-[21px] top-1.5 size-2.5 rounded-full bg-accent" aria-hidden />
+                <li key={`${h.projectId}-${h.id}`} className="relative" data-admin={h.administrative || undefined}>
+                  <span className={cx('absolute -start-[21px] top-1.5 size-2.5 rounded-full', h.administrative ? 'bg-muted' : 'bg-accent')} aria-hidden />
                   <Link href={projectHref(h.projectId, 'history')} className="block hover:text-accent">
-                    <span className="text-sm font-semibold">{h.title}</span>
+                    <span className={cx('text-sm font-semibold', h.administrative && 'text-muted')}>{h.title}</span>
+                    {h.administrative ? <span className="ms-2 align-middle"><Badge>سیستمی</Badge></span> : null}
                     <span className="block text-xs text-muted">
                       {h.projectName} · {h.at ? formatJalaliHuman(h.at.slice(0, 10)) : 'بدون تاریخ'}
                       {h.actor ? ` · ${memberName(h.actor)}` : ''}

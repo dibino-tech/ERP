@@ -24,7 +24,9 @@ import { formatJalaliHuman, toPersianDigits } from '../../../src/jalali';
 import { departmentOptions, stageFilterOptions, stageLabel } from '../../../src/labels';
 import { calculateProjectPriority, createProjectId } from '../../../src/project-domain';
 import type { PortalProject } from '../../../src/types';
-import { needsAttention, normalizeWorkspacePayload } from '../../../src/workspace-config';
+import { normalizeWorkspacePayload } from '../../../src/workspace-config';
+import { HEALTH_LABELS, nowTehran, PROGRESS_BASIS_LABELS, projectInsight } from '../../../src/dashboard';
+import type { ProjectHealth, ProjectInsight } from '../../../src/dashboard';
 import { Combobox } from '../../../src/ui/combobox';
 import { Dialog } from '../../../src/ui/dialog';
 import { EmptyState } from '../../../src/ui/empty-state';
@@ -35,6 +37,13 @@ import { useWorkspace } from '../../../src/ui/workspace-context';
 
 type Filter = 'all' | 'active' | 'attention' | 'done' | 'archived';
 type Sort = 'manual' | 'priority' | 'deadline' | 'name';
+
+const DOT: Record<ProjectHealth, string> = { critical: 'bg-danger', 'at-risk': 'bg-warn', healthy: 'bg-ok', paused: 'bg-muted', done: 'bg-info' };
+
+function HealthDot({ health, manual, reasons }: { health: ProjectHealth; manual: boolean; reasons: string[] }) {
+  const label = `سلامت: ${HEALTH_LABELS[health]}${manual ? ' (دستی)' : ''}${reasons.length ? ` · ${reasons.join('، ')}` : ''}`;
+  return <span className={cx('inline-block size-2.5 shrink-0 rounded-full', DOT[health])} role="img" aria-label={label} title={label} data-testid="health-dot" data-health={health} />;
+}
 
 function CreateProject({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { workspace, update, me, isAdmin } = useWorkspace();
@@ -82,9 +91,10 @@ export default function ProjectsPage() {
   const team = params.get('team') ?? '';
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
-  const [customer, setCustomer] = useState('');
+  const [customer, setCustomer] = useState(() => params.get('customer') ?? '');
   const [stage, setStage] = useState('');
-  const [sort, setSort] = useState<Sort>('manual');
+  // پیش‌فرض: امتیاز اولویت (مثل داشبورد)؛ ترتیب دستی همچنان قابل انتخاب است.
+  const [sort, setSort] = useState<Sort>('priority');
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [creating, setCreating] = useState(() => params.get('new') === '1' && canEdit);
   const dragId = useRef<string | null>(null);
@@ -94,11 +104,16 @@ export default function ProjectsPage() {
     if (params.get('focus') === 'search') search.current?.focus();
   }, [params]);
 
+  const insights = useMemo(() => {
+    const now = nowTehran();
+    return new Map<string, ProjectInsight>(workspace.projects.map((p) => [p.id, projectInsight(p, { now })]));
+  }, [workspace.projects]);
+  const attentionOf = (p: PortalProject) => p.recordStatus === 'active' && Boolean(insights.get(p.id)?.attention);
   const active = workspace.projects.filter((p) => p.recordStatus === 'active');
   const counts = {
     all: active.length,
     active: active.filter((p) => p.status === 'progress').length,
-    attention: active.filter((p) => needsAttention(p)).length,
+    attention: active.filter(attentionOf).length,
     done: active.filter((p) => p.status === 'done').length,
     archived: workspace.projects.length - active.length,
   };
@@ -109,7 +124,7 @@ export default function ProjectsPage() {
       if (filter === 'archived') return p.recordStatus === 'archived';
       if (p.recordStatus === 'archived') return false;
       if (filter === 'active') return p.status === 'progress';
-      if (filter === 'attention') return needsAttention(p);
+      if (filter === 'attention') return attentionOf(p);
       if (filter === 'done') return p.status === 'done';
       return true;
     });
@@ -120,10 +135,18 @@ export default function ProjectsPage() {
     const sorted = [...out];
     if (sort === 'manual') sorted.sort((a, b) => a.order - b.order);
     if (sort === 'name') sorted.sort((a, b) => a.name.localeCompare(b.name, 'fa'));
-    if (sort === 'deadline') sorted.sort((a, b) => (a.finalDeadline || '9999').localeCompare(b.finalDeadline || '9999'));
-    if (sort === 'priority') sorted.sort((a, b) => (calculateProjectPriority(b.ratings) ?? -1) - (calculateProjectPriority(a.ratings) ?? -1));
+    const nextDate = (p: PortalProject) => insights.get(p.id)?.next?.date || '9999';
+    if (sort === 'deadline') sorted.sort((a, b) => nextDate(a).localeCompare(nextDate(b)) || a.order - b.order);
+    if (sort === 'priority')
+      sorted.sort(
+        (a, b) =>
+          (calculateProjectPriority(b.ratings) ?? -1) - (calculateProjectPriority(a.ratings) ?? -1) ||
+          (insights.get(b.id)?.overdueActions ?? 0) - (insights.get(a.id)?.overdueActions ?? 0) ||
+          a.order - b.order,
+      );
     return sorted;
-  }, [workspace.projects, filter, team, customer, stage, query, sort, memberName]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspace.projects, filter, team, customer, stage, query, sort, memberName, insights]);
 
   const canDrag = canEdit && sort === 'manual' && access.scope === 'all';
   const drop = (targetId: string) => {
@@ -183,11 +206,11 @@ export default function ProjectsPage() {
           <Combobox
             label="مرتب‌سازی"
             value={sort}
-            onChange={(v) => setSort((v || 'manual') as Sort)}
+            onChange={(v) => setSort((v || 'priority') as Sort)}
             options={[
-              { value: 'manual', label: 'ترتیب دستی' },
               { value: 'priority', label: 'امتیاز اولویت' },
-              { value: 'deadline', label: 'نزدیک‌ترین ددلاین' },
+              { value: 'deadline', label: 'نزدیک‌ترین موعد' },
+              { value: 'manual', label: 'ترتیب دستی' },
               { value: 'name', label: 'نام پروژه' },
             ]}
           />
@@ -216,6 +239,7 @@ export default function ProjectsPage() {
           {list.map((p) => {
             const score = calculateProjectPriority(p.ratings);
             const partial = access.partialProjectIds.includes(p.id);
+            const ins = insights.get(p.id);
             return (
               <article
                 key={p.id}
@@ -227,7 +251,7 @@ export default function ProjectsPage() {
                 data-testid="project-card"
               >
                 <div className="flex min-w-0 flex-1 items-start gap-3">
-                  <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-2xl bg-accent-soft text-lg font-extrabold text-accent">
+                  <span className="relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-2xl bg-accent-soft text-lg font-extrabold text-accent">
                     {p.logoUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={p.logoUrl} alt="" className="size-full object-cover" />
@@ -236,9 +260,12 @@ export default function ProjectsPage() {
                     )}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <Link href={`/projects/${encodeURIComponent(p.id)}`} className="block truncate text-[15px] font-bold after:absolute after:inset-0 hover:text-accent">
-                      {p.name}
-                    </Link>
+                    <span className="flex items-center gap-1.5">
+                      {ins ? <HealthDot health={ins.health} manual={ins.healthSource === 'manual'} reasons={ins.attentionReasons.length ? ins.attentionReasons : ins.reasons} /> : null}
+                      <Link href={`/projects/${encodeURIComponent(p.id)}`} className="block truncate text-[15px] font-bold after:absolute after:inset-0 hover:text-accent">
+                        {p.name}
+                      </Link>
+                    </span>
                     <p className="truncate text-xs text-muted">
                       <span dir="ltr">{p.code}</span> · {p.client || 'بدون مشتری'}
                     </p>
@@ -247,7 +274,7 @@ export default function ProjectsPage() {
                 </div>
                 <div className={cx('flex flex-wrap items-center gap-1.5', view === 'list' && 'sm:w-72')}>
                   <Badge tone={stageTone(p)}>{stageLabel(p.stage)}</Badge>
-                  {p.orderStatus ? <Badge tone="info" icon={Receipt}>{p.orderStatus}</Badge> : null}
+                  <Badge tone={p.orderStatus ? 'info' : 'neutral'} icon={Receipt}>{p.orderStatus ? `تراز: ${p.orderStatus}` : 'سفارش تراز: ثبت نشده'}</Badge>
                   <Badge>{departmentOptions(p.department).find((o) => o.value === p.department)?.label ?? p.department}</Badge>
                   {partial ? <Badge tone="info">فقط اقدام‌های من</Badge> : null}
                   {p.labels.slice(0, 3).map((l) => (
@@ -256,28 +283,37 @@ export default function ProjectsPage() {
                     </span>
                   ))}
                 </div>
-                {!partial ? (
-                  <div className={cx(view === 'list' && 'sm:w-40')}>
-                    <div className="mb-1 flex justify-between text-xs text-muted">
-                      <span>پیشرفت</span>
-                      <span>{toPersianDigits(p.progress)}٪</span>
-                    </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
-                      <div className="h-full rounded-full bg-accent" style={{ width: `${p.progress}%` }} />
-                    </div>
+                {ins ? (
+                  <div className={cx('grid grid-cols-2 gap-2 text-xs', view === 'list' && 'sm:w-80')} data-testid="project-card-stats">
+                    <span className="flex items-center gap-1 text-muted">
+                      <ListChecks className="size-3.5" aria-hidden />
+                      {`${toPersianDigits(ins.openActions)} اقدام باز`}
+                      {ins.overdueActions ? <b className="text-danger">{`، ${toPersianDigits(ins.overdueActions)} معوق`}</b> : null}
+                    </span>
+                    <span className={cx('flex min-w-0 items-center gap-1', ins.next?.overdue ? 'font-semibold text-danger' : 'text-muted')} title={ins.next ? ins.next.title : undefined}>
+                      <CalendarClock className="size-3.5 shrink-0" aria-hidden />
+                      <span className="truncate">
+                        {ins.next ? `${ins.next.kind === 'final' ? 'ددلاین نهایی' : ins.next.title}${ins.next.date ? `: ${formatJalaliHuman(ins.next.date)}` : ' (بدون تاریخ)'}` : 'بدون موعد ثبت‌شده'}
+                      </span>
+                    </span>
                   </div>
                 ) : null}
-                <div className={cx('flex items-center justify-between gap-2 text-xs text-muted', view === 'list' && 'sm:w-64')}>
+                <div className={cx('flex items-center gap-3 text-xs text-muted', view === 'list' && 'sm:w-64')}>
+                  <div className="min-w-0 flex-1" title={ins?.progressBasis ? PROGRESS_BASIS_LABELS[ins.progressBasis] : 'نه مایلستون/فاز دارد نه اقدام؛ مبنایی برای پیشرفت نیست'}>
+                    <div className="mb-1 flex justify-between">
+                      <span>پیشرفت</span>
+                      <span data-testid="project-progress">{ins?.progress === null || ins?.progress === undefined ? '—' : `${toPersianDigits(ins.progress)}٪`}</span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
+                      {ins?.progress !== null && ins?.progress !== undefined ? <div className="h-full rounded-full bg-accent" style={{ width: `${ins.progress}%` }} /> : null}
+                    </div>
+                  </div>
                   <span className="flex items-center gap-1">
                     <UserRound className="size-3.5" aria-hidden />
                     {p.owner ? memberName(p.owner) : 'بدون مالک'}
                   </span>
-                  <span className={cx('flex items-center gap-1', needsAttention(p) && 'font-semibold text-danger')}>
-                    <CalendarClock className="size-3.5" aria-hidden />
-                    {p.finalDeadline ? formatJalaliHuman(p.finalDeadline) : 'بدون ددلاین'}
-                  </span>
                   {score !== null ? (
-                    <span className="flex items-center gap-1 font-semibold text-accent">
+                    <span className="flex items-center gap-1 font-semibold text-accent" title="امتیاز اولویت">
                       <Star className="size-3.5" aria-hidden />
                       {toPersianDigits(score)}
                     </span>

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Users } from 'lucide-react';
 import { toPersianDigits } from '../../../src/jalali';
 import type { CustomerRecord } from '../../../src/types';
@@ -10,12 +11,39 @@ import { useWorkspace } from '../../../src/ui/workspace-context';
 
 type CustomerRow = CustomerRecord & { projectCount: string };
 
+const MAX_LINKS = 3;
+
 export default function CustomersPage() {
   const { workspace, update, canEdit } = useWorkspace();
+  const projectsOf = new Map<string, Array<{ id: string; name: string; archived: boolean }>>();
+  for (const p of workspace.projects) {
+    if (!p.customerId) continue;
+    const list = projectsOf.get(p.customerId) ?? [];
+    list.push({ id: p.id, name: p.name, archived: p.recordStatus === 'archived' });
+    projectsOf.set(p.customerId, list);
+  }
   const rows: CustomerRow[] = workspace.customers.map((c) => ({
     ...c,
-    projectCount: toPersianDigits(workspace.projects.filter((p) => p.customerId === c.id).length),
+    projectCount: toPersianDigits((projectsOf.get(c.id) ?? []).length),
   }));
+  const renderProjects = (r: CustomerRow) => {
+    const list = projectsOf.get(r.id) ?? [];
+    if (!list.length) return <span className="px-2.5 text-xs text-muted">بدون پروژه</span>;
+    return (
+      <span className="flex flex-wrap items-center gap-1 px-2.5 py-1 text-xs" data-testid="customer-projects">
+        <b className="me-1">{toPersianDigits(list.length)}</b>
+        {list.slice(0, MAX_LINKS).map((p) => (
+          <Link key={p.id} href={`/projects/${encodeURIComponent(p.id)}`} className="max-w-full truncate rounded-full bg-accent-soft px-2 py-0.5 font-semibold text-accent hover:underline" title={p.name}>
+            {p.name}
+            {p.archived ? ' (بایگانی)' : ''}
+          </Link>
+        ))}
+        {list.length > MAX_LINKS ? (
+          <Link href={`/projects?customer=${encodeURIComponent(r.id)}`} className="text-muted hover:text-accent">{`+${toPersianDigits(list.length - MAX_LINKS)}`}</Link>
+        ) : null}
+      </span>
+    );
+  };
   return (
     <>
       <PageHeader icon={Users} title="مشتری‌ها" subtitle={`${toPersianDigits(workspace.customers.length)} مشتری`} />
@@ -24,14 +52,16 @@ export default function CustomersPage() {
           caption="مشتری‌ها"
           rows={rows}
           readOnly={!canEdit}
-          createRow={() => ({ id: createProjectId(), name: '', phone: '', representative: '', notes: '', status: 'active', projectCount: '۰' })}
+          createRow={() => ({ id: createProjectId(), name: '', phone: '', representative: '', notes: '', status: '' as CustomerRecord['status'], projectCount: '' })}
+          defaults={() => ({ status: 'active' })}
+          fit
           columns={[
-            { key: 'name', label: 'نام مشتری', required: true, width: '200px' },
-            { key: 'representative', label: 'نماینده', width: '160px' },
-            { key: 'phone', label: 'تلفن', width: '140px' },
-            { key: 'status', label: 'وضعیت', type: 'select', options: [{ value: 'active', label: 'فعال' }, { value: 'archived', label: 'بایگانی' }] },
-            { key: 'projectCount', label: 'پروژه‌ها', readOnly: true, width: '90px', render: (r) => <span className="px-2.5 text-muted">{r.projectCount}</span> },
-            { key: 'notes', label: 'یادداشت', width: '240px' },
+            { key: 'name', label: 'نام مشتری', required: true, fitWidth: '18%' },
+            { key: 'representative', label: 'نماینده', fitWidth: '13%' },
+            { key: 'phone', label: 'تلفن', fitWidth: '12%' },
+            { key: 'status', label: 'وضعیت', type: 'select', options: [{ value: 'active', label: 'فعال' }, { value: 'archived', label: 'بایگانی' }], fitWidth: '10%' },
+            { key: 'projectCount', label: 'پروژه‌ها', readOnly: true, fitWidth: '25%', render: renderProjects },
+            { key: 'notes', label: 'یادداشت' },
           ]}
           onChange={(next) =>
             update((ws) => {

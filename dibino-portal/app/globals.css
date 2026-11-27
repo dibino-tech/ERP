@@ -170,6 +170,12 @@
   .grid-cell[aria-invalid='true'] {
     box-shadow: inset 0 0 0 2px var(--danger);
   }
+  /* ردیف خالی افزودن: باید آشکارا خالی دیده شود، نه شبیه داده. */
+  .excel-draft .grid-cell::placeholder,
+  .excel-draft input::placeholder {
+    color: var(--muted);
+    opacity: 0.55;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

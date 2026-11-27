@@ -31,6 +31,7 @@ export function JalaliInput({
   variant = 'field',
   id,
   disabled,
+  placeholder,
 }: {
   value: string;
   onChange: (iso: string) => void;
@@ -38,6 +39,8 @@ export function JalaliInput({
   invalid?: boolean;
   variant?: 'field' | 'cell';
   id?: string;
+  /** پیش‌فرض: نمونهٔ تاریخ در فیلد فرم، «سال/ماه/روز» در خانهٔ جدول. */
+  placeholder?: string;
   disabled?: boolean;
 }) {
   const [text, setText] = useState(() => isoToJalaliString(value));
@@ -94,8 +97,8 @@ export function JalaliInput({
           dir="rtl"
           disabled={disabled}
           autoComplete="off"
-          placeholder="۱۴۰۵/۰۹/۰۶"
-          className={cx('min-w-0 flex-1 bg-transparent outline-none', variant === 'field' ? 'h-10' : 'grid-cell')}
+          placeholder={placeholder ?? (variant === 'cell' ? 'سال/ماه/روز' : '۱۴۰۵/۰۹/۰۶')}
+          className={cx('min-w-0 flex-1 bg-transparent outline-none', variant === 'field' ? 'h-10' : 'grid-cell !pe-1 !ps-2')}
           value={text}
           onChange={(e) => commit(e.target.value)}
         />
@@ -103,7 +106,7 @@ export function JalaliInput({
           type="button"
           disabled={disabled}
           aria-label={`تقویم ${label}`}
-          className="grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-accent-soft hover:text-accent"
+          className={cx('grid shrink-0 place-items-center rounded-full text-muted hover:bg-accent-soft hover:text-accent', variant === 'cell' ? 'size-7' : 'size-8')}
           onClick={() => (open ? setOpen(false) : openPicker())}
         >
           <CalendarDays className="size-4" aria-hidden />

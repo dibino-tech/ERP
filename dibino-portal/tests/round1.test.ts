@@ -121,7 +121,10 @@ test('reports: actions per member and status, overdue, projects by stage/health/
   const r = buildReports(ws, { now: NOW, stageLabel, memberName: (id) => ws.members.find((m) => m.id === id)?.name ?? id });
   assert.equal(r.totals.projects, 3);
   assert.equal(r.totals.actions, 4);
-  assert.equal(r.actionsByMember.find((m) => m.key === 'm2')?.counts.open, 2);
+  // ستون‌ها از دور ۲ ناهم‌پوشان‌اند: اقدام باز معوق فقط در «معوق» شمرده می‌شود.
+  const m2 = r.actionsByMember.find((m) => m.key === 'm2')!;
+  assert.equal(m2.counts.open + m2.counts.overdue, 2);
+  assert.equal(m2.counts.overdue, 1);
   assert.equal(r.overdue.length, 1);
   assert.equal(r.overdue[0]?.daysOverdue, 26);
   assert.deepEqual(r.byStage.map((x) => x.label), ['نامشخص', 'در حال توسعه', 'پشتیبانی']);

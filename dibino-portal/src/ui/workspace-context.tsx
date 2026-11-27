@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import type { AccessInfo } from '../access';
-import { ConflictError, fetchSession, fetchWorkspace, logoutRequest, saveWorkspaceApi } from '../api-client';
+import { ConflictError, fetchWorkspaceIfChanged, logoutRequest, saveWorkspaceApi, takeInitialWorkspace } from '../api-client';
 import { toPersianDigits } from '../jalali';
 import type { AuthUser, WorkspaceMember, WorkspacePayload } from '../types';
 import { createEmptyWorkspace, mergeWorkspaces } from '../workspace-config';
@@ -62,24 +62,24 @@ export function WorkspaceProvider({ children, fallback }: { children: ReactNode;
     setWorkspace(next);
   }, []);
 
-  // بارگذاری نشست و داده
+  // بارگذاری نشست و داده در یک درخواست: پاسخ /api/workspace کاربر را هم دارد و 401 یعنی نشست نیست.
+  // درخواست معمولاً پیش‌تر (اسکریپت head یا پس از ورود) شروع شده است؛ این provider در layout می‌ماند
+  // و با جابه‌جایی بین صفحه‌ها دوباره بارگذاری نمی‌شود.
   useEffect(() => {
     let alive = true;
     (async () => {
-      const session = await fetchSession();
-      if (!alive) return;
-      if (!session.authenticated || !session.user) {
-        goLogin();
-        return;
-      }
       try {
-        const res = await fetchWorkspace();
+        const res = await takeInitialWorkspace();
         if (!alive) return;
+        if (!res.user) {
+          goLogin();
+          return;
+        }
         serverBase.current = structuredClone(res.workspace);
         apply(res.workspace);
         setAccess(res.access);
         setStorageMode(res.storageMode);
-        setUser(res.user ?? session.user);
+        setUser(res.user);
       } catch (error) {
         if (error instanceof Error && error.message === 'UNAUTHORIZED') goLogin();
         else toast(error instanceof Error ? error.message : 'بارگذاری ناموفق بود.', 'error');
@@ -164,9 +164,9 @@ export function WorkspaceProvider({ children, fallback }: { children: ReactNode;
       if (dirty.current || document.hidden) return;
       const active = document.activeElement;
       if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return;
-      void fetchWorkspace()
+      void fetchWorkspaceIfChanged(serverBase.current.revision)
         .then((res) => {
-          if (dirty.current || res.workspace.revision === serverBase.current.revision) return;
+          if (!res || dirty.current || res.workspace.revision === serverBase.current.revision) return;
           serverBase.current = structuredClone(res.workspace);
           apply(res.workspace);
           setAccess(res.access);

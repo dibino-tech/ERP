@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { KeyRound, LogIn, ShieldCheck, User } from 'lucide-react';
-import { ApiError, fetchSession, loginRequest } from '../../src/api-client';
+import { ApiError, fetchSession, loginRequest, preloadWorkspace } from '../../src/api-client';
 import { ThemeToggleStandalone } from './theme';
 import { Button, Field } from '../../src/ui/primitives';
 
@@ -34,6 +34,8 @@ function LoginForm() {
     setBusy(true);
     try {
       await loginRequest(username.trim(), password);
+      // دادهٔ فضای کاری هم‌زمان با رفتن به صفحهٔ مقصد دریافت می‌شود.
+      preloadWorkspace();
       router.replace(target);
     } catch (error) {
       if (error instanceof ApiError) setErrors({ ...error.fields, ...(Object.keys(error.fields).length ? {} : { password: error.message }) });
