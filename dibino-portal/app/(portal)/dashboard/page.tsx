@@ -132,7 +132,7 @@ export default function DashboardPage() {
       value: k.meetingsWithoutOutcome,
       icon: CalendarX,
       tone: k.meetingsWithoutOutcome ? 'warn' : 'ok',
-      hint: `وضعیت ثبت نشده ${toPersianDigits(d.alerts.awaitingMeetings.length)} · نتیجه/صورت‌جلسه ثبت نشده ${toPersianDigits(d.alerts.heldWithoutOutcome.length)}`,
+      hint: `بدون وضعیت ${toPersianDigits(d.alerts.awaitingMeetings.length)} · بدون نتیجه ${toPersianDigits(d.alerts.heldWithoutOutcome.length)}`,
     },
     { key: 'upcomingMeetings', label: 'جلسه‌های پیش رو', value: k.upcomingMeetings, icon: CalendarClock, tone: 'info' },
     { key: 'prd', label: 'PRD', value: k.prdMissing + k.prdUnapproved, icon: FileWarning, tone: k.prdMissing + k.prdUnapproved ? 'warn' : 'ok', hint: `بدون PRD\u200F ${toPersianDigits(k.prdMissing)} · PRD تأییدنشده ${toPersianDigits(k.prdUnapproved)}` },
@@ -180,7 +180,15 @@ export default function DashboardPage() {
       <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4 2xl:grid-cols-8" data-testid="dashboard-kpis">
         {kpis.map((x) => (
           <div key={x.key} data-testid={`kpi-${x.key}`}>
-            <Stat compact icon={x.icon} label={x.label} value={toPersianDigits(x.value)} tone={x.tone} hint={x.hint} />
+            <Stat
+              compact
+              icon={x.icon}
+              label={x.label}
+              // رقم فارسی «۰» در قلم وزیرمتن یک نقطهٔ کوچک است؛ صفر را درشت‌تر و با «موردی نیست» نشان می‌دهیم تا با نقطه اشتباه نشود.
+              value={x.value === 0 ? <span className="inline-block text-3xl leading-none" data-testid={`kpi-zero-${x.key}`} aria-label="صفر">۰</span> : toPersianDigits(x.value)}
+              tone={x.tone}
+              hint={x.value === 0 && !x.hint ? 'موردی نیست' : x.hint}
+            />
           </div>
         ))}
       </div>
