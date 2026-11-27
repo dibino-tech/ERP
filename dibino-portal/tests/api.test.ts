@@ -12,12 +12,14 @@ process.env.PORTAL_USERS_JSON = JSON.stringify([
   { username: 'ed', password: 'ed-pass-1', role: 'editor' },
   { username: 'ad', password: 'ad-pass-1', role: 'admin' },
   { username: 'vi', password: 'vi-pass-1', role: 'viewer' },
+  { username: 'dev', password: 'dev-pass-1', role: 'editor', memberId: 'm-dev', displayName: 'برنامه‌نویس' },
 ]);
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const login = require('../app/api/auth/login/route') as typeof import('../app/api/auth/login/route');
 const logout = require('../app/api/auth/logout/route') as typeof import('../app/api/auth/logout/route');
 const ws = require('../app/api/workspace/route') as typeof import('../app/api/workspace/route');
+const dash = require('../app/api/dashboard/route') as typeof import('../app/api/dashboard/route');
 
 const BASE = 'http://portal.test';
 const req = (url: string, init: { method?: string; body?: string; headers?: Record<string, string> } = {}) =>
@@ -124,4 +126,105 @@ test('logout invalidates the copied cookie', async () => {
   assert.equal((await ws.GET(req('/api/workspace', { headers: { cookie } }))).status, 200);
   await logout.POST(req('/api/auth/logout', { method: 'POST', headers: { cookie } }));
   assert.equal((await ws.GET(req('/api/workspace', { headers: { cookie } }))).status, 401);
+});
+
+test('role-scoped workspace: developer sees only own data and cannot clobber hidden data', async () => {
+  const admin = await signIn('ad', 'ad-pass-1', '5.5.5.1');
+  const cur = (await (await ws.GET(req('/api/workspace', { headers: { cookie: admin } }))).json()) as {
+    workspace: { revision: number } & Record<string, unknown>;
+  };
+  const action = (id: string, assigneeId: string) => ({
+    id, title: `اقدام ${id}`, origin: '', assigneeId, createdAt: '2026-11-01', deadline: '', completedAt: '', status: 'open', description: '',
+  });
+  const seeded = {
+    ...cur.workspace,
+    members: [
+      { id: 'm-dev', name: 'برنامه‌نویس', username: '', active: true },
+      { id: 'm-other', name: 'دیگری', username: 'other', active: true },
+    ],
+    projects: [
+      { id: 'p-own', name: 'پروژهٔ من', stage: 'in-progress', owner: 'm-dev', notes: 'یادداشت من', actions: [action('a1', 'm-other')] },
+      { id: 'p-task', name: 'پروژهٔ دیگری', stage: 'in-progress', owner: 'm-other', notes: 'محرمانه', actions: [action('a2', 'm-dev'), action('a3', 'm-other')] },
+      { id: 'p-hidden', name: 'پنهان', stage: 'prd', owner: 'm-other', notes: 'خیلی محرمانه', actions: [action('a4', 'm-other')] },
+    ],
+  };
+  const normalized = (await import('../src/workspace-config')).normalizeWorkspacePayload(seeded);
+  const put = (c: string, payload: unknown, base: number) =>
+    ws.PUT(req('/api/workspace', { method: 'PUT', body: JSON.stringify({ workspace: payload, baseRevision: base }), headers: { cookie: c, 'content-type': 'application/json' } }));
+  const seededRes = await put(admin, normalized, cur.workspace.revision);
+  assert.equal(seededRes.status, 200);
+
+  const dev = await signIn('dev', 'dev-pass-1', '5.5.5.2');
+  const got = (await (await ws.GET(req('/api/workspace', { headers: { cookie: dev } }))).json()) as {
+    workspace: { revision: number; projects: Array<{ id: string; notes: string; actions: Array<{ id: string; title: string }> }> } & Record<string, unknown>;
+    access: { scope: string; fullProjectIds: string[]; partialProjectIds: string[] };
+  };
+  const ids = got.workspace.projects.map((p) => p.id).sort();
+  assert.deepEqual(ids, ['p-own', 'p-task']);
+  assert.equal(got.access.scope, 'own');
+  assert.deepEqual(got.access.fullProjectIds, ['p-own']);
+  const task = got.workspace.projects.find((p) => p.id === 'p-task');
+  assert.equal(task?.notes, '');
+  assert.deepEqual(task?.actions.map((a) => a.id), ['a2']);
+  assert.ok(!JSON.stringify(got).includes('خیلی محرمانه'));
+
+  // تلاش برای پاک‌کردن پروژهٔ پنهان و اقدام دیگران با ذخیرهٔ کل workspace
+  const edited = structuredClone(got.workspace);
+  edited.projects = edited.projects.filter((p) => p.id !== 'p-own');
+  const t2 = edited.projects.find((p) => p.id === 'p-task');
+  if (t2) { t2.notes = 'هک'; t2.actions[0]!.title = 'به‌روز شد'; }
+  const saved = await put(dev, edited, got.workspace.revision);
+  assert.equal(saved.status, 200);
+
+  const after = (await (await ws.GET(req('/api/workspace', { headers: { cookie: admin } }))).json()) as {
+    workspace: { revision: number; projects: Array<{ id: string; notes: string; actions: Array<{ id: string; title: string }> }> };
+  };
+  const byId = new Map(after.workspace.projects.map((p) => [p.id, p]));
+  assert.equal(byId.size, 3, 'هیچ پروژه‌ای حذف نشده');
+  assert.equal(byId.get('p-hidden')?.notes, 'خیلی محرمانه');
+  assert.equal(byId.get('p-task')?.notes, 'محرمانه', 'فیلدهای پروژهٔ دیگران تغییر نکرده');
+  assert.deepEqual(byId.get('p-task')?.actions.map((a) => a.id), ['a2', 'a3']);
+  assert.equal(byId.get('p-task')?.actions[0]?.title, 'به‌روز شد');
+
+  // ساخت پروژه برای دیگری یا اقدام برای دیگری ممنوع
+  const again = (await (await ws.GET(req('/api/workspace', { headers: { cookie: dev } }))).json()) as { workspace: typeof edited };
+  const bad = structuredClone(again.workspace);
+  bad.projects.push({ ...(bad.projects[0] as object), id: 'p-new', owner: 'm-other', technicalManager: '' } as never);
+  assert.equal((await put(dev, bad, again.workspace.revision)).status, 403);
+  const bad2 = structuredClone(again.workspace);
+  bad2.projects.find((p) => p.id === 'p-task')!.actions.push({ ...action('a9', 'm-other') } as never);
+  assert.equal((await put(dev, bad2, again.workspace.revision)).status, 403);
+  // تغییر اعضا فقط برای مدیر
+  const bad3 = { ...structuredClone(again.workspace), members: [] };
+  assert.equal((await put(dev, bad3, again.workspace.revision)).status, 403);
+});
+
+test('dashboard API: developer gets a personal dashboard without hidden projects; admin sees all', async () => {
+  // داده از آزمون قبلی (p-own، p-task، p-hidden) باقی است
+  const dev = await signIn('dev', 'dev-pass-1', '5.5.5.3');
+  const admin = await signIn('ad', 'ad-pass-1', '5.5.5.4');
+  const anon = await dash.GET(req('/api/dashboard'));
+  assert.equal(anon.status, 401);
+
+  const devRes = await dash.GET(req('/api/dashboard', { headers: { cookie: dev } }));
+  assert.equal(devRes.status, 200);
+  const devText = await devRes.text();
+  assert.ok(!devText.includes('p-hidden') && !devText.includes('خیلی محرمانه'));
+  const devBody = JSON.parse(devText) as { view: string; dashboard: { projects: Array<{ id: string; partial: boolean }>; kpis: { openActions: number }; recentActions: Array<{ id: string }> } };
+  assert.equal(devBody.view, 'mine');
+  assert.deepEqual(devBody.dashboard.projects.map((p) => p.id).sort(), ['p-own', 'p-task']);
+  assert.equal(devBody.dashboard.projects.find((p) => p.id === 'p-task')?.partial, true);
+  assert.deepEqual(devBody.dashboard.recentActions.map((a) => a.id), ['a2']);
+  assert.equal(devBody.dashboard.kpis.openActions, 1);
+
+  // کاربر عادی نمی‌تواند با view=all نمای کل را بگیرد
+  const devAll = (await (await dash.GET(req('/api/dashboard?view=all', { headers: { cookie: dev } }))).json()) as { view: string };
+  assert.equal(devAll.view, 'mine');
+
+  const adminBody = (await (await dash.GET(req('/api/dashboard', { headers: { cookie: admin } }))).json()) as { view: string; dashboard: { projects: Array<{ id: string }>; kpis: { openActions: number } } };
+  assert.equal(adminBody.view, 'all');
+  assert.equal(adminBody.dashboard.projects.length, 3);
+  assert.equal(adminBody.dashboard.kpis.openActions, 4);
+  const filtered = (await (await dash.GET(req('/api/dashboard?stage=prd', { headers: { cookie: admin } }))).json()) as { dashboard: { projects: Array<{ id: string }> } };
+  assert.deepEqual(filtered.dashboard.projects.map((p) => p.id), ['p-hidden']);
 });

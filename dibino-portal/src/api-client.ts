@@ -1,3 +1,4 @@
+import type { AccessInfo } from './access';
 import type { AuthUser, WorkspacePayload } from './types';
 
 export interface SessionState {
@@ -9,6 +10,8 @@ export interface SessionState {
 export interface WorkspaceResponse {
   workspace: WorkspacePayload;
   storageMode: 'file' | 'remote-api';
+  access: AccessInfo;
+  user?: AuthUser;
 }
 
 /** خطای قابل‌نمایش؛ fields برای نمایش خطا زیر هر فیلد است. */

@@ -19,6 +19,7 @@ export const WORKSPACE_LIMITS = {
   addresses: 200,
   history: 3000,
   attendees: 100,
+  members: 500,
 } as const;
 
 const str = (max: number) => z.string().max(max, { message: `حداکثر ${max} نویسه مجاز است.` });
@@ -184,11 +185,19 @@ export const CustomerSchema = z.object({
   status: z.enum(['active', 'archived']),
 });
 
+export const MemberSchema = z.object({
+  id,
+  name: z.string().trim().min(1, { message: 'نام عضو الزامی است.' }).max(100),
+  username: str(100),
+  active: z.boolean(),
+});
+
 const color = z.enum(['orange', 'red', 'brown', 'sand', 'green', 'blue', 'copper']);
 
 export const WorkspaceSchema = z.object({
   projects: z.array(ProjectSchema).max(WORKSPACE_LIMITS.projects),
   customers: z.array(CustomerSchema).max(WORKSPACE_LIMITS.customers),
+  members: z.array(MemberSchema).max(WORKSPACE_LIMITS.members).optional(),
   labels: z
     .array(z.object({ name: z.string().trim().min(1).max(50), color }))
     .max(WORKSPACE_LIMITS.labels),

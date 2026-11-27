@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { canEdit, getRequestUser } from '../../../lib/auth';
 import { BodyError, isSameOrigin, jsonError, readJsonBody } from '../../../lib/http';
 import { getWorkspaceRepository, WorkspaceConflictError } from '../../../lib/storage';
+import { AccessError, mergeScopedWrite, scopeWorkspace } from '../../../src/access';
 import { normalizeWorkspacePayload } from '../../../src/workspace-config';
 import { validateWorkspace } from '../../../src/workspace-schema';
 
@@ -18,10 +19,10 @@ export async function GET(request: NextRequest) {
   if (!user) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
   try {
     const repo = getWorkspaceRepository();
-    const workspace = await repo.read();
+    const scoped = scopeWorkspace(await repo.read(), user);
     return NextResponse.json(
-      { workspace, storageMode: repo.mode, user },
-      { headers: { 'Cache-Control': 'no-store', ETag: `"${workspace.revision}"` } },
+      { workspace: scoped.workspace, access: scoped.access, storageMode: repo.mode, user },
+      { headers: { 'Cache-Control': 'no-store', ETag: `"${scoped.workspace.revision}"` } },
     );
   } catch (error) {
     console.error('[workspace] read failed', error);
@@ -53,32 +54,29 @@ export async function PUT(request: NextRequest) {
     return jsonError(422, 'داده‌های ارسالی معتبر نیستند.', { issues: validation.issues });
   }
 
+  const repo = getWorkspaceRepository();
   try {
-    const repo = getWorkspaceRepository();
     const incoming = normalizeWorkspacePayload(envelope.workspace);
+    let toWrite = incoming;
     if (user.role !== 'admin') {
       const current = await repo.read();
-      const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-      if (
-        !same(current.settings, incoming.settings) ||
-        !same(current.labels, incoming.labels) ||
-        !same(current.tabColors, incoming.tabColors)
-      ) {
-        return jsonError(403, 'فقط مدیر سامانه می‌تواند تنظیمات، برچسب‌ها و رنگ تب‌ها را تغییر دهد.');
-      }
+      if (current.revision !== baseRevision) throw new WorkspaceConflictError(current);
+      toWrite = mergeScopedWrite(current, incoming, user);
     }
-    const saved = await repo.write(incoming, baseRevision);
+    const saved = await repo.write(toWrite, baseRevision);
+    const scoped = scopeWorkspace(saved, user);
     return NextResponse.json(
-      { workspace: saved, storageMode: repo.mode },
+      { workspace: scoped.workspace, access: scoped.access, storageMode: repo.mode },
       { headers: { 'Cache-Control': 'no-store', ETag: `"${saved.revision}"` } },
     );
   } catch (error) {
+    if (error instanceof AccessError) return jsonError(403, error.message);
     if (error instanceof WorkspaceConflictError) {
       return NextResponse.json(
         {
           error: 'هم‌زمان کاربر دیگری داده‌ها را تغییر داده است.',
           code: 'conflict',
-          workspace: error.current,
+          workspace: scopeWorkspace(error.current, user).workspace,
         },
         { status: 409, headers: { 'Cache-Control': 'no-store' } },
       );

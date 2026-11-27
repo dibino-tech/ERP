@@ -80,6 +80,7 @@ export function parseConfiguredUsers(raw: string | undefined): ConfiguredUser[] 
         displayName: String(u.displayName ?? username).trim() || username,
         role,
         roleLabel: String(u.roleLabel ?? '').trim() || ROLE_LABELS[role],
+        memberId: typeof u.memberId === 'string' && u.memberId.trim() ? u.memberId.trim().slice(0, 100) : undefined,
         password: typeof u.password === 'string' ? u.password : undefined,
         passwordHash: typeof u.passwordHash === 'string' ? u.passwordHash : undefined,
       };
@@ -129,12 +130,13 @@ export function verifyCredentials(username: string, password: string): AuthUser 
     ok = safeEqual(target.password, password);
   }
   if (!ok) return null;
-  return {
-    username: target.username,
-    displayName: target.displayName,
-    role: target.role,
-    roleLabel: target.roleLabel,
-  };
+  return publicUser(target);
+}
+
+function publicUser(u: AuthUser): AuthUser {
+  const out: AuthUser = { username: u.username, displayName: u.displayName, role: u.role, roleLabel: u.roleLabel };
+  if (u.memberId) out.memberId = u.memberId;
+  return out;
 }
 
 interface TokenPayload extends AuthUser {
@@ -152,6 +154,7 @@ export function createSessionToken(user: AuthUser): string {
     displayName: user.displayName,
     role: user.role,
     roleLabel: user.roleLabel,
+    ...(user.memberId ? { memberId: user.memberId } : {}),
     sid: crypto.randomBytes(16).toString('base64url'),
     exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
   };
@@ -183,12 +186,13 @@ export function verifySessionToken(token: string | undefined): AuthUser | null {
   const parsed = decodeToken(token);
   if (!parsed || isSessionRevoked(parsed.sid)) return null;
   const role = resolveRole(parsed.role, parsed.username);
-  return {
+  return publicUser({
     username: parsed.username,
     displayName: parsed.displayName,
     role,
     roleLabel: parsed.roleLabel || ROLE_LABELS[role],
-  };
+    memberId: typeof parsed.memberId === 'string' ? parsed.memberId : undefined,
+  });
 }
 
 /** ابطال سمت سرور برای خروج. */
