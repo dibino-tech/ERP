@@ -136,3 +136,9 @@ export function projectKind(code: string): 'development' | 'support' | null {
 }
 
 export const PROJECT_KIND_LABELS = { development: 'توسعه', support: 'پشتیبانی' } as const;
+
+/** برچسب یکدست وضعیت سفارش در تراز؛ مقدار خالی همیشه «تراز: ثبت نشده» نمایش داده می‌شود. */
+export const TARAZ_EMPTY_LABEL = 'ثبت نشده';
+export function tarazLabel(orderStatus?: string | null): string {
+  return `تراز: ${orderStatus?.trim() || TARAZ_EMPTY_LABEL}`;
+}

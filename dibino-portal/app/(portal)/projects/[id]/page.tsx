@@ -53,6 +53,7 @@ import {
   PHASE_STATUS_LABELS,
   PRD_STATUS_LABELS,
   stageLabel,
+  tarazLabel,
   toOptions,
 } from '../../../../src/labels';
 import { calculateProjectPriority, createProjectId, getMilestoneWarnings, isHttpUrl } from '../../../../src/project-domain';
@@ -662,7 +663,7 @@ export default function ProjectDetailPage() {
                 </Badge>
               </span>
             ) : null}
-            {project.orderStatus ? <Badge tone="info" icon={Receipt}>{`سفارش: ${project.orderStatus}`}</Badge> : null}
+            <Badge tone={project.orderStatus ? 'info' : 'neutral'} icon={Receipt}>{tarazLabel(project.orderStatus)}</Badge>
             {project.recordStatus === 'archived' ? <Badge>بایگانی</Badge> : null}
           </span>
         }

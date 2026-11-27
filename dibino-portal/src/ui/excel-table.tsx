@@ -23,6 +23,8 @@ export interface GridColumn<T> {
   placeholder?: string;
   /** در حالت fit: پهنای ستون (مثلاً '18%' یا '7rem'). */
   fitWidth?: string;
+  /** جهت متن خانه (مثلاً 'ltr' برای ایمیل و تلفن). */
+  dir?: 'ltr' | 'rtl';
 }
 
 type Row = { id: string } & Record<string, unknown>;
@@ -132,6 +134,13 @@ export function ExcelTable<T extends { id: string }>({
 
   const adding = !readOnly && allowAdd;
   const all = adding ? [...local, draft] : local;
+  // پیش‌فرض‌ها فقط به‌صورت placeholder کم‌رنگ (برچسب گزینهٔ پیش‌فرض) در ردیف خالی دیده می‌شوند و با شروع تایپ اعمال می‌شوند.
+  const defaultValues = (defaults?.() ?? {}) as Record<string, unknown>;
+  const draftDefaultLabel = (c: GridColumn<T>): string => {
+    const dv = defaultValues[c.key];
+    const label = dv === undefined || dv === '' ? '' : c.options?.find((o) => o.value === dv)?.label;
+    return label ?? '';
+  };
   const invalidCount = useMemo(() => local.filter((r) => !isValidRow(r)).length, [local]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cellInvalid = (c: GridColumn<T>, r: T, isDraft: boolean): boolean => {
@@ -187,7 +196,7 @@ export function ExcelTable<T extends { id: string }>({
                     return (
                       <td key={c.key} className="p-0 align-middle">
                         {c.type === 'select' ? (
-                          <Combobox variant="cell" label={label} value={String(v ?? '')} options={c.options ?? []} onChange={(nv) => setCell(r.id, c.key, nv)} invalid={invalid} placeholder={isDraft ? c.placeholder ?? '' : 'انتخاب'} />
+                          <Combobox variant="cell" label={label} value={String(v ?? '')} options={c.options ?? []} onChange={(nv) => setCell(r.id, c.key, nv)} invalid={invalid} placeholder={isDraft ? c.placeholder ?? draftDefaultLabel(c) : 'انتخاب'} />
                         ) : c.type === 'date' ? (
                           <JalaliInput variant="cell" label={label} value={String(v ?? '')} onChange={(nv) => setCell(r.id, c.key, nv)} invalid={invalid} />
                         ) : c.type === 'datetime' ? (
@@ -212,7 +221,8 @@ export function ExcelTable<T extends { id: string }>({
                             aria-label={label}
                             aria-invalid={invalid || undefined}
                             className="grid-cell"
-                            dir={c.type === 'url' ? 'ltr' : undefined}
+                            dir={c.dir ?? (c.type === 'url' ? 'ltr' : undefined)}
+                            title={c.dir === 'ltr' && v ? String(v) : undefined}
                             inputMode={c.type === 'number' ? 'numeric' : c.type === 'url' ? 'url' : undefined}
                             placeholder={isDraft && c === editable[0] ? c.placeholder ?? 'برای افزودن ردیف تایپ کنید…' : c.placeholder}
                             value={String(v ?? '')}

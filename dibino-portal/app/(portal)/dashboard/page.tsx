@@ -31,7 +31,7 @@ import { identityKeys, refersTo } from '../../../src/access';
 import { buildDashboard, HEALTH_LABELS } from '../../../src/dashboard';
 import type { CapacityRow, DashboardFilters, ProjectHealth, ProjectRow } from '../../../src/dashboard';
 import { formatJalaliHuman, toPersianDigits } from '../../../src/jalali';
-import { ACTION_STATUS_LABELS, MANUAL_HEALTH_LABELS, PROJECT_KIND_LABELS, stageFilterOptions, stageLabel, toOptions } from '../../../src/labels';
+import { ACTION_STATUS_LABELS, MANUAL_HEALTH_LABELS, PROJECT_KIND_LABELS, stageFilterOptions, stageLabel, tarazLabel, toOptions } from '../../../src/labels';
 import { Combobox } from '../../../src/ui/combobox';
 import { EmptyState } from '../../../src/ui/empty-state';
 import { Badge, Button, cx, PageHeader, Section, Segmented, Stat } from '../../../src/ui/primitives';
@@ -96,6 +96,9 @@ function AlertItem({ href, title, meta, danger }: { href: string; title: string;
   );
 }
 
+/** یک برچسب واحد برای جلسه‌های گذشته‌ای که وضعیت یا نتیجه/صورت‌جلسه‌شان ثبت نشده (KPI و هشدار). */
+const PAST_MEETINGS_LABEL = 'جلسهٔ گذشته بدون ثبت نتیجه';
+
 export default function DashboardPage() {
   const { workspace, user, isAdmin, access, memberName } = useWorkspace();
   const [view, setView] = useState<'all' | 'mine'>('all');
@@ -124,25 +127,21 @@ export default function DashboardPage() {
     { key: 'overdueMilestones', label: 'مایلستون معوق', value: k.overdueMilestones, icon: Flag, tone: k.overdueMilestones ? 'danger' : 'ok' },
     {
       key: 'meetingsWithoutOutcome',
-      label: 'جلسهٔ گذشته بدون نتیجه',
+      label: PAST_MEETINGS_LABEL,
       value: k.meetingsWithoutOutcome,
       icon: CalendarX,
       tone: k.meetingsWithoutOutcome ? 'warn' : 'ok',
-      hint: `بدون وضعیت ${toPersianDigits(d.alerts.awaitingMeetings.length)} · بدون نتیجه/صورت‌جلسه ${toPersianDigits(d.alerts.heldWithoutOutcome.length)}`,
+      hint: `وضعیت ثبت نشده ${toPersianDigits(d.alerts.awaitingMeetings.length)} · نتیجه/صورت‌جلسه ثبت نشده ${toPersianDigits(d.alerts.heldWithoutOutcome.length)}`,
     },
     { key: 'upcomingMeetings', label: 'جلسه‌های پیش رو', value: k.upcomingMeetings, icon: CalendarClock, tone: 'info' },
-    { key: 'prd', label: 'PRD ناقص', value: k.prdMissing + k.prdUnapproved, icon: FileWarning, tone: k.prdMissing + k.prdUnapproved ? 'warn' : 'ok', hint: `بدون PRD\u200F ${toPersianDigits(k.prdMissing)} · تأییدنشده ${toPersianDigits(k.prdUnapproved)}` },
+    { key: 'prd', label: 'PRD', value: k.prdMissing + k.prdUnapproved, icon: FileWarning, tone: k.prdMissing + k.prdUnapproved ? 'warn' : 'ok', hint: `بدون PRD\u200F ${toPersianDigits(k.prdMissing)} · PRD تأییدنشده ${toPersianDigits(k.prdUnapproved)}` },
     { key: 'agreements', label: 'بدون قرارداد', value: ag.none, icon: Signature, tone: ag.none ? 'warn' : 'ok', hint: `امضاشده ${toPersianDigits(ag.signed)} · ثبت‌شده/نامشخص ${toPersianDigits(ag.registered)}${ag.sent ? ` · ارسال‌شده ${toPersianDigits(ag.sent)}` : ''}` },
   ];
 
-  const alertCount =
-    d.alerts.incompleteActions.length +
-    d.alerts.awaitingMeetings.length +
-    d.alerts.heldWithoutOutcome.length +
-    d.alerts.milestonesDue.length +
-    d.alerts.projectsMissingPrd.length +
-    d.alerts.projectsUnapprovedPrd.length +
-    d.alerts.projectsWithoutAgreement.length;
+  const pastMeetings = [
+    ...d.alerts.awaitingMeetings.map((m) => ({ ...m, missing: 'وضعیت ثبت نشده' })),
+    ...d.alerts.heldWithoutOutcome.map((m) => ({ ...m, missing: !m.outcome.trim() ? 'نتیجه ثبت نشده' : 'صورت‌جلسه ثبت نشده' })),
+  ].sort((a, b) => b.startsAt.localeCompare(a.startsAt));
 
   const withPulse = d.pulses.filter((x) => x.pulse);
   const withoutPulse = d.pulses.filter((x) => !x.pulse);
@@ -230,8 +229,12 @@ export default function DashboardPage() {
             )}
           </Section>
 
-          <Section title="هشدارها" icon={BellRing} count={toPersianDigits(alertCount)}>
-            {alertCount === 0 && d.alerts.upcomingMeetings.length === 0 ? (
+          <Section
+            title="هشدارها"
+            icon={BellRing}
+            count={k.alertProjects ? <span data-testid="alerts-projects-count" title="تعداد پروژه‌های متمایزی که دست‌کم یک هشدار دارند">{`${toPersianDigits(k.alertProjects)} پروژه`}</span> : undefined}
+          >
+            {k.alertProjects === 0 && d.alerts.upcomingMeetings.length === 0 ? (
               <p className="text-sm text-muted">هشداری نیست.</p>
             ) : (
               <div className="flex flex-col gap-2" data-testid="dashboard-alerts">
@@ -240,14 +243,9 @@ export default function DashboardPage() {
                     <AlertItem key={`${m.projectId}-${m.id}`} href={projectHref(m.projectId, 'milestones')} title={m.title} danger={m.overdue} meta={`${m.projectName} · ${formatJalaliHuman(m.due)}${m.overdue ? ' · معوق' : ''}`} />
                   ))}
                 </AlertGroup>
-                <AlertGroup testId="alert-awaiting-meetings" icon={CalendarX} title="جلسهٔ گذشته بدون ثبت وضعیت" tone="warn" count={d.alerts.awaitingMeetings.length} open>
-                  {d.alerts.awaitingMeetings.map((m) => (
-                    <AlertItem key={`${m.projectId}-${m.id}`} href={projectHref(m.projectId, 'meetings')} title={m.title} meta={`${m.projectName} · ${meetingWhen(m.startsAt)}`} />
-                  ))}
-                </AlertGroup>
-                <AlertGroup testId="alert-held-no-outcome" icon={CalendarX} title="جلسهٔ برگزارشده بدون نتیجه یا صورت‌جلسه" tone="warn" count={d.alerts.heldWithoutOutcome.length} open>
-                  {d.alerts.heldWithoutOutcome.map((m) => (
-                    <AlertItem key={`${m.projectId}-${m.id}`} href={projectHref(m.projectId, 'meetings')} title={m.title} meta={`${m.projectName} · ${!m.outcome.trim() ? 'بدون نتیجه' : 'بدون صورت‌جلسه'}`} />
+                <AlertGroup testId="alert-past-meetings" icon={CalendarX} title={PAST_MEETINGS_LABEL} tone="warn" count={pastMeetings.length} open>
+                  {pastMeetings.map((m) => (
+                    <AlertItem key={`${m.projectId}-${m.id}`} href={projectHref(m.projectId, 'meetings')} title={m.title} meta={`${m.projectName} · ${meetingWhen(m.startsAt)} · ${m.missing}`} />
                   ))}
                 </AlertGroup>
                 <AlertGroup testId="alert-incomplete-actions" icon={UserRoundX} title="اقدام بدون مسئول یا ددلاین" tone="warn" count={d.alerts.incompleteActions.length}>
@@ -309,7 +307,7 @@ export default function DashboardPage() {
                           <td className="whitespace-nowrap px-2 py-2">{p.owner ? memberName(p.owner) : '—'}</td>
                           <td className="px-2 py-2">
                             <span className="whitespace-nowrap">{stageLabel(p.stage)}</span>
-                            {p.orderStatus ? <span className="mt-0.5 flex items-center gap-1 whitespace-nowrap text-xs text-info"><Receipt className="size-3" aria-hidden />{p.orderStatus}</span> : null}
+                            <span className={cx('mt-0.5 flex items-center gap-1 whitespace-nowrap text-xs', p.orderStatus ? 'text-info' : 'text-muted')}><Receipt className="size-3" aria-hidden />{tarazLabel(p.orderStatus)}</span>
                           </td>
                           <td className="whitespace-nowrap px-2 py-2">
                             {toPersianDigits(p.openActions)}
@@ -355,7 +353,7 @@ export default function DashboardPage() {
                           <HealthBadge p={p} />
                         </span>
                         <span className="text-xs text-muted">
-                          {stageLabel(p.stage)}{p.orderStatus ? ` · سفارش: ${p.orderStatus}` : ''} · امتیاز {p.score === null ? '—' : toPersianDigits(p.score)}
+                          {stageLabel(p.stage)} · {tarazLabel(p.orderStatus)} · امتیاز {p.score === null ? '—' : toPersianDigits(p.score)}
                         </span>
                         <span className="text-xs text-muted">
                           اقدام باز {toPersianDigits(p.openActions)}

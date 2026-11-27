@@ -6,6 +6,7 @@ import { toPersianDigits } from '../../../src/jalali';
 import type { CustomerRecord } from '../../../src/types';
 import { createProjectId } from '../../../src/project-domain';
 import { ExcelTable } from '../../../src/ui/excel-table';
+import { OverflowLinks } from '../../../src/ui/overflow-links';
 import { PageHeader, Section } from '../../../src/ui/primitives';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
@@ -39,7 +40,11 @@ export default function CustomersPage() {
           </Link>
         ))}
         {list.length > MAX_LINKS ? (
-          <Link href={`/projects?customer=${encodeURIComponent(r.id)}`} className="text-muted hover:text-accent">{`+${toPersianDigits(list.length - MAX_LINKS)}`}</Link>
+          <OverflowLinks
+            label={`پروژه‌های دیگر ${r.name}`}
+            links={list.slice(MAX_LINKS).map((p) => ({ href: `/projects/${encodeURIComponent(p.id)}`, label: `${p.name}${p.archived ? ' (بایگانی)' : ''}` }))}
+            footer={{ href: `/projects?customer=${encodeURIComponent(r.id)}`, label: `همهٔ ${toPersianDigits(list.length)} پروژه در فهرست پروژه‌ها` }}
+          />
         ) : null}
       </span>
     );
