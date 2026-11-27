@@ -241,7 +241,7 @@ export function computeHealth(p: PortalProject, today: string, now: string, isMi
   if (p.milestoneDetails.some((m) => m.status !== 'delivered' && milestoneDue(m) >= today && milestoneDue(m) <= soon)) risk.push('مایلستون در ۷ روز آینده');
   if (p.meetings.some((m) => m.status === 'scheduled' && m.startsAt && meetingAt(m) < now)) risk.push('جلسهٔ گذشته بدون ثبت نتیجه');
   if (p.milestoneDetails.some((m) => m.customerDeadline && m.developerDeadline && m.developerDeadline > m.customerDeadline && m.status !== 'delivered')) risk.push('ددلاین برنامه‌نویس بعد از مشتری');
-  if (p.stage !== 'prd' && p.keyDocuments.prdStatus !== 'approved' && p.milestoneDetails.length + p.phases.length > 0) risk.push('PRD تأیید نشده');
+  if (p.stage !== 'prd' && p.keyDocuments.prdStatus !== 'approved' && p.milestoneDetails.length > 0) risk.push('PRD تأیید نشده');
   if (critical.length) return { health: 'critical', reasons: [...critical, ...risk] };
   if (risk.length) return { health: 'at-risk', reasons: risk };
   return { health: 'healthy', reasons: [] };
@@ -335,10 +335,11 @@ export function projectInsight(p: PortalProject, opts: { today?: string; now?: s
 
   let progress: number | null = null;
   let progressBasis: ProgressBasis | null = null;
-  const steps = p.milestoneDetails.length + p.phases.length;
+  // فازها از سامانه حذف شده‌اند؛ پیشرفت فقط از مایلستون‌ها (یا اقدام‌ها) محاسبه می‌شود.
+  const steps = p.milestoneDetails.length;
   const countable = p.actions.filter((a) => a.status !== 'cancelled');
   if (steps) {
-    const doneSteps = p.milestoneDetails.filter((m) => m.status === 'delivered').length + p.phases.filter((x) => x.status === 'completed').length;
+    const doneSteps = p.milestoneDetails.filter((m) => m.status === 'delivered').length;
     progress = Math.round((doneSteps / steps) * 100);
     progressBasis = 'milestones';
   } else if (countable.length) {
@@ -370,7 +371,7 @@ export function projectInsight(p: PortalProject, opts: { today?: string; now?: s
 }
 
 export const PROGRESS_BASIS_LABELS: Record<ProgressBasis, string> = {
-  milestones: 'بر اساس مایلستون‌ها و فازهای تکمیل‌شده',
+  milestones: 'بر اساس مایلستون‌های تحویل‌شده',
   actions: 'بر اساس اقدام‌های انجام‌شده',
   stored: 'مقدار ثبت‌شده',
   completed: 'پروژه تکمیل شده',
@@ -407,7 +408,7 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
       technicalManager: p.technicalManager,
       stage: p.stage,
       orderStatus: p.orderStatus ?? '',
-      currentMilestone: current?.title ?? [...p.phases].sort((a, b) => a.order - b.order).find((x) => x.status === 'active')?.title ?? '',
+      currentMilestone: current?.title ?? '',
       nextDeadline: getNextDeadline(current) || p.finalDeadline,
       score: calculateProjectPriority(p.ratings),
       health: ins.health,

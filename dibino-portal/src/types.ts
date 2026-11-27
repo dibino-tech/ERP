@@ -39,6 +39,11 @@ export interface WorkspaceMember {
   weeklyCapacityHours: number | null;
   email: string;
   phone: string;
+  /**
+   * سطح دسترسی تعیین‌شده در فرم اعضا؛ خالی یعنی «طبق حساب ورود» (PORTAL_USERS_JSON).
+   * برای حساب‌هایی که در env مدیر هستند اعمال نمی‌شود (مدیر env هرگز از این راه پایین نمی‌آید).
+   */
+  accessLevel: UserRole | '';
 }
 
 /** سلامت دستی پروژه؛ خالی یعنی «محاسبهٔ خودکار». */

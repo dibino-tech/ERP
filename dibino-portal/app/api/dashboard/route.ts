@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getRequestUser } from '../../../lib/auth';
 import { jsonError } from '../../../lib/http';
 import { getWorkspaceRepository } from '../../../lib/storage';
-import { identityKeys, isAdmin, refersTo, scopeWorkspace } from '../../../src/access';
+import { effectiveUser, identityKeys, isAdmin, refersTo, scopeWorkspace } from '../../../src/access';
 import { buildDashboard } from '../../../src/dashboard';
 import type { DashboardFilters } from '../../../src/dashboard';
 
@@ -16,11 +16,12 @@ const FILTER_KEYS: Array<keyof DashboardFilters> = ['customerId', 'department', 
  * (پروژه‌هایی که مالک/مدیر فنی است + اقدام‌هایی که مسئولش است). مدیر با ?view=mine نمای شخصی می‌گیرد.
  */
 export async function GET(request: NextRequest) {
-  const user = getRequestUser(request);
-  if (!user) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
+  const sessionUser = getRequestUser(request);
+  if (!sessionUser) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
   try {
     const repo = getWorkspaceRepository();
     const raw = await repo.read();
+    const user = effectiveUser(sessionUser, raw.members);
     const scoped = scopeWorkspace(raw, user);
     const params = request.nextUrl.searchParams;
     const personal = !isAdmin(user) || params.get('view') === 'mine';

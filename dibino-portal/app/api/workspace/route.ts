@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { canEdit, getRequestUser } from '../../../lib/auth';
 import { BodyError, isSameOrigin, jsonError, readJsonBody } from '../../../lib/http';
 import { getWorkspaceRepository, WorkspaceConflictError } from '../../../lib/storage';
-import { AccessError, mergeScopedWrite, scopeWorkspace } from '../../../src/access';
+import { AccessError, effectiveUser, mergeScopedWrite, scopeWorkspace } from '../../../src/access';
 import { normalizeWorkspacePayload } from '../../../src/workspace-config';
 import { validateWorkspace } from '../../../src/workspace-schema';
 
@@ -15,11 +15,12 @@ const maxBytes = (): number => {
 };
 
 export async function GET(request: NextRequest) {
-  const user = getRequestUser(request);
-  if (!user) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
+  const sessionUser = getRequestUser(request);
+  if (!sessionUser) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
   try {
     const repo = getWorkspaceRepository();
     const current = await repo.read();
+    const user = effectiveUser(sessionUser, current.members);
     const etag = `"${current.revision}"`;
     // دریافت دوره‌ای: اگر نسخه همان است، بدن پاسخ فرستاده نمی‌شود.
     if (request.headers.get('if-none-match') === etag) {
@@ -37,9 +38,18 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  const user = getRequestUser(request);
-  if (!user) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
+  const sessionUser = getRequestUser(request);
+  if (!sessionUser) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
   if (!isSameOrigin(request)) return jsonError(403, 'درخواست از مبدأ نامعتبر است.');
+  const repo = getWorkspaceRepository();
+  // نقش مؤثر از سطح دسترسی تعیین‌شده در فرم اعضا (روی نسخهٔ ذخیره‌شده، نه ورودی کاربر).
+  let user = sessionUser;
+  try {
+    user = effectiveUser(sessionUser, (await repo.read()).members);
+  } catch (error) {
+    console.error('[workspace] read failed', error);
+    return jsonError(502, 'بارگذاری داده‌های فضای کاری ناموفق بود.');
+  }
   if (!canEdit(user)) return jsonError(403, 'حساب شما فقط اجازهٔ مشاهده دارد.');
 
   let body: unknown;
@@ -60,7 +70,6 @@ export async function PUT(request: NextRequest) {
     return jsonError(422, 'داده‌های ارسالی معتبر نیستند.', { issues: validation.issues });
   }
 
-  const repo = getWorkspaceRepository();
   try {
     const incoming = normalizeWorkspacePayload(envelope.workspace);
     let toWrite = incoming;

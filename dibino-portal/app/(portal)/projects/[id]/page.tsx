@@ -2,21 +2,19 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import {
   Archive,
   ArchiveRestore,
   ArrowRight,
   Calculator,
   CalendarClock,
-  ClipboardList,
   ExternalLink,
   FileText,
   Flag,
   FolderOpen,
   Hand,
   HeartPulse,
-  History,
   Info,
   Link2,
   ListTodo,
@@ -50,7 +48,6 @@ import {
   MANUAL_HEALTH_LABELS,
   MEETING_STATUS_LABELS,
   MILESTONE_STATUS_LABELS,
-  PHASE_STATUS_LABELS,
   PRD_STATUS_LABELS,
   stageLabel,
   tarazLabel,
@@ -64,7 +61,6 @@ import type {
   ProjectMeeting,
   ProjectMilestone,
   MilestoneStatus,
-  ProjectPhase,
   ProjectPriorityRatings,
 } from '../../../../src/project-domain';
 import type { PortalProject, WeeklyPulse } from '../../../../src/types';
@@ -78,7 +74,7 @@ import { stageTone, touchProject } from '../../../../src/ui/project-helpers';
 import { Badge, Button, cx, Field, PageHeader, Section, Segmented } from '../../../../src/ui/primitives';
 import { useWorkspace } from '../../../../src/ui/workspace-context';
 
-type Tab = 'overview' | 'milestones' | 'actions' | 'meetings' | 'assets' | 'history';
+type Tab = 'milestones' | 'actions' | 'meetings' | 'pulses' | 'assets';
 
 const nowIso = () => new Date().toISOString();
 const HEALTH_TONE: Record<ProjectHealth, Tone> = { critical: 'danger', 'at-risk': 'warn', healthy: 'ok', paused: 'neutral', done: 'info' };
@@ -230,7 +226,7 @@ function SpecView({ project }: { project: PortalProject }) {
 }
 
 function Overview({ project }: { project: PortalProject }) {
-  const { workspace, update, canEdit, user } = useWorkspace();
+  const { workspace, update, canEdit } = useWorkspace();
   const [editing, setEditing] = useState(false);
   const form = useProjectForm(draftFromProject(project), project.id);
   const [ratings, setRatings] = useState<ProjectPriorityRatings>(project.ratings);
@@ -258,7 +254,7 @@ function Overview({ project }: { project: PortalProject }) {
       const next = applyDraft(cur, form.draft, customer?.name ?? cur.client);
       next.ratings = ratings;
       next.keyDocuments = { ...docs, agreementUrl: docs.agreementUrl.trim() };
-      touchProject(next, 'مشخصات پروژه به‌روزرسانی شد', user.displayName);
+      touchProject(next);
       ws.projects[i] = next;
     });
     setEditing(false);
@@ -338,36 +334,6 @@ function Overview({ project }: { project: PortalProject }) {
   );
 }
 
-function Phases({ project }: { project: PortalProject }) {
-  const { update, canEdit } = useWorkspace();
-  return (
-    <Section title="فازها" icon={ClipboardList} count={toPersianDigits(project.phases.length)}>
-      <ExcelTable<ProjectPhase>
-        caption="فازهای پروژه"
-        rows={[...project.phases].sort((a, b) => a.order - b.order)}
-        readOnly={!canEdit}
-        reorderable
-        fit
-        createRow={() => ({ id: createProjectId(), title: '', description: '', status: '' as ProjectPhase['status'], order: 0 })}
-        defaults={() => ({ status: 'planned' })}
-        columns={[
-          { key: 'title', label: 'عنوان فاز', required: true, fitWidth: '32%' },
-          { key: 'status', label: 'وضعیت', type: 'select', options: toOptions(PHASE_STATUS_LABELS), fitWidth: '18%' },
-          { key: 'description', label: 'توضیح' },
-        ]}
-        onChange={(rows) =>
-          update((ws) => {
-            const p = ws.projects.find((x) => x.id === project.id);
-            if (!p) return;
-            p.phases = rows.map((r, i) => ({ ...r, order: i }));
-            touchProject(p);
-          })
-        }
-      />
-    </Section>
-  );
-}
-
 /** خلاصهٔ فقط‌خواندنی بالای صفحه: اقدام‌ها، سلامت و ریسک، موعد بعدی، آخرین پالس. */
 function ProjectSummary({ project }: { project: PortalProject }) {
   const { workspace, memberName } = useWorkspace();
@@ -387,11 +353,18 @@ function ProjectSummary({ project }: { project: PortalProject }) {
           </span>
           <span className="truncate text-xs text-muted" title={reasons.join('، ')}>{reasons.length ? reasons.join('، ') : 'ریسک فعالی دیده نشد'}</span>
         </div>
-        <Link href={`/projects/${encodeURIComponent(project.id)}?tab=actions`} scroll={false} className={cx(card, 'hover:border-accent')}>
+        <a
+          href={`/projects/${encodeURIComponent(project.id)}?tab=actions`}
+          onClick={(e) => {
+            e.preventDefault();
+            window.history.replaceState(null, '', '?tab=actions');
+          }}
+          className={cx(card, 'hover:border-accent')}
+        >
           <span className="flex items-center gap-1.5 text-xs font-semibold text-muted"><ListTodo className="size-3.5" aria-hidden />اقدام‌ها</span>
           <span><b>{toPersianDigits(ins.openActions)}</b> باز{ins.overdueActions ? <b className="ms-2 text-danger">{`${toPersianDigits(ins.overdueActions)} معوق`}</b> : null}</span>
           <span className="text-xs text-muted">{`از ${toPersianDigits(project.actions.length)} اقدام ثبت‌شده`}</span>
-        </Link>
+        </a>
         <div className={card}>
           <span className="flex items-center gap-1.5 text-xs font-semibold text-muted"><Flag className="size-3.5" aria-hidden />موعد / مایلستون بعدی</span>
           {ins.next ? (
@@ -425,20 +398,20 @@ function ProjectSummary({ project }: { project: PortalProject }) {
   );
 }
 
-function useProjectTable<T>(projectId: string, key: 'milestoneDetails' | 'actions' | 'meetings' | 'assets' | 'addresses', historyTitle: string) {
-  const { update, user } = useWorkspace();
+function useProjectTable<T>(projectId: string, key: 'milestoneDetails' | 'actions' | 'meetings' | 'assets' | 'addresses') {
+  const { update } = useWorkspace();
   return (rows: T[]) =>
     update((ws) => {
       const p = ws.projects.find((x) => x.id === projectId);
       if (!p) return;
       (p[key] as unknown as T[]) = rows;
-      touchProject(p, historyTitle, user.displayName);
+      touchProject(p);
     });
 }
 
 function Milestones({ project }: { project: PortalProject }) {
   const { canEdit } = useWorkspace();
-  const save = useProjectTable<ProjectMilestone>(project.id, 'milestoneDetails', 'مایلستون‌ها به‌روزرسانی شد');
+  const save = useProjectTable<ProjectMilestone>(project.id, 'milestoneDetails');
   const rows = [...project.milestoneDetails].sort((a, b) => a.order - b.order);
   const columns: Array<GridColumn<ProjectMilestone>> = [
     { key: 'title', label: 'عنوان', required: true, width: '200px' },
@@ -476,7 +449,7 @@ function Milestones({ project }: { project: PortalProject }) {
 function Actions({ project }: { project: PortalProject }) {
   const { canEdit } = useWorkspace();
   const members = useMemberOptions(project.actions.map((a) => a.assigneeId));
-  const save = useProjectTable<ProjectAction>(project.id, 'actions', 'اقدام‌ها به‌روزرسانی شد');
+  const save = useProjectTable<ProjectAction>(project.id, 'actions');
   const today = getTodayIsoTehran();
   return (
     <Section title="اقدام‌ها" icon={ListTodo} count={toPersianDigits(project.actions.length)}>
@@ -507,7 +480,7 @@ function Actions({ project }: { project: PortalProject }) {
 
 function Meetings({ project }: { project: PortalProject }) {
   const { canEdit } = useWorkspace();
-  const save = useProjectTable<ProjectMeeting>(project.id, 'meetings', 'جلسه‌ها به‌روزرسانی شد');
+  const save = useProjectTable<ProjectMeeting>(project.id, 'meetings');
   return (
     <Section title="جلسه‌ها" icon={Users} count={toPersianDigits(project.meetings.length)}>
       <ExcelTable<ProjectMeeting>
@@ -534,8 +507,8 @@ function Meetings({ project }: { project: PortalProject }) {
 
 function Assets({ project }: { project: PortalProject }) {
   const { canEdit } = useWorkspace();
-  const saveAssets = useProjectTable<ProjectLink>(project.id, 'assets', 'دارایی‌ها به‌روزرسانی شد');
-  const saveAddresses = useProjectTable<ProjectAddress>(project.id, 'addresses', 'آدرس‌ها به‌روزرسانی شد');
+  const saveAssets = useProjectTable<ProjectLink>(project.id, 'assets');
+  const saveAddresses = useProjectTable<ProjectAddress>(project.id, 'addresses');
   return (
     <div className="flex flex-col gap-5">
       <Section title="دارایی‌ها و لینک‌ها" icon={Link2} count={toPersianDigits(project.assets.length)}>
@@ -574,47 +547,24 @@ function Assets({ project }: { project: PortalProject }) {
   );
 }
 
-function HistoryTab({ project }: { project: PortalProject }) {
-  if (!project.history.length) return <div className="card"><EmptyState art="calendar" title="هنوز رویدادی ثبت نشده" /></div>;
-  return (
-    <Section title="تاریخچه" icon={History} count={toPersianDigits(project.history.length)}>
-      <ol className="relative flex flex-col gap-3 border-s border-line ps-4">
-        {project.history.map((h) => (
-          <li key={h.id} className="relative">
-            <span className="absolute -start-[21px] top-1.5 size-2.5 rounded-full bg-accent" aria-hidden />
-            <p className="text-sm font-semibold">{h.title}</p>
-            <p className="text-xs text-muted">
-              {formatJalaliHuman(h.at.slice(0, 10))}
-              {h.actor ? ` · ${h.actor}` : ''}
-            </p>
-            {h.description ? <p className="mt-1 text-sm text-muted">{h.description}</p> : null}
-          </li>
-        ))}
-      </ol>
-    </Section>
-  );
-}
-
 export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
   const params = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
-  const { workspace, access, update, isAdmin, user } = useWorkspace();
+  const { workspace, access, update, isAdmin } = useWorkspace();
   const projectId = decodeURIComponent(id);
   const project = workspace.projects.find((p) => p.id === projectId);
   const partial = access.partialProjectIds.includes(projectId);
+  // «مشخصات» تب جدا نیست و همیشه بالای صفحه دیده می‌شود؛ تاریخچه و فازها حذف شده‌اند.
   const tabs = useMemo(
     () =>
       partial
         ? ([{ value: 'actions', label: 'اقدام‌های من', icon: ListTodo }] as const)
         : ([
-            { value: 'overview', label: 'مشخصات', icon: Info },
             { value: 'milestones', label: 'مایلستون‌ها', icon: Flag },
             { value: 'actions', label: 'اقدام‌ها', icon: ListTodo },
             { value: 'meetings', label: 'جلسه‌ها', icon: Users },
+            { value: 'pulses', label: 'پالس هفتگی', icon: HeartPulse },
             { value: 'assets', label: 'دارایی‌ها و آدرس‌ها', icon: Link2 },
-            { value: 'history', label: 'تاریخچه', icon: History },
           ] as const),
     [partial],
   );
@@ -638,7 +588,7 @@ export default function ProjectDetailPage() {
       const p = ws.projects.find((x) => x.id === project.id);
       if (!p) return;
       p.recordStatus = status;
-      touchProject(p, status === 'archived' ? 'پروژه بایگانی شد' : 'پروژه از بایگانی خارج شد', user.displayName);
+      touchProject(p);
     });
 
   return (
@@ -693,21 +643,20 @@ export default function ProjectDetailPage() {
       ) : (
         <ProjectSummary project={project} />
       )}
-      <div className="mb-5">
-        <Segmented<Tab> label="بخش‌های پروژه" value={tab} options={tabs.map((t) => ({ ...t }))} onChange={(t) => router.replace(`${pathname}?tab=${t}`, { scroll: false })} />
-      </div>
-      {tab === 'overview' ? (
-        <div className="flex flex-col gap-5">
+      {!partial ? (
+        <div className="mb-5">
           <Overview key={project.updatedAt} project={project} />
-          <Pulses project={project} />
-          <Phases project={project} />
         </div>
       ) : null}
+      <div className="mb-5">
+        {/* تعویض تب فقط نشانی را با History API عوض می‌کند (بدون درخواست به سرور) تا کلیک فوری پاسخ دهد. */}
+        <Segmented<Tab> label="بخش‌های پروژه" value={tab} options={tabs.map((t) => ({ ...t }))} onChange={(t) => window.history.replaceState(null, '', `?tab=${t}`)} />
+      </div>
       {tab === 'milestones' ? <Milestones project={project} /> : null}
       {tab === 'actions' ? <Actions project={project} /> : null}
       {tab === 'meetings' ? <Meetings project={project} /> : null}
+      {tab === 'pulses' ? <Pulses project={project} /> : null}
       {tab === 'assets' ? <Assets project={project} /> : null}
-      {tab === 'history' ? <HistoryTab project={project} /> : null}
     </>
   );
 }

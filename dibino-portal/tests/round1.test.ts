@@ -115,7 +115,7 @@ test('dashboard: capacity vs open actions per member, and latest pulse per proje
   assert.equal(weekStartOf('2026-11-22'), '2026-11-21');
 });
 
-test('reports: actions per member and status, overdue, projects by stage/health/department, history', () => {
+test('reports: actions per member and status, overdue, projects by stage/health/department (no history since round 4)', () => {
   const ws = base();
   ws.projects[0]!.history = [{ id: 'h1', at: '2026-11-25T10:00:00Z', title: 'ثبت', actor: 'm1', description: '', source: 'manual' }];
   const r = buildReports(ws, { now: NOW, stageLabel, memberName: (id) => ws.members.find((m) => m.id === id)?.name ?? id });
@@ -130,7 +130,7 @@ test('reports: actions per member and status, overdue, projects by stage/health/
   assert.deepEqual(r.byStage.map((x) => x.label), ['نامشخص', 'در حال توسعه', 'پشتیبانی']);
   assert.equal(r.byDepartment.find((x) => x.key === 'برنامه‌نویسی')?.count, 1);
   assert.equal(r.byDepartment.find((x) => x.key === 'سایت')?.count, 1);
-  assert.equal(r.history[0]?.id, 'h1');
+  assert.equal('history' in r, false, 'تاریخچه از گزارش‌ها حذف شده');
   const mine = buildReports(ws, { now: NOW, isMine: (id) => id === 'm2', stageLabel, memberName: (id) => id });
   assert.equal(mine.totals.actions, 2);
 });

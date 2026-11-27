@@ -217,6 +217,7 @@ function normalizeMember(raw: unknown): WorkspaceMember | null {
     weeklyCapacityHours: Number.isFinite(cap) && cap >= 0 && cap <= 168 ? Math.round(cap * 10) / 10 : null,
     email: sanitizePlainText(rec.email, 200),
     phone: sanitizePlainText(rec.phone, 40),
+    accessLevel: rec.accessLevel === 'admin' || rec.accessLevel === 'editor' || rec.accessLevel === 'viewer' ? rec.accessLevel : '',
   };
 }
 

@@ -5,7 +5,7 @@
 import { computeHealth, effectiveHealth, HEALTH_LABELS, nowTehran } from './dashboard';
 import type { ProjectHealth } from './dashboard';
 import { DEPARTMENTS } from './labels';
-import type { ActionStatus, ProjectHistoryEvent, ProjectStage } from './project-domain';
+import type { ActionStatus, ProjectStage } from './project-domain';
 import type { PortalProject, WorkspacePayload } from './types';
 
 /**
@@ -45,22 +45,9 @@ export interface CountRow {
   count: number;
 }
 
-export interface HistoryRow {
-  projectId: string;
-  projectName: string;
-  id: string;
-  at: string;
-  title: string;
-  actor: string;
-  description: string;
-  source: ProjectHistoryEvent['source'];
-  /** رویداد سیستمی/اداری (مثل یکدست‌سازی کد) که به‌طور پیش‌فرض پنهان است. */
-  administrative: boolean;
-}
-
 export interface ReportFilters {
   projectId?: string;
-  /** بازهٔ تاریخ (YYYY-MM-DD، شامل دو سر) بر اساس تاریخ ایجاد اقدام و تاریخ رویداد. */
+  /** بازهٔ تاریخ (YYYY-MM-DD، شامل دو سر) بر اساس تاریخ ایجاد اقدام. */
   from?: string;
   to?: string;
 }
@@ -72,7 +59,6 @@ export interface Reports {
   byStage: CountRow[];
   byHealth: CountRow[];
   byDepartment: CountRow[];
-  history: HistoryRow[];
   /** جمع ستون‌ها؛ برابر با کارت‌های KPI. */
   bucketTotals: Record<ActionBucket, number>;
   totals: {
@@ -84,18 +70,6 @@ export interface Reports {
     /** اقدام‌های بدون تاریخ ایجاد که با فیلتر بازه کنار گذاشته شدند. */
     undatedExcluded: number;
   };
-}
-
-/** عنوان‌هایی که رویداد اداری/پاک‌سازی داده‌اند، نه اتفاق کاری پروژه. */
-const ADMIN_TITLE_RE = /یکدست|یکسان[‌ ]?سازی|اصلاح کد|تغییر کد|مهاجرت|همگام[‌ ]?سازی|درون[‌ ]?ریزی|import|migrat/i;
-/** ثبت خودکار و کلی «… به‌روزرسانی شد» (هر ذخیرهٔ جدول) خبری ندارد؛ رویداد سیستمی مشخص مثل «پروژه ساخته شد» می‌ماند. */
-const GENERIC_SYSTEM_RE = /به[‌ ]?روز[‌ ]?رسانی شد$/;
-
-/** رویداد اداری/سیستمی که در تاریخچهٔ گزارش‌ها به‌طور پیش‌فرض پنهان می‌شود. */
-export function isAdministrativeEvent(h: Pick<ProjectHistoryEvent, 'title' | 'source'>): boolean {
-  const title = h.title.trim();
-  if (ADMIN_TITLE_RE.test(title)) return true;
-  return h.source === 'system' && GENERIC_SYSTEM_RE.test(title);
 }
 
 const inRange = (date: string, from?: string, to?: string): boolean => {
@@ -172,15 +146,6 @@ export function buildReports(
   const healthOf = (p: PortalProject): ProjectHealth => effectiveHealth(p, computeHealth(p, today, now, isMine).health).health;
   const stageOrder = ['', 'prd', 'pricing', 'order', 'in-progress', 'handover', 'support', 'awaiting-payment', 'paused', 'completed'];
 
-  const history: HistoryRow[] = active
-    .flatMap((p) =>
-      p.history
-        .filter((h) => inRange(h.at, f.from, f.to))
-        .map((h) => ({ projectId: p.id, projectName: p.name, id: h.id, at: h.at, title: h.title, actor: h.actor, description: h.description, source: h.source, administrative: isAdministrativeEvent(h) })),
-    )
-    .sort((a, b) => (b.at || '').localeCompare(a.at || ''))
-    .slice(0, 200);
-
   return {
     today,
     actionsByMember: [...byMember.values()].sort((a, b) => b.total - a.total),
@@ -188,7 +153,6 @@ export function buildReports(
     byStage: countBy(active, (p) => p.stage, (k) => options.stageLabel(k as ProjectStage | ''), stageOrder),
     byHealth: countBy(active, healthOf, (k) => HEALTH_LABELS[k as ProjectHealth], ['critical', 'at-risk', 'healthy', 'paused', 'done']),
     byDepartment: withZeros(countBy(active, (p) => p.department || p.team || 'بدون بخش', (k) => k), [...DEPARTMENTS]),
-    history,
     bucketTotals,
     totals: {
       projects: active.length,

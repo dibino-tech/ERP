@@ -1,5 +1,5 @@
 import type { ProjectAction } from './project-domain';
-import type { AuthUser, PortalProject, WorkspaceMember, WorkspacePayload } from './types';
+import type { AuthUser, PortalProject, UserRole, WorkspaceMember, WorkspacePayload } from './types';
 
 /**
  * دسترسی نقش‌محور به دادهٔ workspace.
@@ -76,6 +76,24 @@ export function projectAccess(project: PortalProject, keys: Set<string>): Projec
 }
 
 export const isAdmin = (user: AuthUser): boolean => user.role === 'admin';
+
+export const ACCESS_LEVEL_LABELS: Record<UserRole, string> = {
+  admin: 'مدیر سامانه',
+  editor: 'ویرایشگر',
+  viewer: 'فقط مشاهده',
+};
+
+/**
+ * نقش مؤثر کاربر: اگر برای عضو متناظر در فرم اعضا «سطح دسترسی» تعیین شده باشد همان اعمال می‌شود،
+ * وگرنه نقش حساب ورود (PORTAL_USERS_JSON). حسابی که در env مدیر است هرگز از این راه پایین نمی‌آید
+ * تا مدیر با یک اشتباه در فرم دسترسی خودش را از دست ندهد. فقط مدیر می‌تواند این فیلد را تغییر دهد.
+ */
+export function effectiveUser(user: AuthUser, members: WorkspaceMember[]): AuthUser {
+  if (user.role === 'admin') return user;
+  const level = resolveMember(user, members)?.accessLevel;
+  if (!level || level === user.role) return user;
+  return { ...user, role: level, roleLabel: ACCESS_LEVEL_LABELS[level] };
+}
 
 /** پروژه با فقط اقدام‌های من؛ بقیهٔ اطلاعات حساس حذف می‌شود. */
 function stripToMyActions(project: PortalProject, keys: Set<string>): PortalProject {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { agreementState, buildDashboard, needsPrd, prdState, projectInsight } from '../src/dashboard';
 import { stageLabel } from '../src/labels';
 import { applyMilestoneGrid, toGridRow } from '../src/milestone-grid';
-import { buildReports, isAdministrativeEvent } from '../src/reports';
+import { buildReports } from '../src/reports';
 import { needsAttention, normalizeWorkspacePayload } from '../src/workspace-config';
 
 const NOW = '2026-11-27T12:00';
@@ -63,31 +63,18 @@ test('reports: status columns are mutually exclusive and reconcile with the KPI 
   for (const m of r.actionsByMember) assert.equal(Object.values(m.counts).reduce((a, b) => a + b, 0), m.total);
 });
 
-test('reports: project and date filters, zero departments, administrative history hidden by flag', () => {
+test('reports: project and date filters, zero departments', () => {
   const all = buildReports(ws(), { now: NOW, stageLabel, memberName: (id) => id });
   assert.equal(all.byDepartment.find((d) => d.key === 'سئو')?.count, 0, 'دستهٔ رسمی بدون پروژه با صفر');
-  const flags = Object.fromEntries(all.history.map((h) => [h.id, h.administrative]));
-  assert.deepEqual(flags, { h1: true, h2: false, h3: true, h4: false });
 
   const one = buildReports(ws(), { now: NOW, stageLabel, memberName: (id) => id, filters: { projectId: 'support' } });
   assert.equal(one.totals.projects, 1);
   assert.equal(one.totals.actions, 3);
-  assert.equal(one.history.length, 0);
 
   const ranged = buildReports(ws(), { now: NOW, stageLabel, memberName: (id) => id, filters: { from: '2026-11-17', to: '2026-11-25' } });
-  assert.deepEqual(ranged.history.map((h) => h.id).sort(), ['h1', 'h3']);
   assert.equal(ranged.totals.actions, 5, 'همهٔ اقدام‌ها ۲۰ آبان ساخته شده‌اند');
   const outside = buildReports(ws(), { now: NOW, stageLabel, memberName: (id) => id, filters: { from: '2026-11-21' } });
   assert.equal(outside.totals.actions, 0);
-});
-
-test('isAdministrativeEvent: cleanup and generic auto-updates hidden, real events kept', () => {
-  assert.equal(isAdministrativeEvent({ title: 'یکدست‌سازی کد پروژه', source: 'manual' }), true);
-  assert.equal(isAdministrativeEvent({ title: 'نام پروژه یکدست شد', source: 'manual' }), true);
-  assert.equal(isAdministrativeEvent({ title: 'مشخصات پروژه به‌روزرسانی شد', source: 'system' }), true);
-  assert.equal(isAdministrativeEvent({ title: 'مایلستون «تحویل طراحی» تحویل شد', source: 'system' }), false);
-  assert.equal(isAdministrativeEvent({ title: 'پروژه ساخته شد', source: 'system' }), false);
-  assert.equal(isAdministrativeEvent({ title: 'PRD نسخه v0.1 ثبت شد', source: 'manual' }), false);
 });
 
 test('projectInsight: attention, progress basis, next item; needsAttention uses the same logic', () => {
@@ -98,7 +85,7 @@ test('projectInsight: attention, progress basis, next item; needsAttention uses 
   assert.equal(sup.openActions, 2);
   assert.equal(sup.attention, true);
   assert.equal(needsAttention(by('support'), TODAY), true, 'تب «نیازمند توجه» هم همین را می‌شمارد');
-  assert.equal(sup.progress, 33, 'بدون مایلستون/فاز: ۱ انجام‌شده از ۳ اقدام');
+  assert.equal(sup.progress, 33, 'بدون مایلستون: ۱ انجام‌شده از ۳ اقدام');
   assert.equal(sup.progressBasis, 'actions');
 
   const draft = projectInsight(by('draft-prd'), { now: NOW });
@@ -106,7 +93,7 @@ test('projectInsight: attention, progress basis, next item; needsAttention uses 
   assert.equal(draft.attention, true);
 
   const steps = projectInsight(by('steps'), { now: NOW });
-  assert.equal(steps.progress, 50, '۱ مایلستون تحویل‌شده + ۱ فاز تکمیل‌شده از ۴');
+  assert.equal(steps.progress, 33, 'از دور ۴ فازها حذف شده‌اند: ۱ مایلستون تحویل‌شده از ۳ (فاز قدیمی ذخیره‌شده نادیده گرفته می‌شود)');
   assert.equal(steps.progressBasis, 'milestones');
   assert.deepEqual(steps.next, { kind: 'milestone', title: 'تحویل ۳', date: '2026-12-12', overdue: false });
   assert.equal(steps.attention, false);

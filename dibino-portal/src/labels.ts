@@ -70,8 +70,6 @@ export const MILESTONE_STATUS_LABELS: Record<MilestoneStatus, string> = {
   delivered: 'تحویل‌شده',
 };
 
-export const PHASE_STATUS_LABELS = { planned: 'برنامه‌ریزی‌شده', active: 'فعال', completed: 'تکمیل‌شده' } as const;
-
 export const PRD_STATUS_LABELS: Record<ProjectDocumentStatus, string> = {
   undefined: 'تعریف‌نشده',
   drafting: 'در حال نگارش',
@@ -92,6 +90,22 @@ export const ASSET_KIND_LABELS: Record<AssetKind, string> = {
   design: 'طرح',
   other: 'دیگر',
 };
+
+/** نقش‌های کاری قابل انتخاب در فرم اعضا. مقدار قدیمی خارج از فهرست دست‌نخورده نمایش داده می‌شود. */
+export const MEMBER_ROLES = ['مدیر', 'مدیر پروژه', 'مدیر فنی', 'برنامه‌نویس', 'طراح UI/UX', 'تحلیلگر', 'تست و کنترل کیفیت', 'پشتیبانی', 'سئو و محتوا', 'فروش و ارتباط با مشتری'] as const;
+
+export function memberRoleOptions(current: string[] = []): Option[] {
+  const base: Option[] = MEMBER_ROLES.map((r) => ({ value: r, label: r }));
+  const extra = [...new Set(current.map((x) => x.trim()).filter((x) => x && !(MEMBER_ROLES as readonly string[]).includes(x)))];
+  return [...base, ...extra.map((x) => ({ value: x, label: x }))];
+}
+
+/** سطح دسترسی در فرم اعضا؛ خالی یعنی همان نقش حساب ورود. */
+export const ACCESS_LEVEL_OPTIONS: Option[] = [
+  { value: 'admin', label: 'مدیر سامانه' },
+  { value: 'editor', label: 'ویرایشگر' },
+  { value: 'viewer', label: 'فقط مشاهده' },
+];
 
 /** بخش‌های رسمی (مطابق شیت پورتفوی). مقدار قدیمی مثل «داخلی» دست‌نخورده نمایش داده می‌شود. */
 export const DEPARTMENTS = ['برنامه‌نویسی', 'سایت', 'سئو'] as const;
