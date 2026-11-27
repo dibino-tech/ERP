@@ -191,6 +191,11 @@
   }
 }
 
+/* فیلدهای چپ‌به‌راست (ایمیل، لینک) وقتی خالی‌اند placeholder فارسی را راست‌چین نشان می‌دهند. */
+input[dir='ltr']:placeholder-shown {
+  direction: rtl;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

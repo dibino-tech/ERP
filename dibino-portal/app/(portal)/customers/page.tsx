@@ -2,14 +2,13 @@
 
 import { useMemo } from 'react';
 import Link from 'next/link';
-import { Building2, CalendarClock, UserRound, Users } from 'lucide-react';
+import { CalendarClock, UserRound, Users } from 'lucide-react';
 import { HEALTH_LABELS, nowTehran, projectInsight } from '../../../src/dashboard';
 import type { ProjectHealth, ProjectInsight } from '../../../src/dashboard';
 import { formatJalaliHuman, toPersianDigits } from '../../../src/jalali';
 import { stageLabel, tarazLabel } from '../../../src/labels';
 import type { CustomerRecord, PortalProject } from '../../../src/types';
 import { createProjectId } from '../../../src/project-domain';
-import { EmptyState } from '../../../src/ui/empty-state';
 import { ExcelTable } from '../../../src/ui/excel-table';
 import { Badge, cx, PageHeader, Section } from '../../../src/ui/primitives';
 import { stageTone } from '../../../src/ui/project-helpers';
@@ -65,23 +64,18 @@ export default function CustomersPage() {
     ...c,
     projectCount: toPersianDigits((projectsOf.get(c.id) ?? []).length),
   }));
-  // همهٔ پروژه‌ها کنار هر مشتری (بدون «+n» و پنجرهٔ بازشو).
+  // پروژه‌های هر مشتری فقط یک‌جا: درون ردیف/کارت همان مشتری، با مرحله، تراز، مسئول، پیشرفت، اقدام‌ها و ددلاین بعدی.
   const renderProjects = (r: CustomerRow) => {
     const list = projectsOf.get(r.id) ?? [];
     if (!list.length) return <span className="px-2.5 text-xs text-muted">بدون پروژه</span>;
     return (
-      <span className="flex flex-wrap items-center gap-1 px-2.5 py-1 text-xs" data-testid="customer-projects">
-        <b className="me-1">{toPersianDigits(list.length)}</b>
+      <ul className="flex flex-col divide-y divide-line px-2.5" data-testid="customer-projects" aria-label={`پروژه‌های ${r.name}`}>
         {list.map((p) => (
-          <Link key={p.id} href={projectHref(p.id)} prefetch className="max-w-full truncate rounded-full bg-accent-soft px-2 py-0.5 font-semibold text-accent hover:underline" title={p.name}>
-            {p.name}
-            {p.recordStatus === 'archived' ? ' (بایگانی)' : ''}
-          </Link>
+          <CustomerProject key={p.id} p={p} ins={insights.get(p.id)} />
         ))}
-      </span>
+      </ul>
     );
   };
-  const withProjects = workspace.customers.filter((c) => (projectsOf.get(c.id) ?? []).length > 0);
   return (
     <>
       <PageHeader icon={Users} title="مشتری‌ها" subtitle={`${toPersianDigits(workspace.customers.length)} مشتری`} />
@@ -119,37 +113,6 @@ export default function CustomersPage() {
           <p className="mt-2 text-xs text-muted">حذف مشتری آن را بایگانی می‌کند تا پروژه‌های مرتبط سالم بمانند.</p>
         </Section>
 
-        <Section title="پروژه‌های هر مشتری" icon={Building2} count={toPersianDigits(withProjects.length)}>
-          {withProjects.length === 0 ? (
-            <EmptyState art="projects" title="هنوز پروژه‌ای به مشتری‌ها وصل نشده" />
-          ) : (
-            <ul className="grid gap-3 lg:grid-cols-2" data-testid="customer-project-groups">
-              {withProjects.map((c) => {
-                const list = projectsOf.get(c.id) ?? [];
-                return (
-                  <li key={c.id} className="rounded-2xl border border-line bg-surface-2/40 p-3" data-testid="customer-project-group">
-                    <p className="flex items-center justify-between gap-2">
-                      <b className="truncate">{c.name}</b>
-                      <span className="shrink-0 text-xs text-muted">{`${toPersianDigits(list.length)} پروژه${c.status === 'archived' ? ' · مشتری بایگانی' : ''}`}</span>
-                    </p>
-                    {c.representative || c.phone ? (
-                      <p className="text-xs text-muted">
-                        {[c.representative, c.phone].filter(Boolean).map((x, i) => (
-                          <span key={i} dir={i === 1 || !c.representative ? 'ltr' : undefined} className="me-2 inline-block">{x}</span>
-                        ))}
-                      </p>
-                    ) : null}
-                    <ul className="mt-1 flex flex-col divide-y divide-line">
-                      {list.map((p) => (
-                        <CustomerProject key={p.id} p={p} ins={insights.get(p.id)} />
-                      ))}
-                    </ul>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Section>
       </div>
     </>
   );

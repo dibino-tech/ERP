@@ -25,7 +25,7 @@ import { departmentOptions, stageFilterOptions, stageLabel, tarazLabel } from '.
 import { calculateProjectPriority, createProjectId } from '../../../src/project-domain';
 import type { PortalProject } from '../../../src/types';
 import { normalizeWorkspacePayload } from '../../../src/workspace-config';
-import { HEALTH_LABELS, nowTehran, PROGRESS_BASIS_LABELS, projectInsight } from '../../../src/dashboard';
+import { comparePriority, HEALTH_LABELS, nowTehran, PROGRESS_BASIS_LABELS, projectInsight } from '../../../src/dashboard';
 import type { ProjectHealth, ProjectInsight } from '../../../src/dashboard';
 import { Combobox } from '../../../src/ui/combobox';
 import { Dialog } from '../../../src/ui/dialog';
@@ -137,11 +137,11 @@ export default function ProjectsPage() {
     const nextDate = (p: PortalProject) => insights.get(p.id)?.next?.date || '9999';
     if (sort === 'deadline') sorted.sort((a, b) => nextDate(a).localeCompare(nextDate(b)) || a.order - b.order);
     if (sort === 'priority')
-      sorted.sort(
-        (a, b) =>
-          (calculateProjectPriority(b.ratings) ?? -1) - (calculateProjectPriority(a.ratings) ?? -1) ||
-          (insights.get(b.id)?.overdueActions ?? 0) - (insights.get(a.id)?.overdueActions ?? 0) ||
-          a.order - b.order,
+      sorted.sort((a, b) =>
+        comparePriority(
+          { score: calculateProjectPriority(a.ratings), overdueActions: insights.get(a.id)?.overdueActions ?? 0, order: a.order },
+          { score: calculateProjectPriority(b.ratings), overdueActions: insights.get(b.id)?.overdueActions ?? 0, order: b.order },
+        ),
       );
     return sorted;
     // eslint-disable-next-line react-hooks/exhaustive-deps

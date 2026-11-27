@@ -183,7 +183,7 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   return (
-    <div role="tablist" aria-label={label} className="flex max-w-full gap-1 overflow-x-auto rounded-2xl bg-surface-2 p-1">
+    <div role="tablist" aria-label={label} className="flex max-w-full flex-wrap gap-1 rounded-2xl bg-surface-2 p-1">
       {options.map((o) => {
         const active = o.value === value;
         const IconCmp = o.icon;
