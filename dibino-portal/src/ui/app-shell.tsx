@@ -79,7 +79,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const TitleIcon = title.icon;
   const activeTeam = pathname === '/projects' ? search.get('team') : null;
 
-  // میانبرها: Ctrl/⌘ + ۱..۵ برای صفحه‌ها و Ctrl/⌘ + K برای جست‌وجوی پروژه
+  // میانبرها: Ctrl/Cmd + ۱..۵ برای صفحه‌ها و Ctrl/Cmd + K برای جست‌وجوی پروژه
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -120,7 +120,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
         </div>
         <nav className="flex flex-col gap-0.5">
-          {NAV.map((item, i) => {
+          {NAV.map((item) => {
             const active = isActive(item.href);
             const IconCmp = item.icon;
             return (
@@ -136,7 +136,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <IconCmp className="size-[18px]" aria-hidden />
                 <span className="flex-1">{item.label}</span>
                 {item.href === '/projects' ? <span className={cx('rounded-full px-2 text-xs', active ? 'bg-black/10' : 'bg-surface-2')}>{toPersianDigits(projectCount)}</span> : null}
-                <kbd className={cx('hidden text-[11px] font-normal xl:inline', active ? 'opacity-80' : 'opacity-0 group-hover:opacity-70')}>Ctrl {toPersianDigits(i + 1)}</kbd>
               </Link>
             );
           })}

@@ -71,16 +71,34 @@ npm run dev                           # http://127.0.0.1:3000
 ## ساختار
 
 ```
-app/                 صفحه (page.tsx)، پوستهٔ رابط (portal-shell.tsx)، استایل‌ها و API routeها
-app/api/             auth (login/logout/me) و workspace
+app/(portal)/        صفحه‌ها با مسیر واقعی: dashboard، projects، projects/[id]، timeline، milestones، customers، settings
+app/login/           صفحهٔ ورود
+app/api/             auth (login/logout/me)، workspace و dashboard
 lib/                 احراز هویت، هش رمز، rate limit، ذخیره‌سازی، ابزار HTTP
-src/main.ts          منطق تعاملی رابط (بعد از mount به DOM پوسته وصل می‌شود)
-src/project-profile.ts  بخش‌های کشوی پروژه
-src/form-validation.ts  اعتبارسنجی فرم‌ها با پیام زیر هر فیلد
-src/searchable-select.ts  تبدیل همهٔ selectها به انتخاب‌گر جست‌وجوپذیر
-src/label-picker.ts  انتخاب چندتایی برچسب با چیپ
+src/ui/              پوسته (نوار بالا و تب‌بار شیشه‌ای)، autocomplete، جدول Excel‌گونه، تقویم جلالی و ...
+src/access.ts        فیلتر و ادغام سمت سرور بر اساس نقش
+src/dashboard.ts     محاسبهٔ KPI، اولویت، سلامت پروژه و هشدارها
 src/workspace-schema.ts  schema و محدودیت‌های داده
-tests/               تست‌های node:test (هسته، سرور، API)
+tests/               تست‌های node:test (هسته، سرور، API، داشبورد)
+e2e/                 تست‌های Playwright با دادهٔ نمونه
+```
+
+## داشبورد
+
+- KPIها: تاریخ امروز (جلالی)، اقدام‌های باز و معوق، جلسه‌های پیش رو، جلسه‌های در انتظار تعیین وضعیت
+  (جلسهٔ «برنامه‌ریزی‌شده» که زمانش گذشته)، مایلستون‌های معوق، PRD تأییدنشده و قرارداد امضانشده.
+- فهرست پروژه‌ها به ترتیب امتیاز اولویت؛ سلامت (بحرانی، در خطر، سالم، متوقف، تمام‌شده) خودکار محاسبه می‌شود.
+- فیلتر: مشتری، بخش، مرحله، مالک یا مدیر فنی، سلامت و نوع پروژه از پیشوند کد (DB = توسعه، CTR = پشتیبانی).
+- مدیر بین «همهٔ تیم» و «کارهای من» جابه‌جا می‌شود؛ کاربر عادی همیشه نمای شخصی دارد.
+- `GET /api/dashboard` همین داده را سمت سرور و با همان فیلتر دسترسی برمی‌گرداند
+  (پارامترهای اختیاری: `view=mine`، `customerId`، `department`، `stage`، `owner`، `health`، `kind`).
+
+## تست E2E
+
+```bash
+npm run build
+PLAYWRIGHT_CHROME_PATH=/usr/bin/google-chrome npm run e2e      # یا: npx playwright install chromium
+E2E_SHOTS_DIR=./shots npm run e2e                               # همراه با اسکرین‌شات دسکتاپ و موبایل، روشن و تیره
 ```
 
 ## دسترسی نقش‌محور

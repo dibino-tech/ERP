@@ -126,7 +126,7 @@ export function ExcelTable<T extends { id: string }>({
 
   return (
     <div>
-      <div className="overflow-x-auto rounded-2xl border border-line">
+      <div className="relative overflow-x-auto rounded-2xl border border-line">
         <table className="w-full min-w-max border-collapse text-sm">
           <caption className="sr-only">{caption}</caption>
           <thead>
