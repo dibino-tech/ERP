@@ -46,7 +46,8 @@
   - `manualHealth`: `'' | green | yellow | red`. خالی یعنی داشبورد سلامت محاسبه‌شده را نشان می‌دهد.
   - `orderStatus`: متن آزاد تا ۱۲۰ نویسه (پیشنهادها: «در حال اجرا»، «در انتظار تسویه»، «محاسبه قیمت»).
   - `keyDocuments.agreementUrl`: لینک http(s) یا متن آزاد (مثلاً `contract.pdf`). فقط لینک‌ها قابل کلیک‌اند.
-- عضو: `title` (سمت)، `weeklyCapacityHours` (۰ تا ۱۶۸ یا `null`)، `email`، `phone`.
+- عضو: `title` (نقش؛ در فرم از فهرست ثابت انتخاب می‌شود)، `accessLevel` (`admin` | `editor` | `viewer` | خالی = طبق حساب ورود؛ فقط مدیر تغییر می‌دهد و سمت سرور اعمال می‌شود؛ حساب مدیرِ env هرگز پایین نمی‌آید)، `email`، و فیلدهای پنهان در فرم `weeklyCapacityHours` (۰ تا ۱۶۸ یا `null`)، `phone`، `username`، `active`. کاربر غیرمدیر فقط ایمیل/تلفن/ظرفیت خودش را تغییر می‌دهد.
+- پروژه: `phases` و `history` از دور ۴ در رابط نمایش داده نمی‌شوند و چیزی در `history` نوشته نمی‌شود؛ دادهٔ قدیمی برای سازگاری در سند می‌ماند. پیشرفت فقط از مایلستون‌ها (یا اقدام‌ها) محاسبه می‌شود.
 - پالس: `{ id, weekStart, projectId, health: green|yellow|red, note, author, createdAt, updatedAt }`.
   `weekStart` به شنبهٔ همان هفته گرد می‌شود؛ `author` برای کاربر عادی خودکار خود اوست.
 

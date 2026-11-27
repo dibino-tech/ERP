@@ -20,7 +20,7 @@ type When = 'all' | 'overdue' | 'soon' | 'later';
 const COLUMNS: MilestoneStatus[] = ['planned', 'in-progress', 'delivered'];
 
 export default function MilestonesPage() {
-  const { workspace, access, update, canEdit, user } = useWorkspace();
+  const { workspace, access, update, canEdit } = useWorkspace();
   const [project, setProject] = useState('');
   const [when, setWhen] = useState<When>('all');
   const [view, setView] = useState<'table' | 'board'>('table');
@@ -52,7 +52,7 @@ export default function MilestonesPage() {
     update((ws) => {
       const editable = new Set(ws.projects.filter((p) => p.recordStatus === 'active' && !access.partialProjectIds.includes(p.id)).map((p) => p.id));
       const changed = applyMilestoneGrid(ws, shownIds, next, editable, new Date().toISOString());
-      for (const p of ws.projects) if (changed.has(p.id)) touchProject(p, 'مایلستون‌ها به‌روزرسانی شد', user.displayName);
+      for (const p of ws.projects) if (changed.has(p.id)) touchProject(p);
     });
   const warningsOf = (r: MilestoneGridRow) => getMilestoneWarnings({ ...r, note: '', order: 0, createdAt: '', updatedAt: '' } as ProjectMilestone);
 

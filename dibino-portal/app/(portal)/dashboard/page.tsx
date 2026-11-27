@@ -12,7 +12,6 @@ import {
   ExternalLink,
   FileQuestion,
   FileWarning,
-  FilterX,
   Flag,
   FolderOpen,
   Gauge,
@@ -29,13 +28,13 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { identityKeys, refersTo } from '../../../src/access';
 import { buildDashboard, HEALTH_LABELS } from '../../../src/dashboard';
-import type { CapacityRow, DashboardFilters, ProjectHealth, ProjectRow } from '../../../src/dashboard';
+import type { CapacityRow, ProjectHealth, ProjectRow } from '../../../src/dashboard';
 import { formatJalaliHuman, toPersianDigits } from '../../../src/jalali';
-import { ACTION_STATUS_LABELS, MANUAL_HEALTH_LABELS, PROJECT_KIND_LABELS, stageFilterOptions, stageLabel, tarazLabel, toOptions } from '../../../src/labels';
-import { Combobox } from '../../../src/ui/combobox';
+import { ACTION_STATUS_LABELS, MANUAL_HEALTH_LABELS, stageLabel, tarazLabel } from '../../../src/labels';
 import { EmptyState } from '../../../src/ui/empty-state';
-import { Badge, Button, cx, PageHeader, Section, Segmented, Stat } from '../../../src/ui/primitives';
+import { Badge, cx, PageHeader, Section, Segmented, Stat } from '../../../src/ui/primitives';
 import type { Tone } from '../../../src/ui/primitives';
+import { useIsMobile } from '../../../src/ui/use-mobile';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
 const HEALTH_TONE: Record<ProjectHealth, Tone> = { critical: 'danger', 'at-risk': 'warn', healthy: 'ok', paused: 'neutral', done: 'info' };
@@ -102,7 +101,7 @@ const PAST_MEETINGS_LABEL = 'جلسهٔ گذشته بدون ثبت نتیجه';
 export default function DashboardPage() {
   const { workspace, user, isAdmin, access, memberName } = useWorkspace();
   const [view, setView] = useState<'all' | 'mine'>('all');
-  const [filters, setFilters] = useState<DashboardFilters>({});
+  const isMobile = useIsMobile();
   const personal = !isAdmin || view === 'mine';
 
   const d = useMemo(() => {
@@ -110,12 +109,11 @@ export default function DashboardPage() {
     return buildDashboard(workspace, {
       isMine: personal ? (id) => refersTo(id, keys) : undefined,
       partialProjectIds: access.partialProjectIds,
-      filters,
     });
-  }, [workspace, user, personal, access.partialProjectIds, filters]);
-
-  const setFilter = (k: keyof DashboardFilters) => (v: string) => setFilters((f) => ({ ...f, [k]: v || undefined }));
-  const hasFilters = Object.values(filters).some(Boolean);
+  }, [workspace, user, personal, access.partialProjectIds]);
+  // همهٔ پروژه‌ها یک‌جا، به همان ترتیب فهرست پروژه‌ها (نه مرتب‌سازی اولویت).
+  const orderOf = useMemo(() => new Map(workspace.projects.map((p) => [p.id, p.order])), [workspace.projects]);
+  const allProjects = useMemo(() => [...d.projects].sort((a, b) => (orderOf.get(a.id) ?? 0) - (orderOf.get(b.id) ?? 0)), [d.projects, orderOf]);
   const projectHref = (id: string, tab?: string) => `/projects/${encodeURIComponent(id)}${tab ? `?tab=${tab}` : ''}`;
   const k = d.kpis;
   const ag = k.agreements;
@@ -184,28 +182,118 @@ export default function DashboardPage() {
         ))}
       </div>
 
-      <div className="card mb-4 grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-[repeat(7,minmax(0,1fr))_auto]" aria-label="فیلترهای داشبورد">
-        <Combobox label="مشتری" placeholder="همهٔ مشتریان" clearable value={filters.customerId ?? ''} onChange={setFilter('customerId')} options={d.facets.customers} />
-        <Combobox label="بخش" placeholder="همهٔ بخش‌ها" clearable value={filters.department ?? ''} onChange={setFilter('department')} options={d.facets.departments.map((x) => ({ value: x, label: x }))} />
-        <Combobox label="مرحله" placeholder="همهٔ مرحله‌ها" clearable value={filters.stage ?? ''} onChange={setFilter('stage')} options={stageFilterOptions()} />
-        <Combobox label="مالک" placeholder="همهٔ مالک‌ها" clearable value={filters.owner ?? ''} onChange={setFilter('owner')} options={d.facets.owners.map((x) => ({ value: x, label: memberName(x) }))} />
-        <Combobox label="مدیر فنی" placeholder="همهٔ مدیران فنی" clearable value={filters.technicalManager ?? ''} onChange={setFilter('technicalManager')} options={d.facets.technicalManagers.map((x) => ({ value: x, label: memberName(x) }))} />
-        <Combobox label="سلامت" placeholder="همهٔ وضعیت‌ها" clearable value={filters.health ?? ''} onChange={setFilter('health')} options={toOptions(HEALTH_LABELS)} />
-        <Combobox
-          label="نوع پروژه"
-          placeholder="همهٔ انواع"
-          clearable
-          value={filters.kind ?? ''}
-          onChange={setFilter('kind')}
-          options={[
-            { value: 'development', label: `${PROJECT_KIND_LABELS.development} (DB)` },
-            { value: 'support', label: `${PROJECT_KIND_LABELS.support} (CTR)` },
-            { value: 'none', label: 'بدون پیشوند نوع' },
-          ]}
-        />
-        <Button icon={FilterX} disabled={!hasFilters} onClick={() => setFilters({})}>
-          حذف فیلترها
-        </Button>
+      <div className="mb-4">
+        <Section title="همهٔ پروژه‌ها" icon={ClipboardCheck} count={toPersianDigits(allProjects.length)}>
+          {allProjects.length === 0 ? (
+            <EmptyState art="projects" title="پروژه‌ای در این نما نیست" text="پروژه‌ای که مالک یا مدیر فنی آن باشید یا اقدامی در آن داشته باشید اینجا می‌آید." />
+          ) : (
+            <>
+              {isMobile ? (
+                <ul className="flex flex-col gap-2" data-testid="dashboard-projects-mobile">
+                  {allProjects.map((p) => (
+                    <li key={p.id} className="rounded-2xl border border-line bg-surface-2/50 p-3" data-testid="dashboard-project-card">
+                      <div className="flex items-start justify-between gap-2">
+                        <Link href={projectHref(p.id)} prefetch className="min-w-0">
+                          <span className="block truncate font-semibold hover:text-accent">{p.name}</span>
+                          <span className="block truncate text-xs text-muted"><span dir="ltr">{p.code}</span> · {p.customer || 'بدون مشتری'}</span>
+                        </Link>
+                        <HealthBadge p={p} />
+                      </div>
+                      {p.partial ? <Badge tone="info">فقط اقدام‌های من</Badge> : null}
+                      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+                        <div><dt className="text-muted">مالک</dt><dd className="font-semibold">{p.owner ? memberName(p.owner) : '—'}</dd></div>
+                        <div><dt className="text-muted">مرحله</dt><dd className="font-semibold">{stageLabel(p.stage)}</dd></div>
+                        <div><dt className="text-muted">وضعیت سفارش</dt><dd className={cx('font-semibold', p.orderStatus ? 'text-info' : 'text-muted')}>{tarazLabel(p.orderStatus)}</dd></div>
+                        <div><dt className="text-muted">امتیاز اولویت</dt><dd className="font-semibold text-accent">{p.score === null ? '—' : toPersianDigits(p.score)}</dd></div>
+                        <div>
+                          <dt className="text-muted">اقدام باز</dt>
+                          <dd className="font-semibold">
+                            {toPersianDigits(p.openActions)}
+                            {p.overdueActions ? <span className="ms-1 text-danger">{`(${toPersianDigits(p.overdueActions)} معوق)`}</span> : null}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-muted">موعد بعدی</dt>
+                          <dd className={cx('font-semibold', p.next?.overdue && 'text-danger')}>{p.next ? `${p.next.date ? formatJalaliHuman(p.next.date) : 'بدون تاریخ'} · ${p.next.title}` : '—'}</dd>
+                        </div>
+                      </dl>
+                      {p.driveUrl ? (
+                        <a href={p.driveUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline">
+                          <ExternalLink className="size-3.5" aria-hidden />
+                          پوشهٔ درایو
+                        </a>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="relative overflow-x-auto rounded-2xl border border-line" data-testid="dashboard-projects">
+                  <table className="w-full text-[13px]">
+                    <thead>
+                      <tr className="bg-surface-2 text-xs text-muted">
+                        {['پروژه', 'مالک', 'مرحله / تراز', 'اقدام باز', 'موعد بعدی', 'امتیاز', 'سلامت', ''].map((h, i) => (
+                          <th key={i} scope="col" className="whitespace-nowrap px-2 py-2 text-start font-semibold">{h || <span className="sr-only">لینک‌ها</span>}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {allProjects.map((p) => (
+                        <tr key={p.id} className="hover:bg-accent-soft/50" data-testid="dashboard-project-row">
+                          <td className="max-w-64 px-2 py-2">
+                            <Link href={projectHref(p.id)} prefetch className="block truncate font-semibold hover:text-accent">{p.name}</Link>
+                            <span className="block truncate text-xs text-muted">
+                              <span dir="ltr">{p.code}</span> · {p.customer || 'بدون مشتری'}
+                            </span>
+                            {p.partial ? <Badge tone="info">فقط اقدام‌های من</Badge> : null}
+                          </td>
+                          <td className="whitespace-nowrap px-2 py-2">{p.owner ? memberName(p.owner) : '—'}</td>
+                          <td className="px-2 py-2">
+                            <span className="whitespace-nowrap">{stageLabel(p.stage)}</span>
+                            <span className={cx('mt-0.5 flex items-center gap-1 whitespace-nowrap text-xs', p.orderStatus ? 'text-info' : 'text-muted')}><Receipt className="size-3" aria-hidden />{tarazLabel(p.orderStatus)}</span>
+                          </td>
+                          <td className="whitespace-nowrap px-2 py-2">
+                            {toPersianDigits(p.openActions)}
+                            {p.overdueActions ? <span className="ms-1 text-xs font-semibold text-danger">({toPersianDigits(p.overdueActions)} معوق)</span> : null}
+                          </td>
+                          <td className="px-2 py-2">
+                            {p.next ? (
+                              <>
+                                <span className={cx('block whitespace-nowrap', p.next.overdue && 'font-semibold text-danger')}>{p.next.date ? formatJalaliHuman(p.next.date) : 'بدون تاریخ'}</span>
+                                <span className="block max-w-36 truncate text-xs text-muted">{p.next.title}</span>
+                              </>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td className="px-2 py-2 font-bold text-accent">{p.score === null ? '—' : toPersianDigits(p.score)}</td>
+                          <td className="px-2 py-2">
+                            <HealthBadge p={p} />
+                          </td>
+                          <td className="px-2 py-2">
+                            <div className="flex items-center gap-1">
+                              <Link href={projectHref(p.id)} prefetch aria-label={`صفحهٔ ${p.name}`} title="صفحهٔ پروژه" className="grid size-7 place-items-center rounded-lg text-accent hover:bg-accent-soft">
+                                <FolderOpen className="size-4" aria-hidden />
+                              </Link>
+                              {p.driveUrl ? (
+                                <a href={p.driveUrl} target="_blank" rel="noreferrer" aria-label={`پوشهٔ درایو ${p.name}`} title="پوشهٔ درایو" className="grid size-7 place-items-center rounded-lg text-muted hover:bg-accent-soft hover:text-accent">
+                                  <ExternalLink className="size-4" aria-hidden />
+                                </a>
+                              ) : null}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted" data-testid="health-legend">
+                <span className="flex items-center gap-1"><Hand className="size-3.5" aria-hidden />سلامتی که دستی در صفحهٔ پروژه تعیین شده</span>
+                <span className="flex items-center gap-1"><Calculator className="size-3.5" aria-hidden />سلامت خودکار از ددلاین‌ها، مایلستون‌ها و اقدام‌ها</span>
+              </p>
+            </>
+          )}
+        </Section>
       </div>
 
       <div className="mb-4 grid gap-4 lg:grid-cols-2">
@@ -279,112 +367,13 @@ export default function DashboardPage() {
 
       </div>
 
-      <div className="mb-4">
-          <Section title="پروژه‌ها به ترتیب اولویت" icon={ClipboardCheck} count={toPersianDigits(d.projects.length)}>
-            {d.projects.length === 0 ? (
-              <EmptyState art="projects" title="پروژه‌ای در این نما نیست" text={hasFilters ? 'فیلترها را تغییر دهید.' : 'پروژه‌ای که مالک یا مدیر فنی آن باشید یا اقدامی در آن داشته باشید اینجا می‌آید.'} />
-            ) : (
-              <>
-                <div className="relative hidden overflow-x-auto rounded-2xl border border-line md:block" data-testid="dashboard-projects">
-                  <table className="w-full text-[13px]">
-                    <thead>
-                      <tr className="bg-surface-2 text-xs text-muted">
-                        {['پروژه', 'مالک', 'مرحله / سفارش', 'اقدام باز', 'موعد بعدی', 'امتیاز', 'سلامت', ''].map((h, i) => (
-                          <th key={i} scope="col" className="whitespace-nowrap px-2 py-2 text-start font-semibold">{h || <span className="sr-only">لینک‌ها</span>}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {d.projects.map((p) => (
-                        <tr key={p.id} className="hover:bg-accent-soft/50" data-testid="dashboard-project-row">
-                          <td className="max-w-64 px-2 py-2">
-                            <Link href={projectHref(p.id)} className="block truncate font-semibold hover:text-accent">{p.name}</Link>
-                            <span className="block truncate text-xs text-muted">
-                              <span dir="ltr">{p.code}</span> · {p.customer || 'بدون مشتری'}
-                            </span>
-                            {p.partial ? <Badge tone="info">فقط اقدام‌های من</Badge> : null}
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-2">{p.owner ? memberName(p.owner) : '—'}</td>
-                          <td className="px-2 py-2">
-                            <span className="whitespace-nowrap">{stageLabel(p.stage)}</span>
-                            <span className={cx('mt-0.5 flex items-center gap-1 whitespace-nowrap text-xs', p.orderStatus ? 'text-info' : 'text-muted')}><Receipt className="size-3" aria-hidden />{tarazLabel(p.orderStatus)}</span>
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-2">
-                            {toPersianDigits(p.openActions)}
-                            {p.overdueActions ? <span className="ms-1 text-xs font-semibold text-danger">({toPersianDigits(p.overdueActions)} معوق)</span> : null}
-                          </td>
-                          <td className="px-2 py-2">
-                            {p.next ? (
-                              <>
-                                <span className={cx('block whitespace-nowrap', p.next.overdue && 'font-semibold text-danger')}>{p.next.date ? formatJalaliHuman(p.next.date) : 'بدون تاریخ'}</span>
-                                <span className="block max-w-36 truncate text-xs text-muted">{p.next.title}</span>
-                              </>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                          <td className="px-2 py-2 font-bold text-accent">{p.score === null ? '—' : toPersianDigits(p.score)}</td>
-                          <td className="px-2 py-2">
-                            <HealthBadge p={p} />
-                          </td>
-                          <td className="px-2 py-2">
-                            <div className="flex items-center gap-1">
-                              <Link href={projectHref(p.id)} aria-label={`صفحهٔ ${p.name}`} title="صفحهٔ پروژه" className="grid size-7 place-items-center rounded-lg text-accent hover:bg-accent-soft">
-                                <FolderOpen className="size-4" aria-hidden />
-                              </Link>
-                              {p.driveUrl ? (
-                                <a href={p.driveUrl} target="_blank" rel="noreferrer" aria-label={`پوشهٔ درایو ${p.name}`} title="پوشهٔ درایو" className="grid size-7 place-items-center rounded-lg text-muted hover:bg-accent-soft hover:text-accent">
-                                  <ExternalLink className="size-4" aria-hidden />
-                                </a>
-                              ) : null}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <ul className="flex flex-col gap-2 md:hidden" data-testid="dashboard-projects-mobile">
-                  {d.projects.map((p) => (
-                    <li key={p.id}>
-                      <Link href={projectHref(p.id)} className="flex flex-col gap-1 rounded-2xl border border-line bg-surface-2/50 p-3">
-                        <span className="flex items-center justify-between gap-2">
-                          <span className="truncate font-semibold">{p.name}</span>
-                          <HealthBadge p={p} />
-                        </span>
-                        <span className="text-xs text-muted">
-                          {stageLabel(p.stage)} · {tarazLabel(p.orderStatus)} · امتیاز {p.score === null ? '—' : toPersianDigits(p.score)}
-                        </span>
-                        <span className="text-xs text-muted">
-                          اقدام باز {toPersianDigits(p.openActions)}
-                          {p.overdueActions ? <b className="text-danger">{` (${toPersianDigits(p.overdueActions)} معوق)`}</b> : null}
-                          {p.next ? ` · ${p.next.title}${p.next.date ? `: ${formatJalaliHuman(p.next.date)}` : ''}` : ''}
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted" data-testid="health-legend">
-                  <span className="flex items-center gap-1"><Hand className="size-3.5" aria-hidden />سلامتی که دستی در صفحهٔ پروژه تعیین شده</span>
-                  <span className="flex items-center gap-1"><Calculator className="size-3.5" aria-hidden />سلامت خودکار از ددلاین‌ها، مایلستون‌ها و اقدام‌ها</span>
-                </p>
-              </>
-            )}
-          </Section>
-
-      </div>
 
       <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
-          <Section title={personal ? 'ظرفیت من' : 'ظرفیت تیم'} icon={Gauge} count={toPersianDigits(d.capacity.length)}>
+          <Section title={personal ? 'بار کاری من' : 'بار کاری تیم'} icon={Gauge} count={toPersianDigits(d.capacity.length)}>
             {d.capacity.length === 0 ? (
-              <p className="text-sm text-muted">{isAdmin ? 'اعضا و ظرفیت هفتگی را در صفحهٔ «اعضا» ثبت کنید.' : 'حساب شما به عضوی از تیم وصل نیست.'}</p>
+              <p className="text-sm text-muted">{isAdmin ? 'اعضا را در صفحهٔ «اعضا» ثبت کنید.' : 'حساب شما به عضوی از تیم وصل نیست.'}</p>
             ) : (
               <>
-                {!anyCapacity ? (
-                  <p className="mb-3 rounded-xl bg-warn-soft px-3 py-2 text-xs text-warn" data-testid="capacity-missing-note">
-                    ظرفیت هفتگی هیچ عضوی ثبت نشده؛ نوارها فعلاً فقط تعداد اقدام باز را مقایسه می‌کنند. {isAdmin ? 'از صفحهٔ «اعضا» ثبت کنید.' : ''}
-                  </p>
-                ) : null}
                 <ul className="flex flex-col gap-2.5" data-testid="dashboard-capacity">
                   {d.capacity.map((c) => {
                     const flag = CAPACITY_FLAG[c.flag];
@@ -430,7 +419,7 @@ export default function DashboardPage() {
                   <ul className="flex max-h-[360px] flex-col divide-y divide-line overflow-y-auto">
                     {withPulse.map((x) => (
                       <li key={x.projectId}>
-                        <Link href={projectHref(x.projectId)} className="flex flex-col gap-0.5 py-2 hover:text-accent">
+                        <Link href={projectHref(x.projectId, 'pulses')} className="flex flex-col gap-0.5 py-2 hover:text-accent">
                           <span className="flex items-center justify-between gap-2">
                             <span className="truncate text-sm font-semibold">{x.projectName}</span>
                             <Badge tone={PULSE_TONE[x.pulse!.health]}>{MANUAL_HEALTH_LABELS[x.pulse!.health]}</Badge>
@@ -445,11 +434,11 @@ export default function DashboardPage() {
                 ) : null}
                 {withoutPulse.length ? (
                   <details className={cx('text-xs text-muted', withPulse.length > 0 && 'mt-2 border-t border-line pt-2')} data-testid="pulses-missing">
-                    <summary className="cursor-pointer font-semibold">{`${toPersianDigits(withoutPulse.length)} پروژه هنوز پالس ندارد (از صفحهٔ هر پروژه ثبت می‌شود)`}</summary>
+                    <summary className="cursor-pointer font-semibold">{`${toPersianDigits(withoutPulse.length)} پروژه هنوز پالس ندارد (از تب «پالس هفتگی» هر پروژه ثبت می‌شود)`}</summary>
                     <ul className="mt-1.5 flex flex-wrap gap-1.5">
                       {withoutPulse.map((x) => (
                         <li key={x.projectId}>
-                          <Link href={projectHref(x.projectId)} className="inline-block rounded-full bg-surface-2 px-2 py-0.5 hover:text-accent">{x.projectName}</Link>
+                          <Link href={projectHref(x.projectId, 'pulses')} className="inline-block rounded-full bg-surface-2 px-2 py-0.5 hover:text-accent">{x.projectName}</Link>
                         </li>
                       ))}
                     </ul>

@@ -200,6 +200,7 @@ export const MemberSchema = z.object({
   weeklyCapacityHours: z.number().min(0, { message: 'ظرفیت نمی‌تواند منفی باشد.' }).max(168, { message: 'ظرفیت هفتگی حداکثر ۱۶۸ ساعت است.' }).nullable().optional(),
   email: str(200).optional(),
   phone: str(40).optional(),
+  accessLevel: z.enum(['', 'admin', 'editor', 'viewer']).optional(),
 });
 
 export const PulseSchema = z.object({

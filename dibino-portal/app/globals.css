@@ -178,6 +178,19 @@
   }
 }
 
+/*
+ * iOS Safari روی فیلدی که متنش کمتر از 16px باشد هنگام فوکوس صفحه را زوم می‌کند.
+ * روی موبایل/لمسی همهٔ فیلدها 16px می‌شوند (بیرون از layer تا بر کلاس‌های text-* هم غلبه کند)؛
+ * زوم دستی کاربر غیرفعال نمی‌شود.
+ */
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

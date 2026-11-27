@@ -56,7 +56,6 @@ function CreateProject({ open, onClose }: { open: boolean; onClose: () => void }
     const now = new Date().toISOString();
     const base = normalizeWorkspacePayload({ projects: [{ id, name: form.draft.name || 'پروژه', stage: form.draft.stage }] }).projects[0] as PortalProject;
     const project = applyDraft({ ...base, createdAt: now, order: workspace.projects.length, defaultOrder: workspace.projects.length, tone: (workspace.projects.length % 14) + 1 }, form.draft, customer?.name ?? '');
-    project.history = [{ id: createProjectId(), at: now, title: 'پروژه ساخته شد', actor: '', description: '', source: 'system' }];
     update((ws) => {
       ws.projects.push(project);
     });
@@ -262,7 +261,7 @@ export default function ProjectsPage() {
                   <div className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
                       {ins ? <HealthDot health={ins.health} manual={ins.healthSource === 'manual'} reasons={ins.attentionReasons.length ? ins.attentionReasons : ins.reasons} /> : null}
-                      <Link href={`/projects/${encodeURIComponent(p.id)}`} className="block truncate text-[15px] font-bold after:absolute after:inset-0 hover:text-accent">
+                      <Link href={`/projects/${encodeURIComponent(p.id)}`} prefetch className="block truncate text-[15px] font-bold after:absolute after:inset-0 hover:text-accent">
                         {p.name}
                       </Link>
                     </span>
@@ -299,7 +298,7 @@ export default function ProjectsPage() {
                   </div>
                 ) : null}
                 <div className={cx('flex items-center gap-3 text-xs text-muted', view === 'list' && 'sm:w-64')}>
-                  <div className="min-w-0 flex-1" title={ins?.progressBasis ? PROGRESS_BASIS_LABELS[ins.progressBasis] : 'نه مایلستون/فاز دارد نه اقدام؛ مبنایی برای پیشرفت نیست'}>
+                  <div className="min-w-0 flex-1" title={ins?.progressBasis ? PROGRESS_BASIS_LABELS[ins.progressBasis] : 'نه مایلستون دارد نه اقدام؛ مبنایی برای پیشرفت نیست'}>
                     <div className="mb-1 flex justify-between">
                       <span>پیشرفت</span>
                       <span data-testid="project-progress">{ins?.progress === null || ins?.progress === undefined ? '—' : `${toPersianDigits(ins.progress)}٪`}</span>

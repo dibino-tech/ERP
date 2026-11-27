@@ -25,7 +25,7 @@ import {
 import type { LucideProps } from 'lucide-react';
 import { toPersianDigits } from '../jalali';
 import { cx, IconButton } from './primitives';
-import { useWorkspace } from './workspace-context';
+import { useSyncState, useWorkspace } from './workspace-context';
 import { ThemeToggle } from './theme-toggle';
 
 export { ThemeToggle };
@@ -57,7 +57,8 @@ function titleFor(pathname: string): { label: string; icon: Icon } {
 }
 
 function SyncChip() {
-  const { sync, storageMode } = useWorkspace();
+  const { storageMode } = useWorkspace();
+  const sync = useSyncState();
   const map = {
     synced: { icon: Cloud, text: storageMode === 'remote-api' ? 'متصل به API' : 'ذخیره شد', cls: 'text-ok' },
     saving: { icon: LoaderCircle, text: 'در حال ذخیره…', cls: 'text-muted [&>svg]:animate-spin' },

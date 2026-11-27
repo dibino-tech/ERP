@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getRequestUser } from './auth';
 import { BodyError, isSameOrigin, jsonError, readJsonBody } from './http';
 import { getWorkspaceRepository } from './storage';
+import { effectiveUser } from '../src/access';
 import { applyEntityOp, EntityError, listEntities } from '../src/entity-ops';
 import type { EntityKind, EntityOp } from '../src/entity-ops';
 
@@ -12,11 +13,12 @@ const noStore = { 'Cache-Control': 'no-store' };
 export type Ctx<T extends Record<string, string>> = { params: Promise<T> };
 
 export async function entityList(request: NextRequest, kind: EntityKind, projectId?: string): Promise<NextResponse> {
-  const user = getRequestUser(request);
-  if (!user) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
+  const sessionUser = getRequestUser(request);
+  if (!sessionUser) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
   try {
     const repo = getWorkspaceRepository();
     const ws = await repo.read();
+    const user = effectiveUser(sessionUser, ws.members);
     const filter = projectId ?? request.nextUrl.searchParams.get('projectId') ?? undefined;
     return NextResponse.json({ items: listEntities(ws, user, kind, filter), revision: ws.revision }, { headers: noStore });
   } catch (error) {
@@ -27,10 +29,11 @@ export async function entityList(request: NextRequest, kind: EntityKind, project
 }
 
 export async function entityGet(request: NextRequest, kind: EntityKind, id: string, projectId?: string): Promise<NextResponse> {
-  const user = getRequestUser(request);
-  if (!user) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
+  const sessionUser = getRequestUser(request);
+  if (!sessionUser) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
   try {
     const ws = await getWorkspaceRepository().read();
+    const user = effectiveUser(sessionUser, ws.members);
     const item = (listEntities(ws, user, kind, projectId) as Array<{ id: string }>).find((x) => x.id === id);
     if (!item) return jsonError(404, 'موردی پیدا نشد.');
     return NextResponse.json({ item, revision: ws.revision }, { headers: noStore });
@@ -49,7 +52,7 @@ export async function entityWrite(request: NextRequest, op: Omit<EntityOp, 'data
   const user = getRequestUser(request);
   if (!user) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
   if (!isSameOrigin(request)) return jsonError(403, 'درخواست از مبدأ نامعتبر است.');
-  if (user.role === 'viewer') return jsonError(403, 'حساب شما فقط اجازهٔ مشاهده دارد.');
+  // نقش مؤثر (با سطح دسترسی فرم اعضا) داخل قفل روی آخرین نسخه بررسی می‌شود؛ applyEntityOp بیننده را رد می‌کند.
 
   let data: unknown = undefined;
   if (op.method !== 'delete') {
@@ -65,7 +68,7 @@ export async function entityWrite(request: NextRequest, op: Omit<EntityOp, 'data
   try {
     const repo = getWorkspaceRepository();
     const { saved, result } = await repo.update((current) => {
-      const { next, entity } = applyEntityOp(current, user, { ...op, data });
+      const { next, entity } = applyEntityOp(current, effectiveUser(user, current.members), { ...op, data });
       return { next, result: entity };
     });
     return NextResponse.json(

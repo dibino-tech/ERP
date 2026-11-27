@@ -111,7 +111,8 @@ export function applyEntityOp(current: WorkspacePayload, user: AuthUser, op: Ent
           defaultOrder: current.projects.length,
           createdAt: now,
           updatedAt: now,
-          history: Array.isArray(data.history) ? data.history : [{ id: createProjectId(), at: now, title: 'پروژه ساخته شد', actor: user.displayName, description: '', source: 'system' }],
+          // تاریخچه از سامانه حذف شده؛ پروژهٔ تازه رویدادی نمی‌سازد (دادهٔ قدیمی دست‌نخورده می‌ماند).
+          history: Array.isArray(data.history) ? data.history : [],
         });
         if (!project) invalid('پروژه');
         view.projects.push(project);
@@ -189,7 +190,19 @@ export function applyEntityOp(current: WorkspacePayload, user: AuthUser, op: Ent
           entity = view.members[i];
           view.members.splice(i, 1);
         } else {
-          const member = cleanMember({ ...view.members[i], ...data, id: op.id });
+          // کاربر غیرمدیر فقط ایمیل/تلفن/ظرفیت خودش را تغییر می‌دهد (نه نام، نقش یا سطح دسترسی).
+          let patch: Record<string, unknown> = data;
+          if (!admin) {
+            const me = resolveMember(user, current.members);
+            if (!me || me.id !== op.id) adminOnly('اطلاعات عضو دیگری را تغییر دهد');
+            const allowed = new Set(['email', 'phone', 'weeklyCapacityHours', 'id']);
+            const cur = view.members[i] as unknown as Record<string, unknown>;
+            if (Object.entries(data).some(([k, v]) => !allowed.has(k) && JSON.stringify(v) !== JSON.stringify(cur[k]))) {
+              adminOnly('نام، نقش یا سطح دسترسی عضو را تغییر دهد');
+            }
+            patch = Object.fromEntries(Object.entries(data).filter(([k]) => allowed.has(k)));
+          }
+          const member = cleanMember({ ...view.members[i], ...patch, id: op.id });
           if (!member) invalid('عضو');
           view.members[i] = member;
           entity = member;

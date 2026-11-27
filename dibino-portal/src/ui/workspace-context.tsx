@@ -17,7 +17,6 @@ interface WorkspaceContextValue {
   access: AccessInfo;
   workspace: WorkspacePayload;
   storageMode: 'file' | 'remote-api';
-  sync: SyncState;
   isAdmin: boolean;
   canEdit: boolean;
   /** شناسهٔ عضو متناظر با کاربر فعلی (یا null). */
@@ -28,6 +27,15 @@ interface WorkspaceContextValue {
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
+/**
+ * وضعیت ذخیره جدا از داده نگه داشته می‌شود: تغییرش (در حال ذخیره ← ذخیره شد) فقط نشانگر نوار بالا را
+ * دوباره رسم می‌کند، نه کل صفحه را (پیش‌تر هر ویرایش دو رندر اضافهٔ کل درخت می‌ساخت).
+ */
+const SyncContext = createContext<SyncState>('synced');
+
+export function useSyncState(): SyncState {
+  return useContext(SyncContext);
+}
 
 export function useWorkspace(): WorkspaceContextValue {
   const ctx = useContext(WorkspaceContext);
@@ -189,7 +197,6 @@ export function WorkspaceProvider({ children, fallback }: { children: ReactNode;
       access,
       workspace,
       storageMode,
-      sync,
       isAdmin: user.role === 'admin',
       canEdit,
       me: access.member,
@@ -197,7 +204,11 @@ export function WorkspaceProvider({ children, fallback }: { children: ReactNode;
       logout,
       memberName: (v: string) => byId.get(v) ?? v,
     };
-  }, [user, access, workspace, storageMode, sync, canEdit, update, logout]);
+  }, [user, access, workspace, storageMode, canEdit, update, logout]);
 
-  return <WorkspaceContext.Provider value={value}>{user && access ? children : fallback}</WorkspaceContext.Provider>;
+  return (
+    <SyncContext.Provider value={sync}>
+      <WorkspaceContext.Provider value={value}>{user && access ? children : fallback}</WorkspaceContext.Provider>
+    </SyncContext.Provider>
+  );
 }
