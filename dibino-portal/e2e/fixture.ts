@@ -20,8 +20,12 @@ export function buildFixture() {
       { id: 'c-kian', name: 'کلینیک کیان', status: 'active' },
     ],
     members: [
-      { id: 'm-sara', name: 'سارا محمدی', username: 'sara', active: true },
-      { id: 'm-reza', name: 'رضا کریمی', username: 'reza', active: true },
+      { id: 'm-sara', name: 'سارا محمدی', username: 'sara', active: true, title: 'برنامه‌نویس', weeklyCapacityHours: 20, email: 'sara@example.com' },
+      { id: 'm-reza', name: 'رضا کریمی', username: 'reza', active: true, title: 'مدیر فنی', weeklyCapacityHours: 40 },
+    ],
+    pulses: [
+      { id: 'pu1', weekStart: iso(-14), projectId: 'p-naranj', health: 'green', note: 'طبق برنامه', author: 'm-sara' },
+      { id: 'pu2', weekStart: iso(0), projectId: 'p-naranj', health: 'yellow', note: 'درگاه پرداخت عقب افتاده', author: 'm-sara' },
     ],
     labels: [
       { name: 'فوری', color: 'red' },
@@ -30,7 +34,7 @@ export function buildFixture() {
     projects: [
       {
         id: 'p-naranj', code: 'DB-1405-0001', name: 'فروشگاه آنلاین نارنج', customerId: 'c-naranj', client: 'فروشگاه نارنج',
-        team: 'برنامه‌نویسی', department: 'برنامه‌نویسی', owner: 'm-sara', technicalManager: 'm-reza', stage: 'in-progress',
+        team: 'برنامه‌نویسی', department: 'برنامه‌نویسی', owner: 'm-sara', technicalManager: 'm-reza', stage: 'in-progress', manualHealth: 'yellow',
         registeredAt: iso(-60), finalDeadline: iso(45), labels: ['فوری', 'فروشگاهی'], order: 0,
         ratings: { urgency: 5, value: 5, risk: 4, dependency: 3 },
         keyDocuments: { prdUrl: 'https://docs.example.com/prd', prdStatus: 'approved', agreementUrl: '', agreementStatus: 'signed', driveFolderUrl: 'https://drive.google.com/drive/folders/naranj' },
@@ -59,7 +63,7 @@ export function buildFixture() {
         team: 'سایت', department: 'سایت', owner: 'm-reza', technicalManager: '', stage: 'support', order: 1,
         registeredAt: iso(-120), finalDeadline: iso(90), notes: SECRET_NOTE, desc: SECRET_NOTE,
         ratings: { urgency: 3, value: 3, risk: 2, dependency: 2 },
-        keyDocuments: { prdStatus: 'approved', agreementStatus: 'sent' },
+        keyDocuments: { prdStatus: 'approved', agreementStatus: 'sent', agreementUrl: 'contract.pdf' },
         actions: [
           action('b1', 'به‌روزرسانی افزونه‌ها', 'm-sara', -2, 5),
           action('b2', 'گزارش ماهانهٔ ترافیک', 'm-reza', -3, -1),
@@ -76,7 +80,7 @@ export function buildFixture() {
       },
       {
         id: 'p-kian', code: 'PRJ-1405-0004', name: 'سئو وب‌سایت کلینیک کیان', customerId: 'c-kian', client: 'کلینیک کیان',
-        team: 'سئو', department: 'سئو', owner: 'm-reza', technicalManager: 'm-sara', stage: 'in-progress', order: 3,
+        team: 'سئو', department: 'سئو', owner: 'm-reza', technicalManager: 'm-sara', stage: '', orderStatus: 'در انتظار تسویه', order: 3,
         registeredAt: iso(-30), finalDeadline: iso(30),
         ratings: { urgency: 2, value: 4, risk: 2, dependency: 1 },
         keyDocuments: { prdStatus: 'awaiting-approval', agreementStatus: 'signed' },

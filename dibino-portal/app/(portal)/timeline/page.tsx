@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { CalendarRange } from 'lucide-react';
 import { formatJalaliHuman, getTodayIsoTehran, gregorianToJalali, JALALI_MONTHS, toPersianDigits } from '../../../src/jalali';
-import { departmentOptions, STAGE_LABELS } from '../../../src/labels';
+import { departmentOptions, stageLabel } from '../../../src/labels';
 import { Combobox } from '../../../src/ui/combobox';
 import { EmptyState } from '../../../src/ui/empty-state';
 import { PageHeader, cx } from '../../../src/ui/primitives';
@@ -88,7 +88,7 @@ export default function TimelinePage() {
                   <div key={p.id} className="flex h-12 items-center border-b border-line/60">
                     <Link href={`/projects/${encodeURIComponent(p.id)}`} className="w-[220px] shrink-0 truncate pe-3 text-sm font-semibold hover:text-accent">
                       {p.name}
-                      <span className="block truncate text-xs font-normal text-muted">{STAGE_LABELS[p.stage]}</span>
+                      <span className="block truncate text-xs font-normal text-muted">{stageLabel(p.stage)}</span>
                     </Link>
                     <div className="relative h-full flex-1">
                       <div

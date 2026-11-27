@@ -22,6 +22,34 @@ export const STAGE_LABELS: Record<ProjectStage, string> = {
   completed: 'انجام‌شده',
 };
 
+/** برچسب مرحلهٔ خالی. */
+export const STAGE_UNKNOWN_LABEL = 'نامشخص';
+
+export function stageLabel(stage: ProjectStage | '' | undefined | null): string {
+  return stage && stage in STAGE_LABELS ? STAGE_LABELS[stage as ProjectStage] : STAGE_UNKNOWN_LABEL;
+}
+
+/** گزینه‌های فیلتر مرحله، شامل «نامشخص» (value=none). */
+export function stageFilterOptions(): Option[] {
+  return [...(Object.keys(STAGE_LABELS) as ProjectStage[]).map((value) => ({ value, label: STAGE_LABELS[value] })), { value: 'none', label: STAGE_UNKNOWN_LABEL }];
+}
+
+/** گزینه‌های سلامت دستی پروژه (خالی = محاسبهٔ خودکار). */
+export const MANUAL_HEALTH_LABELS = {
+  green: 'سبز (سالم)',
+  yellow: 'زرد (در خطر)',
+  red: 'قرمز (بحرانی)',
+} as const;
+
+/** پیشنهادهای وضعیت سفارش (مطابق شیت تراز)؛ متن آزاد هم مجاز است. */
+export const ORDER_STATUS_SUGGESTIONS = ['در حال اجرا', 'در انتظار تسویه', 'محاسبه قیمت'] as const;
+
+export function orderStatusOptions(current?: string): Option[] {
+  const base: Option[] = ORDER_STATUS_SUGGESTIONS.map((v) => ({ value: v, label: v }));
+  if (current && !base.some((o) => o.value === current)) base.push({ value: current, label: current });
+  return base;
+}
+
 export const ACTION_STATUS_LABELS: Record<ActionStatus, string> = {
   open: 'باز',
   'in-progress': 'در حال انجام',

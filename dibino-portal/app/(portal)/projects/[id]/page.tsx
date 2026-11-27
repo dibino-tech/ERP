@@ -7,30 +7,38 @@ import {
   Archive,
   ArchiveRestore,
   ArrowRight,
+  Calculator,
   CalendarClock,
   ClipboardList,
   ExternalLink,
   FileText,
   Flag,
   FolderOpen,
+  Hand,
+  HeartPulse,
   History,
   Info,
   Link2,
   ListTodo,
+  Paperclip,
+  Receipt,
   Save,
   Star,
   Users,
 } from 'lucide-react';
+import { computeHealth, effectiveHealth, HEALTH_LABELS, nowTehran, weekStartOf } from '../../../../src/dashboard';
+import type { ProjectHealth } from '../../../../src/dashboard';
 import { formatJalaliHuman, getTodayIsoTehran, toPersianDigits } from '../../../../src/jalali';
 import {
   ACTION_STATUS_LABELS,
   AGREEMENT_STATUS_LABELS,
   ASSET_KIND_LABELS,
+  MANUAL_HEALTH_LABELS,
   MEETING_STATUS_LABELS,
   MILESTONE_STATUS_LABELS,
   PHASE_STATUS_LABELS,
   PRD_STATUS_LABELS,
-  STAGE_LABELS,
+  stageLabel,
   toOptions,
 } from '../../../../src/labels';
 import { calculateProjectPriority, createProjectId, getMilestoneWarnings, isHttpUrl } from '../../../../src/project-domain';
@@ -43,7 +51,8 @@ import type {
   ProjectPhase,
   ProjectPriorityRatings,
 } from '../../../../src/project-domain';
-import type { PortalProject } from '../../../../src/types';
+import type { PortalProject, WeeklyPulse } from '../../../../src/types';
+import type { Tone } from '../../../../src/ui/primitives';
 import { Combobox } from '../../../../src/ui/combobox';
 import { EmptyState } from '../../../../src/ui/empty-state';
 import { ExcelTable } from '../../../../src/ui/excel-table';
@@ -56,6 +65,57 @@ import { useWorkspace } from '../../../../src/ui/workspace-context';
 type Tab = 'overview' | 'milestones' | 'actions' | 'meetings' | 'assets' | 'history';
 
 const nowIso = () => new Date().toISOString();
+const HEALTH_TONE: Record<ProjectHealth, Tone> = { critical: 'danger', 'at-risk': 'warn', healthy: 'ok', paused: 'neutral', done: 'info' };
+
+type PulseRow = Pick<WeeklyPulse, 'id' | 'weekStart' | 'health' | 'note' | 'author'>;
+
+/** پالس هفتگی پروژه: جدول Excel‌مانند، ردیف خالی آخر برای ثبت هفتهٔ تازه. */
+function Pulses({ project }: { project: PortalProject }) {
+  const { workspace, update, canEdit, me, user, memberName } = useWorkspace();
+  const rows: PulseRow[] = workspace.pulses
+    .filter((x) => x.projectId === project.id)
+    .sort((a, b) => b.weekStart.localeCompare(a.weekStart) || (b.updatedAt || '').localeCompare(a.updatedAt || ''))
+    .map(({ id, weekStart, health, note, author }) => ({ id, weekStart, health, note, author }));
+  return (
+    <Section title="پالس هفتگی" icon={HeartPulse} count={toPersianDigits(rows.length)}>
+      <ExcelTable<PulseRow>
+        caption="پالس هفتگی پروژه"
+        rows={rows}
+        readOnly={!canEdit}
+        createRow={() => ({ id: createProjectId(), weekStart: weekStartOf(getTodayIsoTehran()), health: 'green', note: '', author: '' })}
+        columns={[
+          { key: 'weekStart', label: 'هفته (شروع شنبه)', type: 'date', required: true },
+          { key: 'health', label: 'وضعیت', type: 'select', required: true, options: toOptions(MANUAL_HEALTH_LABELS) },
+          { key: 'note', label: 'یادداشت کوتاه', width: '320px', placeholder: 'برای ثبت پالس این هفته بنویسید…' },
+          { key: 'author', label: 'نویسنده', readOnly: true, width: '120px', render: (r) => <span className="px-2.5 text-muted">{r.author ? memberName(r.author) : '—'}</span> },
+        ]}
+        onChange={(next) =>
+          update((ws) => {
+            const now = nowIso();
+            const before = new Map(ws.pulses.map((x) => [x.id, x]));
+            const others = ws.pulses.filter((x) => x.projectId !== project.id);
+            const mine = next.map((r): WeeklyPulse => {
+              const prev = before.get(r.id);
+              const changed = !prev || prev.weekStart !== r.weekStart || prev.health !== r.health || prev.note !== r.note;
+              return {
+                id: r.id,
+                projectId: project.id,
+                weekStart: weekStartOf(r.weekStart) || weekStartOf(getTodayIsoTehran()),
+                health: r.health,
+                note: (r.note ?? '').slice(0, 1000),
+                author: prev?.author || me?.id || user.displayName,
+                createdAt: prev?.createdAt || now,
+                updatedAt: changed ? now : prev?.updatedAt || now,
+              };
+            });
+            ws.pulses = [...others, ...mine];
+          })
+        }
+      />
+      <p className="mt-2 text-xs text-muted">هر تاریخی که وارد شود به شنبهٔ همان هفته گرد می‌شود. آخرین پالس هر پروژه در داشبورد نمایش داده می‌شود.</p>
+    </Section>
+  );
+}
 
 function Overview({ project }: { project: PortalProject }) {
   const { workspace, update, canEdit, user } = useWorkspace();
@@ -66,7 +126,8 @@ function Overview({ project }: { project: PortalProject }) {
   const save = () => {
     if (!form.validate()) return;
     const de: Record<string, string> = {};
-    for (const k of ['prdUrl', 'agreementUrl', 'driveFolderUrl'] as const) if (docs[k] && !isHttpUrl(docs[k])) de[k] = 'فقط نشانی http یا https.';
+    // قرارداد می‌تواند لینک یا متن آزاد (مثلاً نام فایل) باشد؛ بقیه فقط لینک.
+    for (const k of ['prdUrl', 'driveFolderUrl'] as const) if (docs[k] && !isHttpUrl(docs[k])) de[k] = 'فقط نشانی http یا https.';
     setDocErrors(de);
     if (Object.keys(de).length) return;
     const customer = workspace.customers.find((c) => c.id === form.draft.customerId);
@@ -76,7 +137,7 @@ function Overview({ project }: { project: PortalProject }) {
       if (!cur) return;
       const next = applyDraft(cur, form.draft, customer?.name ?? cur.client);
       next.ratings = ratings;
-      next.keyDocuments = docs;
+      next.keyDocuments = { ...docs, agreementUrl: docs.agreementUrl.trim() };
       touchProject(next, 'مشخصات پروژه به‌روزرسانی شد', user.displayName);
       ws.projects[i] = next;
     });
@@ -87,11 +148,12 @@ function Overview({ project }: { project: PortalProject }) {
       <Combobox label={label} clearable value={ratings[key] === null ? '' : String(ratings[key])} options={RATING_OPTIONS} disabled={!canEdit} onChange={(v) => setRatings((r) => ({ ...r, [key]: v ? Number(v) : null }))} />
     </Field>
   );
-  const docUrl = (key: 'prdUrl' | 'agreementUrl' | 'driveFolderUrl', label: string) => (
-    <Field label={label} htmlFor={`doc-${key}`} error={docErrors[key]}>
-      <input id={`doc-${key}`} dir="ltr" className="field" disabled={!canEdit} value={docs[key]} aria-invalid={Boolean(docErrors[key]) || undefined} onChange={(e) => setDocs((d) => ({ ...d, [key]: e.target.value }))} placeholder="https://…" />
+  const docUrl = (key: 'prdUrl' | 'agreementUrl' | 'driveFolderUrl', label: string, hint?: string, placeholder = 'https://…') => (
+    <Field label={label} htmlFor={`doc-${key}`} error={docErrors[key]} hint={hint}>
+      <input id={`doc-${key}`} dir={key === 'agreementUrl' ? 'auto' : 'ltr'} className="field" disabled={!canEdit} value={docs[key]} aria-invalid={Boolean(docErrors[key]) || undefined} onChange={(e) => setDocs((d) => ({ ...d, [key]: e.target.value }))} placeholder={placeholder} />
     </Field>
   );
+  const agreement = docs.agreementUrl.trim();
   return (
     <div className="flex flex-col gap-5">
       <Section title="مشخصات" icon={Info} actions={canEdit ? <Button variant="primary" icon={Save} onClick={save} data-testid="save-project">ذخیره</Button> : null}>
@@ -115,7 +177,22 @@ function Overview({ project }: { project: PortalProject }) {
             <Field label="وضعیت PRD">
               <Combobox label="وضعیت PRD" value={docs.prdStatus} options={toOptions(PRD_STATUS_LABELS)} disabled={!canEdit} onChange={(v) => setDocs((d) => ({ ...d, prdStatus: (v || 'undefined') as typeof d.prdStatus }))} />
             </Field>
-            {docUrl('agreementUrl', 'لینک قرارداد')}
+            <div className="flex flex-col gap-1.5">
+              {docUrl('agreementUrl', 'قرارداد (لینک یا نام فایل)', undefined, 'https://… یا contract.pdf')}
+              {agreement ? (
+                isHttpUrl(agreement) ? (
+                  <a href={agreement} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline" data-testid="agreement-link">
+                    <ExternalLink className="size-3.5" aria-hidden />
+                    بازکردن قرارداد
+                  </a>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-xs text-muted" data-testid="agreement-text">
+                    <Paperclip className="size-3.5" aria-hidden />
+                    {`فایل/متن: ${agreement}`}
+                  </span>
+                )
+              ) : null}
+            </div>
             <Field label="وضعیت قرارداد">
               <Combobox label="وضعیت قرارداد" value={docs.agreementStatus} options={toOptions(AGREEMENT_STATUS_LABELS)} disabled={!canEdit} onChange={(v) => setDocs((d) => ({ ...d, agreementStatus: (v || 'none') as typeof d.agreementStatus }))} />
             </Field>
@@ -123,6 +200,7 @@ function Overview({ project }: { project: PortalProject }) {
           </div>
         </Section>
       </div>
+      <Pulses project={project} />
       <Section title="فازها" icon={ClipboardList} count={toPersianDigits(project.phases.length)}>
         <ExcelTable<ProjectPhase>
           caption="فازهای پروژه"
@@ -348,6 +426,10 @@ export default function ProjectDetailPage() {
     );
   }
 
+  const now = nowTehran();
+  const computed = computeHealth(project, now.slice(0, 10), now);
+  const health = effectiveHealth(project, computed.health);
+
   const archive = (status: 'active' | 'archived') =>
     update((ws) => {
       const p = ws.projects.find((x) => x.id === project.id);
@@ -370,7 +452,15 @@ export default function ProjectDetailPage() {
             <span dir="ltr">{project.code}</span>
             <span>·</span>
             <span>{project.client || 'بدون مشتری'}</span>
-            <Badge tone={stageTone(project)}>{STAGE_LABELS[project.stage]}</Badge>
+            <Badge tone={stageTone(project)}>{stageLabel(project.stage)}</Badge>
+            {!partial ? (
+              <span title={health.source === 'manual' ? `سلامت دستی (محاسبه‌شده: ${HEALTH_LABELS[computed.health]})` : computed.reasons.length ? `محاسبه‌شده: ${computed.reasons.join('، ')}` : 'محاسبه‌شده'} data-testid="project-health">
+                <Badge tone={HEALTH_TONE[health.health]} icon={health.source === 'manual' ? Hand : Calculator}>
+                  {`${HEALTH_LABELS[health.health]} · ${health.source === 'manual' ? 'دستی' : 'خودکار'}`}
+                </Badge>
+              </span>
+            ) : null}
+            {project.orderStatus ? <Badge tone="info" icon={Receipt}>{`سفارش: ${project.orderStatus}`}</Badge> : null}
             {project.recordStatus === 'archived' ? <Badge>بایگانی</Badge> : null}
           </span>
         }

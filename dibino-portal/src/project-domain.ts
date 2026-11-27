@@ -67,6 +67,7 @@ export interface ProjectMeeting {
 export interface ProjectKeyDocument {
   prdUrl: string;
   prdStatus: ProjectDocumentStatus;
+  /** لینک قرارداد یا متن آزاد (مثلاً نام فایل contract.pdf)؛ فقط اگر http(s) باشد لینک می‌شود. */
   agreementUrl: string;
   agreementStatus: AgreementStatus;
   driveFolderUrl: string;

@@ -13,7 +13,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 ## معماری
 
 - رابط React است و هر بخش مسیر واقعی Next دارد: `app/(portal)/*` زیر `app/(portal)/layout.tsx` که `WorkspaceProvider` (بارگذاری، ذخیرهٔ debounce‌شده با revision، ادغام سه‌طرفه هنگام 409) و `AppShell` (نوار بالای شیشه‌ای شناور، سایدبار، تب‌بار موبایل) را می‌پیچد.
-- سرور: `app/api/workspace` (GET/PUT با revision و 409)، `app/api/dashboard`، `app/api/auth/*`. منطق مشترک در `lib/`.
+- سرور: `app/api/workspace` (GET/PUT با revision و 409، برای ورود انبوه)، API موجودیت‌ها (`/api/projects`، `/api/projects/[id]/actions`، `/api/members`، `/api/customers`، `/api/pulses` — منطق خالص در `src/entity-ops.ts`، اجرا داخل `repo.update` با قفل؛ مستندات در `docs/api.md`)، `app/api/dashboard`، `app/api/auth/*`. منطق مشترک در `lib/`.
 - دسترسی: `src/access.ts` (scope خواندن و ادغام امن نوشتن برای غیرمدیر). هر API تازه که داده برمی‌گرداند باید از `scopeWorkspace` رد شود.
 - داده: `src/types.ts`، `src/workspace-config.ts` (normalize/repair/merge)، `src/workspace-schema.ts` (zod + محدودیت‌ها)، `src/dashboard.ts`.
 
@@ -25,7 +25,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 4. آرایه‌ها در فرم‌ها با `ExcelTable` ویرایش می‌شوند: ردیف خالی آخر برای افزودن، بدون دکمهٔ «افزودن».
 5. هیچ دادهٔ نمونه یا hardcode (نام مشتری، کاربر، رمز) وارد کد برنامه نشود (دادهٔ نمونهٔ E2E فقط در `e2e/`). کاربرها فقط از env.
 6. مرتب‌سازی فقط نمایش را عوض می‌کند؛ ترتیب ذخیره‌شده فقط با drag-and-drop در حالت «دستی» تغییر می‌کند.
-7. «نیازمند توجه» و «سلامت پروژه» محاسبه‌ای‌اند، نه مقدار ذخیره‌شده.
+7. «نیازمند توجه» محاسبه‌ای است. «سلامت پروژه» محاسبه‌ای است مگر `manualHealth` پر باشد؛ داشبورد همیشه منبع (دستی/خودکار) را نشان می‌دهد.
+10. هر فیلد تازه باید با سند ذخیره‌شدهٔ قدیمی سازگار باشد: در schema اختیاری و در `normalizeWorkspacePayload` مقدار پیش‌فرض بگیرد. مرحلهٔ ناموجود هرگز بی‌صدا «در حال توسعه» نمی‌شود.
 8. رنگ‌ها از توکن‌های `app/globals.css` (کلاس‌های `bg-surface`، `text-muted`، `bg-accent-soft` و ...)؛ حداقل اندازهٔ متن 11px؛ هر تغییر ظاهری در هر دو تم و موبایل بررسی شود.
 9. فایل‌های `.env.local` و `data/` هرگز commit نشوند.
 

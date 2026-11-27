@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   BellRing,
+  Calculator,
   CalendarCheck,
   CalendarClock,
   CalendarDays,
@@ -15,9 +16,13 @@ import {
   FolderOpen,
   Flag,
   FilterX,
+  Gauge,
+  Hand,
+  HeartPulse,
   LayoutDashboard,
   ListTodo,
   NotebookPen,
+  Receipt,
   Signature,
   TimerOff,
   UserRoundX,
@@ -25,9 +30,9 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { identityKeys, refersTo } from '../../../src/access';
 import { buildDashboard, HEALTH_LABELS } from '../../../src/dashboard';
-import type { DashboardFilters, ProjectHealth } from '../../../src/dashboard';
+import type { CapacityRow, DashboardFilters, ProjectHealth, ProjectRow } from '../../../src/dashboard';
 import { formatJalaliHuman, toPersianDigits } from '../../../src/jalali';
-import { ACTION_STATUS_LABELS, PROJECT_KIND_LABELS, STAGE_LABELS, toOptions } from '../../../src/labels';
+import { ACTION_STATUS_LABELS, MANUAL_HEALTH_LABELS, PROJECT_KIND_LABELS, stageFilterOptions, stageLabel, toOptions } from '../../../src/labels';
 import { Combobox } from '../../../src/ui/combobox';
 import { EmptyState } from '../../../src/ui/empty-state';
 import { Badge, Button, cx, PageHeader, Section, Segmented, Stat } from '../../../src/ui/primitives';
@@ -35,6 +40,32 @@ import type { Tone } from '../../../src/ui/primitives';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
 const HEALTH_TONE: Record<ProjectHealth, Tone> = { critical: 'danger', 'at-risk': 'warn', healthy: 'ok', paused: 'neutral', done: 'info' };
+
+const PULSE_TONE: Record<keyof typeof MANUAL_HEALTH_LABELS, Tone> = { green: 'ok', yellow: 'warn', red: 'danger' };
+const CAPACITY_FLAG: Record<CapacityRow['flag'], { tone: Tone; label: string }> = {
+  ok: { tone: 'ok', label: 'متعادل' },
+  overloaded: { tone: 'danger', label: 'پربار' },
+  'no-capacity': { tone: 'warn', label: 'ظرفیت ثبت نشده' },
+  idle: { tone: 'neutral', label: 'بدون اقدام باز' },
+};
+
+/** نشان سلامت با منبع آن (دستی یا محاسبه‌شده). */
+function HealthBadge({ p }: { p: ProjectRow }) {
+  const manual = p.healthSource === 'manual';
+  const title = manual
+    ? `سلامت دستی؛ محاسبهٔ خودکار: ${HEALTH_LABELS[p.computedHealth]}${p.healthReasons.length ? ` (${p.healthReasons.join('، ')})` : ''}`
+    : p.healthReasons.length
+      ? `محاسبه‌شده: ${p.healthReasons.join('، ')}`
+      : 'محاسبه‌شده';
+  return (
+    <span title={title} data-testid="health-badge" data-source={p.healthSource}>
+      <Badge tone={HEALTH_TONE[p.health]} icon={manual ? Hand : Calculator}>
+        {HEALTH_LABELS[p.health]}
+        <span className="sr-only">{manual ? ' (دستی)' : ' (خودکار)'}</span>
+      </Badge>
+    </span>
+  );
+}
 
 function meetingWhen(startsAt: string) {
   const date = formatJalaliHuman(startsAt.slice(0, 10));
@@ -143,7 +174,7 @@ export default function DashboardPage() {
       <div className="card mb-5 grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-[repeat(6,minmax(0,1fr))_auto]" aria-label="فیلترهای داشبورد">
         <Combobox label="مشتری" placeholder="همهٔ مشتریان" clearable value={filters.customerId ?? ''} onChange={setFilter('customerId')} options={d.facets.customers} />
         <Combobox label="بخش" placeholder="همهٔ بخش‌ها" clearable value={filters.department ?? ''} onChange={setFilter('department')} options={d.facets.departments.map((x) => ({ value: x, label: x }))} />
-        <Combobox label="مرحله" placeholder="همهٔ مرحله‌ها" clearable value={filters.stage ?? ''} onChange={setFilter('stage')} options={toOptions(STAGE_LABELS)} />
+        <Combobox label="مرحله" placeholder="همهٔ مرحله‌ها" clearable value={filters.stage ?? ''} onChange={setFilter('stage')} options={stageFilterOptions()} />
         <Combobox label="مالک یا مدیر فنی" placeholder="همهٔ افراد" clearable value={filters.owner ?? ''} onChange={setFilter('owner')} options={d.facets.owners.map((x) => ({ value: x, label: memberName(x) }))} />
         <Combobox label="سلامت" placeholder="همهٔ وضعیت‌ها" clearable value={filters.health ?? ''} onChange={setFilter('health')} options={toOptions(HEALTH_LABELS)} />
         <Combobox
@@ -188,14 +219,15 @@ export default function DashboardPage() {
                       <td className="px-2 py-2.5">{p.customer || '—'}</td>
                       <td className="px-2 py-2.5">{p.department || '—'}</td>
                       <td className="px-2 py-2.5">{p.owner ? memberName(p.owner) : '—'}</td>
-                      <td className="px-2 py-2.5">{STAGE_LABELS[p.stage]}</td>
+                      <td className="px-2 py-2.5">
+                        {stageLabel(p.stage)}
+                        {p.orderStatus ? <span className="mt-0.5 flex items-center gap-1 text-xs text-info"><Receipt className="size-3" aria-hidden />{p.orderStatus}</span> : null}
+                      </td>
                       <td className="max-w-40 truncate px-2 py-2.5">{p.currentMilestone || '—'}</td>
                       <td className="px-2 py-2.5">{p.nextDeadline ? formatJalaliHuman(p.nextDeadline) : '—'}</td>
                       <td className="px-2 py-2.5 font-bold text-accent">{p.score === null ? '—' : toPersianDigits(p.score)}</td>
                       <td className="px-2 py-2.5">
-                        <span title={p.healthReasons.join('، ')}>
-                          <Badge tone={HEALTH_TONE[p.health]}>{HEALTH_LABELS[p.health]}</Badge>
-                        </span>
+                        <HealthBadge p={p} />
                       </td>
                       <td className="px-2 py-2.5">
                         <div className="flex items-center gap-1">
@@ -220,10 +252,10 @@ export default function DashboardPage() {
                   <Link href={projectHref(p.id)} className="flex flex-col gap-1.5 rounded-2xl border border-line bg-surface-2/50 p-3">
                     <span className="flex items-center justify-between gap-2">
                       <span className="truncate font-semibold">{p.name}</span>
-                      <Badge tone={HEALTH_TONE[p.health]}>{HEALTH_LABELS[p.health]}</Badge>
+                      <HealthBadge p={p} />
                     </span>
                     <span className="text-xs text-muted">
-                      {p.customer || 'بدون مشتری'} · {STAGE_LABELS[p.stage]} · امتیاز {p.score === null ? '—' : toPersianDigits(p.score)}
+                      {p.customer || 'بدون مشتری'} · {stageLabel(p.stage)}{p.orderStatus ? ` · سفارش: ${p.orderStatus}` : ''} · امتیاز {p.score === null ? '—' : toPersianDigits(p.score)}
                     </span>
                     <span className="text-xs text-muted">
                       ددلاین بعدی: {p.nextDeadline ? formatJalaliHuman(p.nextDeadline) : '—'}
@@ -236,6 +268,78 @@ export default function DashboardPage() {
           </>
         )}
       </Section>
+
+      <p className="-mt-3 mb-5 flex flex-wrap items-center gap-3 px-1 text-xs text-muted">
+        <span className="flex items-center gap-1"><Hand className="size-3.5" aria-hidden />سلامت دستی (از صفحهٔ پروژه)</span>
+        <span className="flex items-center gap-1"><Calculator className="size-3.5" aria-hidden />سلامت محاسبه‌شده از ددلاین‌ها، مایلستون‌ها و اقدام‌ها</span>
+      </p>
+
+      <div className="mb-5 grid gap-5 xl:grid-cols-2">
+        <Section title={personal ? 'ظرفیت من' : 'ظرفیت تیم در برابر اقدام‌های باز'} icon={Gauge} count={toPersianDigits(d.capacity.length)}>
+          {d.capacity.length === 0 ? (
+            <EmptyState art="people" title="عضوی برای نمایش نیست" text={isAdmin ? 'اعضا و ظرفیت هفتگی را در صفحهٔ «اعضا» ثبت کنید.' : 'حساب شما به عضوی از تیم وصل نیست.'} />
+          ) : (
+            <ul className="flex flex-col gap-3" data-testid="dashboard-capacity">
+              {d.capacity.map((c) => {
+                const flag = CAPACITY_FLAG[c.flag];
+                // طول نوار = بار نسبی (اقدام باز به ازای ظرفیت)؛ بدون ظرفیت، تعداد اقدام باز نسبت به بیشترین.
+                const maxLoad = Math.max(0.1, ...d.capacity.map((x) => x.loadPer10h ?? 0));
+                const maxOpen = Math.max(1, ...d.capacity.map((x) => x.openActions));
+                const width = c.loadPer10h !== null ? (c.loadPer10h / maxLoad) * 100 : (c.openActions / maxOpen) * 100;
+                return (
+                  <li key={c.memberId} className="flex flex-col gap-1.5" data-testid="capacity-row">
+                    <div className="flex items-center justify-between gap-2 text-sm">
+                      <span className="min-w-0 truncate font-semibold">
+                        {c.name}
+                        {c.title ? <span className="ms-1 text-xs font-normal text-muted">{c.title}</span> : null}
+                      </span>
+                      <Badge tone={flag.tone}>{flag.label}</Badge>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-surface-2">
+                      <div className={cx('h-full rounded-full', c.flag === 'overloaded' ? 'bg-danger' : c.flag === 'no-capacity' ? 'bg-warn' : 'bg-accent')} style={{ width: `${width}%` }} />
+                    </div>
+                    <div className="flex flex-wrap gap-x-3 text-xs text-muted">
+                      <span>ظرفیت: {c.capacityHours === null ? 'ثبت نشده' : `${toPersianDigits(c.capacityHours)} ساعت/هفته`}</span>
+                      <span>اقدام باز: {toPersianDigits(c.openActions)}</span>
+                      <span>ددلاین این هفته: {toPersianDigits(c.dueThisWeek)}</span>
+                      {c.overdueActions ? <span className="font-semibold text-danger">معوق: {toPersianDigits(c.overdueActions)}</span> : null}
+                      {c.loadPer10h !== null ? <span>{toPersianDigits(c.loadPer10h)} اقدام به ازای هر ۱۰ ساعت</span> : null}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Section>
+
+        <Section title="آخرین پالس هفتگی پروژه‌ها" icon={HeartPulse} count={`${toPersianDigits(d.pulses.filter((x) => x.current).length)} از ${toPersianDigits(d.pulses.length)} این هفته`}>
+          {d.pulses.length === 0 ? (
+            <EmptyState art="dashboard" title="پروژه‌ای برای پالس نیست" />
+          ) : (
+            <ul className="flex max-h-[420px] flex-col divide-y divide-line overflow-y-auto" data-testid="dashboard-pulses">
+              {d.pulses.map((x) => (
+                <li key={x.projectId}>
+                  <Link href={projectHref(x.projectId)} className="flex flex-col gap-0.5 py-2.5 hover:text-accent">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-semibold">{x.projectName}</span>
+                      {x.pulse ? (
+                        <Badge tone={PULSE_TONE[x.pulse.health]}>{MANUAL_HEALTH_LABELS[x.pulse.health]}</Badge>
+                      ) : (
+                        <Badge tone="neutral">بدون پالس</Badge>
+                      )}
+                    </span>
+                    <span className="truncate text-xs text-muted">
+                      {x.pulse
+                        ? `هفتهٔ ${formatJalaliHuman(x.pulse.weekStart)}${x.current ? '' : ' (قدیمی)'} · ${x.pulse.author ? memberName(x.pulse.author) : '—'}${x.pulse.note ? ` · ${x.pulse.note}` : ''}`
+                        : 'هنوز پالسی ثبت نشده؛ از صفحهٔ پروژه ثبت کنید.'}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      </div>
 
       <div className="grid gap-5 xl:grid-cols-[1.1fr_1fr]">
         <Section title="هشدارها" icon={BellRing} count={toPersianDigits(alertCount)}>
@@ -275,7 +379,7 @@ export default function DashboardPage() {
               </AlertGroup>
               <AlertGroup testId="alert-no-prd" icon={CircleAlert} title="پروژه‌های بدون PRD تأییدشده" tone="warn" count={d.alerts.projectsWithoutPrd.length}>
                 {d.alerts.projectsWithoutPrd.map((p) => (
-                  <AlertItem key={p.id} href={projectHref(p.id)} title={p.name} meta={`${p.customer || 'بدون مشتری'} · ${STAGE_LABELS[p.stage]}`} />
+                  <AlertItem key={p.id} href={projectHref(p.id)} title={p.name} meta={`${p.customer || 'بدون مشتری'} · ${stageLabel(p.stage)}`} />
                 ))}
               </AlertGroup>
             </div>

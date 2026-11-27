@@ -20,6 +20,7 @@ export const WORKSPACE_LIMITS = {
   history: 3000,
   attendees: 100,
   members: 500,
+  pulses: 5000,
 } as const;
 
 const str = (max: number) => z.string().max(max, { message: `حداکثر ${max} نویسه مجاز است.` });
@@ -49,7 +50,7 @@ const httpUrl = z
   );
 const rating = z.number().int().min(1).max(5).nullable();
 
-export const StageSchema = z.enum([
+export const StageValueSchema = z.enum([
   'prd',
   'pricing',
   'order',
@@ -60,6 +61,9 @@ export const StageSchema = z.enum([
   'awaiting-payment',
   'completed',
 ]);
+/** مرحله می‌تواند خالی («نامشخص») باشد. */
+export const StageSchema = z.union([StageValueSchema, z.literal('')]);
+export const HealthSchema = z.enum(['green', 'yellow', 'red']);
 
 export const MilestoneSchema = z.object({
   id,
@@ -143,7 +147,9 @@ export const ProjectSchema = z.object({
   department: str(80),
   owner: str(100),
   technicalManager: str(100),
-  stage: StageSchema,
+  stage: StageSchema.optional(),
+  manualHealth: z.union([HealthSchema, z.literal('')]).optional(),
+  orderStatus: str(120).optional(),
   status: z.enum(['progress', 'attention', 'planning', 'done', 'paused']).optional(),
   progress: z.number().min(0).max(100).optional(),
   registeredAt: dateLike,
@@ -158,7 +164,7 @@ export const ProjectSchema = z.object({
   keyDocuments: z.object({
     prdUrl: httpUrl,
     prdStatus: z.enum(['undefined', 'drafting', 'awaiting-approval', 'approved']),
-    agreementUrl: httpUrl,
+    agreementUrl: str(2048),
     agreementStatus: z.enum(['none', 'sent', 'signed']),
     driveFolderUrl: httpUrl,
   }),
@@ -190,6 +196,21 @@ export const MemberSchema = z.object({
   name: z.string().trim().min(1, { message: 'نام عضو الزامی است.' }).max(100),
   username: str(100),
   active: z.boolean(),
+  title: str(100).optional(),
+  weeklyCapacityHours: z.number().min(0, { message: 'ظرفیت نمی‌تواند منفی باشد.' }).max(168, { message: 'ظرفیت هفتگی حداکثر ۱۶۸ ساعت است.' }).nullable().optional(),
+  email: str(200).optional(),
+  phone: str(40).optional(),
+});
+
+export const PulseSchema = z.object({
+  id,
+  weekStart: dateLike.refine((v) => v !== '', { message: 'هفته الزامی است.' }),
+  projectId: id,
+  health: HealthSchema,
+  note: str(1000),
+  author: str(100),
+  createdAt: dateLike,
+  updatedAt: dateLike,
 });
 
 const color = z.enum(['orange', 'red', 'brown', 'sand', 'green', 'blue', 'copper']);
@@ -198,6 +219,7 @@ export const WorkspaceSchema = z.object({
   projects: z.array(ProjectSchema).max(WORKSPACE_LIMITS.projects),
   customers: z.array(CustomerSchema).max(WORKSPACE_LIMITS.customers),
   members: z.array(MemberSchema).max(WORKSPACE_LIMITS.members).optional(),
+  pulses: z.array(PulseSchema).max(WORKSPACE_LIMITS.pulses).optional(),
   labels: z
     .array(z.object({ name: z.string().trim().min(1).max(50), color }))
     .max(WORKSPACE_LIMITS.labels),
