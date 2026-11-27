@@ -33,3 +33,20 @@ test('round 3: Taraz label is uniform', () => {
   assert.equal(tarazLabel(undefined), 'تراز: ثبت نشده');
   assert.equal(tarazLabel('   '), 'تراز: ثبت نشده');
 });
+
+test('round 5: alert count shows only projects with overdue work, not data-missing-only alerts', () => {
+  const ws = normalizeWorkspacePayload({
+    members: [{ id: 'kamyar', name: 'کامیار', active: true }],
+    projects: [
+      // فقط هشدار «ثبت نشده»: بدون PRD/قرارداد و اقدام بی‌ددلاین
+      { id: 'a', code: 'DB-1405-0001', name: 'الف', stage: 'in-progress', owner: 'kamyar', actions: [action('a1', { deadline: '' })] },
+      // اقدام معوق
+      { id: 'b', code: 'DB-1405-0002', name: 'ب', stage: 'in-progress', owner: 'kamyar', actions: [action('b1', { deadline: '2026-11-01' })] },
+      // جلسهٔ گذشته بدون ثبت وضعیت
+      { id: 'c', code: 'DB-1405-0003', name: 'پ', stage: 'in-progress', owner: 'kamyar', meetings: [{ id: 'm1', title: 'جلسه', startsAt: '2026-11-20T10:00', status: 'scheduled' }] },
+    ],
+  });
+  const d = buildDashboard(ws, { now: '2026-11-27T12:00' });
+  assert.equal(d.kpis.alertProjects, 3);
+  assert.equal(d.kpis.actionableAlertProjects, 2);
+});

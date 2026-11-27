@@ -300,7 +300,7 @@ test('round 3: consistent labels, alert project count, Taraz label, member id, o
   await expect(page.getByTestId('alert-awaiting-meetings')).toHaveCount(0);
   await expect(page.getByText('بدون ثبت وضعیت')).toHaveCount(0);
   // ۲) به جای جمع ناهمگن، تعداد پروژه‌های دارای هشدار
-  await expect(page.getByTestId('alerts-projects-count')).toContainText('پروژه');
+  await expect(page.getByTestId('alerts-projects-count')).toContainText('پروژه با کار معوق');
   // ۳) KPI با همان واژه‌های هشدار
   const prd = page.getByTestId('kpi-prd');
   await expect(prd).toContainText('بدون PRD');
