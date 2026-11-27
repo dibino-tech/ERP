@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, useId } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import {
@@ -43,6 +43,7 @@ export function JalaliInput({
   placeholder?: string;
   disabled?: boolean;
 }) {
+  const autoName = useId(); // هر فیلد فرم id یا name داشته باشد (هشدار Issues مرورگر)
   const [text, setText] = useState(() => isoToJalaliString(value));
   const [bad, setBad] = useState(false);
   const [open, setOpen] = useState(false);
@@ -91,13 +92,14 @@ export function JalaliInput({
       <div className={cx('flex items-center', variant === 'field' ? 'field !py-0 pe-1' : '')} aria-invalid={invalid || bad || undefined}>
         <input
           id={id}
+          name={`date${autoName}`}
           aria-label={label}
           aria-invalid={invalid || bad || undefined}
           inputMode="numeric"
           dir="rtl"
           disabled={disabled}
           autoComplete="off"
-          placeholder={placeholder ?? (variant === 'cell' ? 'سال/ماه/روز' : '۱۴۰۵/۰۹/۰۶')}
+          placeholder={placeholder ?? 'سال/ماه/روز'}
           className={cx('min-w-0 flex-1 bg-transparent outline-none', variant === 'field' ? 'h-10' : 'grid-cell !pe-1 !ps-2')}
           value={text}
           onChange={(e) => commit(e.target.value)}

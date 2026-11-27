@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { identityKeys, refersTo } from '../../../src/access';
-import { buildDashboard, HEALTH_LABELS } from '../../../src/dashboard';
+import { buildDashboard, comparePriority, HEALTH_LABELS } from '../../../src/dashboard';
 import type { CapacityRow, ProjectHealth, ProjectRow } from '../../../src/dashboard';
 import { formatJalaliHuman, toPersianDigits } from '../../../src/jalali';
 import { ACTION_STATUS_LABELS, MANUAL_HEALTH_LABELS, stageLabel, tarazLabel } from '../../../src/labels';
@@ -111,9 +111,12 @@ export default function DashboardPage() {
       partialProjectIds: access.partialProjectIds,
     });
   }, [workspace, user, personal, access.partialProjectIds]);
-  // همهٔ پروژه‌ها یک‌جا، به همان ترتیب فهرست پروژه‌ها (نه مرتب‌سازی اولویت).
+  // همهٔ پروژه‌ها یک‌جا، با همان ترتیب «اولویت» صفحهٔ پروژه‌ها (امتیاز، سپس اقدام معوق، سپس ترتیب دستی).
   const orderOf = useMemo(() => new Map(workspace.projects.map((p) => [p.id, p.order])), [workspace.projects]);
-  const allProjects = useMemo(() => [...d.projects].sort((a, b) => (orderOf.get(a.id) ?? 0) - (orderOf.get(b.id) ?? 0)), [d.projects, orderOf]);
+  const allProjects = useMemo(
+    () => [...d.projects].sort((a, b) => comparePriority({ ...a, order: orderOf.get(a.id) ?? 0 }, { ...b, order: orderOf.get(b.id) ?? 0 })),
+    [d.projects, orderOf],
+  );
   const projectHref = (id: string, tab?: string) => `/projects/${encodeURIComponent(id)}${tab ? `?tab=${tab}` : ''}`;
   const k = d.kpis;
   const ag = k.agreements;
@@ -287,10 +290,6 @@ export default function DashboardPage() {
                   </table>
                 </div>
               )}
-              <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted" data-testid="health-legend">
-                <span className="flex items-center gap-1"><Hand className="size-3.5" aria-hidden />سلامتی که دستی در صفحهٔ پروژه تعیین شده</span>
-                <span className="flex items-center gap-1"><Calculator className="size-3.5" aria-hidden />سلامت خودکار از ددلاین‌ها، مایلستون‌ها و اقدام‌ها</span>
-              </p>
             </>
           )}
         </Section>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ArrowDown, ArrowUp, CircleAlert, Plus, Trash2 } from 'lucide-react';
 import { createProjectId } from '../project-domain';
@@ -104,6 +104,9 @@ export function ExcelTable<T extends { id: string }>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows]);
 
+  // موبایل: کارت ردیف تازه پیش‌فرض بسته است و با دکمهٔ «افزودن» باز می‌شود (دسکتاپ همیشه ردیف خالی آخر را دارد).
+  const [draftOpen, setDraftOpen] = useState(false);
+
   const push = (next: T[]) => {
     setLocal(next);
     const valid = next.filter(isValidRow);
@@ -120,6 +123,7 @@ export function ExcelTable<T extends { id: string }>({
       for (const [k, dv] of Object.entries(defaults?.() ?? {})) if (k !== key && isBlank(filled[k])) filled[k] = dv;
       const row = { ...filled, [key]: value } as unknown as T;
       setDraft({ ...createRow(), id: createProjectId() });
+      setDraftOpen(false); // موبایل: کارت پرشده همان‌جا ردیف عادی می‌شود و کارت تازهٔ بعدی پشت دکمهٔ «افزودن» می‌ماند
       push([...local, row]);
       return;
     }
@@ -157,6 +161,7 @@ export function ExcelTable<T extends { id: string }>({
     const row = r as unknown as Row;
     const v = row[c.key];
     const label = `${c.label} ردیف ${toPersianDigits(index + 1)}`;
+    const fieldName = `${c.key}-${isDraft ? 'new' : r.id}`;
     const invalid = cellInvalid(c, r, isDraft);
     const inputClass = variant === 'cell' ? 'grid-cell' : 'field';
     if (c.type === 'select') {
@@ -173,6 +178,7 @@ export function ExcelTable<T extends { id: string }>({
           </div>
           <input
             type="time"
+            name={`${fieldName}-time`}
             aria-label={`${label} (ساعت)`}
             dir="ltr"
             className={variant === 'cell' ? 'grid-cell !w-[96px] shrink-0 border-s border-line' : 'field !w-[120px] shrink-0'}
@@ -188,6 +194,7 @@ export function ExcelTable<T extends { id: string }>({
     }
     return (
       <input
+        name={fieldName}
         aria-label={label}
         aria-invalid={invalid || undefined}
         className={inputClass}
@@ -232,8 +239,8 @@ export function ExcelTable<T extends { id: string }>({
       <CircleAlert className="size-3.5" aria-hidden />
       {toPersianDigits(invalidCount)} ردیف ناقص است و تا کامل شدن خانه‌های قرمز ذخیره نمی‌شود.
     </p>
-  ) : adding ? (
-    <p className="mt-2 text-xs text-muted">{isMobile ? 'برای افزودن، در کارت خالی آخر (با علامت +) تایپ یا انتخاب کنید.' : 'برای افزودن، در ردیف خالی آخر (با علامت +) تایپ یا انتخاب کنید.'}</p>
+  ) : adding && !isMobile ? (
+    <p className="mt-2 text-xs text-muted">برای افزودن، در ردیف خالی آخر (با علامت +) تایپ یا انتخاب کنید.</p>
   ) : null;
 
   if (isMobile) {
@@ -243,6 +250,7 @@ export function ExcelTable<T extends { id: string }>({
         <ul className="flex flex-col gap-2.5" aria-label={caption} data-testid="excel-cards">
           {all.map((r, index) => {
             const isDraft = adding && r.id === draft.id;
+            if (isDraft && !draftOpen) return null;
             return (
               <li
                 key={r.id}
@@ -256,6 +264,11 @@ export function ExcelTable<T extends { id: string }>({
                     {isDraft ? 'ردیف تازه' : `ردیف ${toPersianDigits(index + 1)}`}
                   </span>
                   {!readOnly && !isDraft ? rowActions(r, index) : null}
+                  {isDraft ? (
+                    <button type="button" className="text-xs font-semibold text-muted hover:text-fg" onClick={() => setDraftOpen(false)} data-testid="excel-add-cancel">
+                      بستن
+                    </button>
+                  ) : null}
                 </div>
                 <dl className="grid gap-2.5">
                   {columns.map((c) => {
@@ -277,6 +290,17 @@ export function ExcelTable<T extends { id: string }>({
           })}
           {readOnly && local.length === 0 ? <li className="rounded-2xl border border-line px-3 py-6 text-center text-sm text-muted">{emptyHint ?? 'موردی ثبت نشده است.'}</li> : null}
         </ul>
+        {adding && !draftOpen ? (
+          <button
+            type="button"
+            className="mt-2.5 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-2xl border border-dashed border-line text-sm font-semibold text-accent hover:bg-accent-soft"
+            onClick={() => setDraftOpen(true)}
+            data-testid="excel-add"
+          >
+            <Plus className="size-4" aria-hidden />
+            افزودن
+          </button>
+        ) : null}
         {footer}
       </div>
     );
@@ -347,6 +371,7 @@ export function ExcelTable<T extends { id: string }>({
 
 /** خانهٔ فهرستی (مثلاً حاضران): متن آزاد با «،» جدا می‌شود و با خروج از خانه ثبت می‌شود. */
 function ListCell({ value, onCommit, label, placeholder, className = 'grid-cell' }: { value: string[]; onCommit: (v: string[]) => void; label: string; placeholder?: string; className?: string }) {
+  const name = useId();
   const joined = value.join('، ');
   const [text, setText] = useState(joined);
   const [focused, setFocused] = useState(false);
@@ -357,6 +382,7 @@ function ListCell({ value, onCommit, label, placeholder, className = 'grid-cell'
   };
   return (
     <input
+      name={`list${name}`}
       aria-label={label}
       className={className}
       placeholder={placeholder ?? 'با «،» جدا کنید'}

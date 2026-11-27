@@ -84,7 +84,7 @@ export function Combobox({
         <input
           ref={input}
           id={id}
-          name={name}
+          name={name ?? `combobox${listId}`}
           role="combobox"
           aria-label={label}
           aria-expanded={open}

@@ -46,7 +46,8 @@ test('admin (no memberId) sees the whole team dashboard', async ({ page }) => {
   await expect(page.getByTestId('dashboard-projects')).toContainText(SECRET_PROJECT);
   // از دور ۴: همهٔ پروژه‌ها یک‌جا به ترتیب فهرست پروژه‌ها (نه امتیاز اولویت)
   await expect(page.getByTestId('dashboard-project-row').first()).toContainText('فروشگاه آنلاین نارنج');
-  await expect(page.getByTestId('dashboard-project-row').nth(1)).toContainText('پشتیبانی وب‌سایت آوا');
+  // دور ۵: همان ترتیب «اولویت» صفحهٔ پروژه‌ها (امتیاز نزولی)
+  await expect(page.getByTestId('dashboard-project-row').nth(1)).toContainText('اپلیکیشن باشگاه مشتریان');
   await expect(page.getByTestId('kpi-overdueActions')).toContainText('۲');
   await expect(page.getByTestId('alert-past-meetings')).toContainText('بازبینی اسپرینت');
   await expect(page.getByTestId('alert-past-meetings')).toContainText('جلسهٔ ماهانهٔ آوا');
@@ -385,20 +386,56 @@ test('round 4: unified dashboard, no details tab/history/phases, instant tabs, m
   await page.keyboard.type('طراح');
   await expect(page.getByRole('option', { name: 'طراح UI/UX' })).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('textbox', { name: 'ایمیل ردیف ۲', exact: true })).toHaveAttribute('placeholder', 'ایمیل عضو');
   await page.getByRole('combobox', { name: 'سطح دسترسی ردیف ۲', exact: true }).click();
   await expect(page.getByRole('option')).toHaveText(['مدیر سامانه', 'ویرایشگر', 'فقط مشاهده']);
   await page.keyboard.press('Escape');
 
   // ۵) مشتری‌ها: پروژه‌های هر مشتری با جزئیات در همان صفحه
   await page.goto('/customers');
-  const groups = page.getByTestId('customer-project-group');
-  await expect(groups.filter({ hasText: 'فروشگاه نارنج' })).toContainText('فروشگاه آنلاین نارنج');
-  await expect(groups.filter({ hasText: 'فروشگاه نارنج' })).toContainText(SECRET_PROJECT);
-  await expect(groups.filter({ hasText: 'کلینیک کیان' })).toContainText('تراز: در انتظار تسویه');
+  // دور ۵: پروژه‌ها فقط یک‌جا، درون ردیف همان مشتری (بدون بخش تکراری پایین صفحه)
+  await expect(page.getByTestId('customer-project-groups')).toHaveCount(0);
+  const naranjProjects = page.getByTestId('customer-projects').filter({ hasText: 'فروشگاه آنلاین نارنج' });
+  await expect(naranjProjects).toHaveCount(1);
+  await expect(naranjProjects).toContainText(SECRET_PROJECT);
+  await expect(naranjProjects.getByTestId('customer-project-item').first()).toContainText('پیشرفت');
+  await expect(page.getByTestId('customer-project-item').filter({ hasText: 'تراز: در انتظار تسویه' })).not.toHaveCount(0);
 
   // ۸) گزارش‌ها: بدون تاریخچه
   await page.goto('/reports');
   await expect(page.getByText('تاریخچهٔ پروژه‌ها')).toHaveCount(0);
+});
+
+test('round 5: dashboard order matches /projects, no legend, clean console and form issues', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const cdp = await page.context().newCDPSession(page);
+  const issues: string[] = [];
+  const consoleMsgs: string[] = [];
+  cdp.on('Audits.issueAdded', (e) => issues.push(`${e.issue.code} ${JSON.stringify(e.issue.details).slice(0, 160)}`));
+  await cdp.send('Audits.enable');
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consoleMsgs.push(`${m.type()} ${m.text()}`); });
+  page.on('pageerror', (e) => consoleMsgs.push(`pageerror ${e.message}`));
+  await login(page, 'kamyar');
+  // ۱) ترتیب داشبورد = ترتیب «اولویت» صفحهٔ پروژه‌ها
+  const dash = await page.getByTestId('dashboard-project-row').locator('a[href^="/projects/"]:not([href*="?"])').evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute('href')))]);
+  // ۲) راهنمای «سلامتی که دستی…» زیر فهرست نیست
+  await expect(page.getByTestId('health-legend')).toHaveCount(0);
+  await expect(page.getByText('سلامتی که دستی در صفحهٔ پروژه تعیین شده')).toHaveCount(0);
+  await page.goto('/projects');
+  await page.getByTestId('project-card').first().waitFor();
+  const list = await page.getByTestId('project-card').evaluateAll((cs) => cs.map((c) => c.querySelector('a[href^="/projects/"]')?.getAttribute('href')));
+  expect(dash).toEqual(list);
+  for (const url of ['/customers', '/members', '/milestones', '/reports', '/settings', '/projects/p-naranj?tab=actions', '/projects/p-naranj?tab=meetings', '/projects/p-naranj?tab=assets', '/dashboard']) {
+    await page.goto(url);
+    await page.waitForLoadState('networkidle');
+  }
+  for (const t of ['اقدام‌ها', 'جلسه‌ها', 'پالس هفتگی', 'دارایی‌ها و آدرس‌ها', 'مایلستون‌ها']) {
+    await page.goto('/projects/p-naranj');
+    await page.getByRole('tab', { name: t, exact: true }).click();
+  }
+  await page.waitForTimeout(500);
+  expect(issues, issues.join('\n')).toEqual([]);
+  expect(consoleMsgs, consoleMsgs.join('\n')).toEqual([]);
 });
 
 test('round 4 mobile: cards everywhere, card editing, no input zoom', async ({ browser }) => {
@@ -412,17 +449,28 @@ test('round 4 mobile: cards everywhere, card editing, no input zoom', async ({ b
     await page.waitForLoadState('networkidle');
     await expect(page.locator('main table'), url).toHaveCount(0);
   }
-  // ویرایش کارتی: کارت خالی آخر راه افزودن است، بدون دکمهٔ «افزودن»
+  // دور ۵: کارت ردیف تازه پشت دکمهٔ «افزودن» است و با زدنش باز می‌شود
   await page.goto('/projects/p-kian?tab=actions');
+  await expect(page.locator('[data-testid=excel-card][data-draft]')).toHaveCount(0);
+  const cards = (await page.getByTestId('excel-card').count()) + 1;
+  await page.getByTestId('excel-add').click();
   await expect(page.getByTestId('excel-card').last()).toHaveAttribute('data-draft', 'true');
-  const cards = await page.getByTestId('excel-card').count();
-  await expect(page.getByRole('button', { name: /افزودن/ })).toHaveCount(0);
+  await expect(page.getByTestId('excel-card').last().getByPlaceholder('سال/ماه/روز').first()).toBeVisible();
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/workspace') && r.request().method() === 'PUT' && r.ok());
   const faN = (x: number) => String(x).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]!);
   const draft = page.getByRole('textbox', { name: `اقدام ردیف ${faN(cards)}`, exact: true });
   await draft.fill('اقدام از موبایل');
   await saved;
-  await expect(page.getByTestId('excel-card')).toHaveCount(cards + 1);
+  await expect(page.getByTestId('excel-card')).toHaveCount(cards);
+  await expect(page.getByTestId('excel-add')).toBeVisible();
+  // تب‌ها می‌شکنند و همه دیده می‌شوند (بدون اسکرول افقی)
+  const tl = page.locator('main [role=tablist]').last();
+  expect(await tl.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  for (const t of await tl.getByRole('tab').all()) {
+    const box = (await t.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+  }
   // فیلدها روی موبایل ۱۶px تا iOS هنگام فوکوس زوم نکند (زوم دستی غیرفعال نشده)
   const sizes = await page.locator('main input:not([type=checkbox])').evaluateAll((els) => els.map((e) => getComputedStyle(e).fontSize));
   expect(sizes.length).toBeGreaterThan(3);
@@ -469,7 +517,7 @@ test.describe('screenshots', () => {
       await shot(page, `desktop-${theme}-project-pulse-tab`);
       await page.goto('/customers');
       await shot(page, `desktop-${theme}-customers`);
-      await page.getByTestId('customer-project-groups').scrollIntoViewIfNeeded();
+      await page.getByTestId('customer-projects').first().scrollIntoViewIfNeeded();
       await shot(page, `desktop-${theme}-customers-projects-inline`);
       await page.goto('/milestones');
       await shot(page, `desktop-${theme}-milestones-grid`);
@@ -509,7 +557,7 @@ test.describe('screenshots', () => {
       await shot(page, `mobile-${theme}-project-meetings-cards`);
       await page.goto('/customers');
       await shot(page, `mobile-${theme}-customers`);
-      await page.getByTestId('customer-project-groups').scrollIntoViewIfNeeded();
+      await page.getByTestId('customer-projects').first().scrollIntoViewIfNeeded();
       await shot(page, `mobile-${theme}-customers-projects-inline`);
       await page.goto('/milestones');
       await shot(page, `mobile-${theme}-milestones`);

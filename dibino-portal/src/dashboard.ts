@@ -209,6 +209,14 @@ export function latestPulseByProject(pulses: WeeklyPulse[]): Map<string, WeeklyP
   return map;
 }
 
+/** ترتیب «اولویت» مشترک /projects و داشبورد: امتیاز اولویت نزولی، سپس اقدام معوق بیشتر، سپس ترتیب دستی. */
+export function comparePriority(
+  a: { score: number | null; overdueActions: number; order: number },
+  b: { score: number | null; overdueActions: number; order: number },
+): number {
+  return (b.score ?? -1) - (a.score ?? -1) || b.overdueActions - a.overdueActions || a.order - b.order;
+}
+
 export function effectiveHealth(p: PortalProject, computed: ProjectHealth): { health: ProjectHealth; source: HealthSource } {
   // پروژهٔ تمام‌شده/متوقف وضعیت خودش را دارد؛ سلامت دستی فقط برای پروژهٔ جاری است.
   if (p.manualHealth && computed !== 'done' && computed !== 'paused') return { health: MANUAL_TO_HEALTH[p.manualHealth], source: 'manual' };

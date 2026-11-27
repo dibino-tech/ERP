@@ -43,7 +43,7 @@ async function readJson(res: Response): Promise<Record<string, unknown>> {
 export async function fetchSession(): Promise<SessionState> {
   const res = await fetch('/api/auth/me', { cache: 'no-store' });
   const data = (await readJson(res)) as unknown as SessionState;
-  if (!res.ok) return { authenticated: false, devMode: Boolean(data.devMode) };
+  if (!res.ok || !data.authenticated) return { authenticated: false, devMode: Boolean(data.devMode) };
   return data;
 }
 

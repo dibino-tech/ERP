@@ -34,7 +34,7 @@ function OwnProfile({ member }: { member: WorkspaceMember }) {
     <Section title="اطلاعات من" icon={UserRoundCog} actions={canEdit ? <Button variant="primary" icon={Save} onClick={save}>ذخیره</Button> : null}>
       <form noValidate className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <Field label="ایمیل" htmlFor="me-email">
-          <input id="me-email" dir="ltr" className="field" disabled={!canEdit} value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input id="me-email" dir="ltr" className="field" placeholder="ایمیل شما" disabled={!canEdit} value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
       </form>
     </Section>
@@ -61,9 +61,9 @@ export default function MembersPage() {
               fit
               columns={[
                 { key: 'name', label: 'نام', required: true, fitWidth: '24%' },
-                { key: 'email', label: 'ایمیل', fitWidth: '30%', dir: 'ltr', placeholder: 'name@example.com' },
+                { key: 'email', label: 'ایمیل', fitWidth: '30%', dir: 'ltr', placeholder: 'ایمیل عضو' },
                 { key: 'accessLevel', label: 'سطح دسترسی', type: 'select', options: ACCESS_LEVEL_OPTIONS, fitWidth: '20%', placeholder: 'طبق حساب ورود' },
-                { key: 'title', label: 'نقش', type: 'select', options: roleOptions },
+                { key: 'title', label: 'نقش', type: 'select', options: roleOptions, placeholder: 'نقش تعیین نشده' },
               ]}
               onChange={(next) =>
                 update((ws) => {
