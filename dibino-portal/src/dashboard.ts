@@ -135,6 +135,8 @@ export interface Dashboard {
     prdMissing: number;
     prdUnapproved: number;
     agreements: Record<AgreementState, number>;
+    /** تعداد پروژه‌های متمایزی که دست‌کم یک هشدار دارند (جلسهٔ پیش رو هشدار حساب نمی‌شود). */
+    alertProjects: number;
   };
   projects: ProjectRow[];
   capacity: CapacityRow[];
@@ -237,7 +239,7 @@ export function computeHealth(p: PortalProject, today: string, now: string, isMi
   else if (overdueActions) risk.push(`${toPersianDigits(overdueActions)} اقدام معوق`);
   const soon = addDays(today, 7);
   if (p.milestoneDetails.some((m) => m.status !== 'delivered' && milestoneDue(m) >= today && milestoneDue(m) <= soon)) risk.push('مایلستون در ۷ روز آینده');
-  if (p.meetings.some((m) => m.status === 'scheduled' && m.startsAt && meetingAt(m) < now)) risk.push('جلسهٔ بدون تعیین وضعیت');
+  if (p.meetings.some((m) => m.status === 'scheduled' && m.startsAt && meetingAt(m) < now)) risk.push('جلسهٔ گذشته بدون ثبت نتیجه');
   if (p.milestoneDetails.some((m) => m.customerDeadline && m.developerDeadline && m.developerDeadline > m.customerDeadline && m.status !== 'delivered')) risk.push('ددلاین برنامه‌نویس بعد از مشتری');
   if (p.stage !== 'prd' && p.keyDocuments.prdStatus !== 'approved' && p.milestoneDetails.length + p.phases.length > 0) risk.push('PRD تأیید نشده');
   if (critical.length) return { health: 'critical', reasons: [...critical, ...risk] };
@@ -518,6 +520,17 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
     .map((r) => ({ projectId: r.id, projectName: r.name, pulse: r.latestPulse, current: Boolean(r.latestPulse && r.latestPulse.weekStart >= weekStart) }))
     .sort((a, b) => Number(a.current) - Number(b.current) || (b.pulse?.weekStart ?? '').localeCompare(a.pulse?.weekStart ?? ''));
 
+  const incompleteActions = openActions.filter((a) => !a.assigneeId || !a.deadline);
+  const alertProjects = new Set<string>([
+    ...milestones.map((m) => m.projectId),
+    ...awaiting.map((m) => m.projectId),
+    ...heldWithoutOutcome.map((m) => m.projectId),
+    ...incompleteActions.map((a) => a.projectId),
+    ...missingPrd.map((r) => r.id),
+    ...unapprovedPrd.map((r) => r.id),
+    ...withoutAgreement.map((r) => r.id),
+  ]).size;
+
   return {
     today,
     weekStart,
@@ -532,6 +545,7 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
       prdMissing: missingPrd.length,
       prdUnapproved: unapprovedPrd.length,
       agreements: agreementCounts,
+      alertProjects,
     },
     projects: rows,
     capacity,
@@ -540,7 +554,7 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
     alerts: {
       openActions,
       overdueActions: openActions.filter((a) => a.overdue).sort((a, b) => b.daysOverdue - a.daysOverdue),
-      incompleteActions: openActions.filter((a) => !a.assigneeId || !a.deadline),
+      incompleteActions,
       upcomingMeetings: upcoming.slice(0, 20),
       awaitingMeetings: awaiting,
       heldWithoutOutcome,

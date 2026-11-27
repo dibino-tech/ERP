@@ -47,8 +47,8 @@ test('admin (no memberId) sees the whole team dashboard', async ({ page }) => {
   // ترتیب بر اساس امتیاز اولویت
   await expect(page.getByTestId('dashboard-project-row').first()).toContainText('فروشگاه آنلاین نارنج');
   await expect(page.getByTestId('kpi-overdueActions')).toContainText('۲');
-  await expect(page.getByTestId('alert-awaiting-meetings')).toContainText('بازبینی اسپرینت');
-  await expect(page.getByTestId('alert-held-no-outcome')).toContainText('جلسهٔ ماهانهٔ آوا');
+  await expect(page.getByTestId('alert-past-meetings')).toContainText('بازبینی اسپرینت');
+  await expect(page.getByTestId('alert-past-meetings')).toContainText('جلسهٔ ماهانهٔ آوا');
   await expect(page.getByTestId('alert-no-prd')).toContainText(SECRET_PROJECT);
   // نمای «کارهای من» برای مدیر
   await page.getByRole('tab', { name: 'کارهای من' }).click();
@@ -101,7 +101,7 @@ test('round 1: health source, order status, empty stage, agreement text, capacit
   await expect(page.getByTestId('agreement-link')).toHaveCount(0);
   await page.goto('/projects/p-kian');
   await expect(page.getByTestId('project-health')).toContainText('خودکار');
-  await expect(page.getByText('سفارش: در انتظار تسویه')).toBeVisible();
+  await expect(page.getByText('تراز: در انتظار تسویه').first()).toBeVisible();
 
   // ثبت پالس با ردیف خالی آخر جدول
   const note = page.getByRole('textbox', { name: 'یادداشت کوتاه ردیف ۱', exact: true });
@@ -214,7 +214,7 @@ test('round 2: reconciled report columns, project list order/attention, empty dr
   // داشبورد: فهرست معوق‌ها مستقیم، برچسب‌های تازه، مالک جدا از مدیر فنی
   await expect(page.getByTestId('dashboard-overdue')).toContainText('اتصال درگاه پرداخت');
   await expect(page.getByTestId('dashboard-overdue')).toContainText('روز تأخیر');
-  await expect(page.getByTestId('kpi-meetingsWithoutOutcome')).toContainText('جلسهٔ گذشته بدون نتیجه');
+  await expect(page.getByTestId('kpi-meetingsWithoutOutcome')).toContainText('جلسهٔ گذشته بدون ثبت نتیجه');
   await expect(page.getByText('سلامت دستی (از صفحهٔ پروژه)')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'مالک' }).click();
   await expect(page.getByRole('option')).toHaveCount(2);
@@ -278,6 +278,82 @@ test('round 2: reconciled report columns, project list order/attention, empty dr
   await saved;
   await page.goto('/projects/p-kian?tab=milestones');
   await expect(page.getByRole('textbox', { name: 'عنوان ردیف ۲', exact: true })).toHaveValue('گزارش ماه اول');
+});
+
+test('round 3: consistent labels, alert project count, Taraz label, member id, overflow popover, draft defaults', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // دو پروژهٔ ساختگی فقط در پاسخ GET تزریق می‌شوند (دادهٔ سرور تغییر نمی‌کند) تا چیپ «+n» مشتری دیده شود.
+  await page.route('**/api/workspace', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const res = await route.fetch();
+    if (res.status() !== 200) return route.fulfill({ response: res });
+    const body = await res.json();
+    const base = body.workspace.projects.find((x: { id: string }) => x.id === 'p-naranj');
+    if (base) {
+      for (const i of [1, 2]) body.workspace.projects.push({ ...base, id: `p-extra-${i}`, code: `DB-1405-09${i}0`, name: `پروژهٔ اضافهٔ ${["", "۱", "۲"][i]}`, actions: [], meetings: [], milestones: [], phases: [], pulses: [] });
+    }
+    return route.fulfill({ response: res, json: body });
+  });
+  await login(page, 'kamyar');
+
+  // ۱) یک برچسب برای جلسه‌های گذشته
+  await expect(page.getByTestId('kpi-meetingsWithoutOutcome')).toContainText('جلسهٔ گذشته بدون ثبت نتیجه');
+  await expect(page.getByTestId('alert-past-meetings')).toContainText('جلسهٔ گذشته بدون ثبت نتیجه');
+  await expect(page.getByTestId('alert-awaiting-meetings')).toHaveCount(0);
+  await expect(page.getByText('بدون ثبت وضعیت')).toHaveCount(0);
+  // ۲) به جای جمع ناهمگن، تعداد پروژه‌های دارای هشدار
+  await expect(page.getByTestId('alerts-projects-count')).toContainText('پروژه');
+  // ۳) KPI با همان واژه‌های هشدار
+  const prd = page.getByTestId('kpi-prd');
+  await expect(prd).toContainText('بدون PRD');
+  await expect(prd).toContainText('PRD تأییدنشده');
+  await expect(prd).not.toContainText('ناقص');
+
+  // ۴) برچسب یکدست تراز
+  await page.goto('/projects');
+  await expect(page.getByText('سفارش تراز')).toHaveCount(0);
+  await expect(page.getByTestId('project-card').filter({ hasText: 'سئو وب‌سایت کلینیک کیان' })).toContainText('تراز: در انتظار تسویه');
+  await expect(page.getByTestId('project-card').filter({ hasText: 'بازطراحی داخلی' })).toContainText('تراز: ثبت نشده');
+
+  // ۵) شناسهٔ عضو کامل و بدون اسکرول افقی
+  await page.goto('/members');
+  const idCell = page.getByTestId('member-id').first();
+  await expect(idCell).toBeVisible();
+  expect(await idCell.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  const mwrap = page.getByTestId('members-table').locator('table').locator('..');
+  expect(await mwrap.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+
+  // ۶) چیپ «+n» با هاور، کلیک و صفحه‌کلید
+  await page.goto('/customers');
+  const chip = page.getByTestId('overflow-chip').first();
+  await expect(chip).toHaveText('+۱');
+  await chip.hover();
+  await expect(page.getByTestId('overflow-popover')).toContainText('پروژهٔ اضافهٔ ۲');
+  await setTheme(page, 'light');
+  await shot(page, 'desktop-light-customers-overflow-popover');
+  await setTheme(page, 'dark');
+  await shot(page, 'desktop-dark-customers-overflow-popover');
+  await setTheme(page, 'light');
+  await page.mouse.move(0, 0);
+  await expect(page.getByTestId('overflow-popover')).toHaveCount(0);
+  await chip.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('overflow-popover').getByRole('link').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('overflow-popover')).toHaveCount(0);
+  await expect(chip).toBeFocused();
+  await chip.click();
+  await page.getByTestId('overflow-popover').getByRole('link', { name: 'پروژهٔ اضافهٔ ۲' }).click();
+  await page.waitForURL('**/projects/p-extra-2');
+  await page.unroute('**/api/workspace');
+
+  // ۷) ردیف خالی فازها: ظاهر خالی، پیش‌فرض کم‌رنگ، اعمال با شروع تایپ
+  await page.goto('/projects/p-ava');
+  const phaseRows = page.locator('table:has(caption:text("فازها")) tbody tr');
+  const draftRow = phaseRows.last();
+  const status = draftRow.getByRole('combobox').first();
+  await expect(status).toHaveValue('');
+  await expect(status).toHaveAttribute('placeholder', 'برنامه‌ریزی‌شده');
 });
 
 test.describe('screenshots', () => {

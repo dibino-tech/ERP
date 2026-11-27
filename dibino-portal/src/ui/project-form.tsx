@@ -141,8 +141,8 @@ export function ProjectFields({ form, compact = false, disabled = false }: { for
           <Field label="سلامت دستی" htmlFor="pf-manualHealth" hint="خالی یعنی محاسبهٔ خودکار از ددلاین‌ها و اقدام‌ها.">
             <Combobox id="pf-manualHealth" label="سلامت دستی" placeholder="خودکار (محاسبه‌شده)" clearable value={draft.manualHealth} options={toOptions(MANUAL_HEALTH_LABELS)} onChange={(v) => set('manualHealth', v as ManualHealth)} disabled={disabled} />
           </Field>
-          <Field label="وضعیت سفارش" htmlFor="pf-orderStatus" hint="از فهرست انتخاب کنید یا متن دلخواه بنویسید.">
-            <Combobox id="pf-orderStatus" label="وضعیت سفارش" placeholder="ثبت نشده" clearable allowCustom value={draft.orderStatus} options={orderStatusOptions(draft.orderStatus)} onChange={(v) => set('orderStatus', v.slice(0, 120))} disabled={disabled} />
+          <Field label="وضعیت سفارش (تراز)" htmlFor="pf-orderStatus" hint="از فهرست انتخاب کنید یا متن دلخواه بنویسید.">
+            <Combobox id="pf-orderStatus" label="وضعیت سفارش (تراز)" placeholder="ثبت نشده" clearable allowCustom value={draft.orderStatus} options={orderStatusOptions(draft.orderStatus)} onChange={(v) => set('orderStatus', v.slice(0, 120))} disabled={disabled} />
           </Field>
           <Field label="بخش" htmlFor="pf-department">
             <Combobox id="pf-department" label="بخش" value={draft.department} options={departmentOptions(draft.department)} onChange={(v) => set('department', v)} disabled={disabled} />

@@ -21,7 +21,7 @@ import {
   CircleCheck,
 } from 'lucide-react';
 import { formatJalaliHuman, toPersianDigits } from '../../../src/jalali';
-import { departmentOptions, stageFilterOptions, stageLabel } from '../../../src/labels';
+import { departmentOptions, stageFilterOptions, stageLabel, tarazLabel } from '../../../src/labels';
 import { calculateProjectPriority, createProjectId } from '../../../src/project-domain';
 import type { PortalProject } from '../../../src/types';
 import { normalizeWorkspacePayload } from '../../../src/workspace-config';
@@ -274,7 +274,7 @@ export default function ProjectsPage() {
                 </div>
                 <div className={cx('flex flex-wrap items-center gap-1.5', view === 'list' && 'sm:w-72')}>
                   <Badge tone={stageTone(p)}>{stageLabel(p.stage)}</Badge>
-                  <Badge tone={p.orderStatus ? 'info' : 'neutral'} icon={Receipt}>{p.orderStatus ? `تراز: ${p.orderStatus}` : 'سفارش تراز: ثبت نشده'}</Badge>
+                  <Badge tone={p.orderStatus ? 'info' : 'neutral'} icon={Receipt}>{tarazLabel(p.orderStatus)}</Badge>
                   <Badge>{departmentOptions(p.department).find((o) => o.value === p.department)?.label ?? p.department}</Badge>
                   {partial ? <Badge tone="info">فقط اقدام‌های من</Badge> : null}
                   {p.labels.slice(0, 3).map((l) => (

@@ -99,15 +99,15 @@ export default function MembersPage() {
               defaults={() => ({ active: 'yes' })}
               fit
               columns={[
-                { key: 'name', label: 'نام', required: true, fitWidth: '12%' },
-                { key: 'title', label: 'سمت', placeholder: 'مثلاً برنامه‌نویس', fitWidth: '11%' },
-                { key: 'capacity', label: 'ظرفیت (ساعت/هفته)', type: 'number', fitWidth: '9%' },
-                { key: 'openActions', label: 'اقدام باز', readOnly: true, fitWidth: '6.5%', render: (r) => <span className="px-2.5 text-muted">{r.openActions}</span> },
-                { key: 'email', label: 'ایمیل', fitWidth: '13%' },
-                { key: 'phone', label: 'تلفن', fitWidth: '10%' },
-                { key: 'username', label: 'نام کاربری ورود', placeholder: 'مثلاً kamyar', fitWidth: '10%' },
-                { key: 'active', label: 'وضعیت', type: 'select', fitWidth: '8.5%', options: [{ value: 'yes', label: 'فعال' }, { value: 'no', label: 'غیرفعال' }] },
-                { key: 'id', label: 'شناسه', readOnly: true, render: (r) => <code dir="ltr" className="block truncate px-2.5 text-xs text-muted" title={r.id}>{r.id}</code> },
+                { key: 'name', label: 'نام', required: true, fitWidth: '11%' },
+                { key: 'title', label: 'سمت', placeholder: 'مثلاً برنامه‌نویس', fitWidth: '10%' },
+                { key: 'capacity', label: 'ظرفیت (ساعت/هفته)', type: 'number', fitWidth: '8%' },
+                { key: 'openActions', label: 'اقدام باز', readOnly: true, fitWidth: '6%', render: (r) => <span className="px-2.5 text-muted">{r.openActions}</span> },
+                { key: 'email', label: 'ایمیل', fitWidth: '14%', dir: 'ltr' },
+                { key: 'phone', label: 'تلفن', fitWidth: '8.5%', dir: 'ltr' },
+                { key: 'username', label: 'نام کاربری ورود', placeholder: 'مثلاً kamyar', fitWidth: '9%' },
+                { key: 'active', label: 'وضعیت', type: 'select', fitWidth: '7.5%', options: [{ value: 'yes', label: 'فعال' }, { value: 'no', label: 'غیرفعال' }] },
+                { key: 'id', label: 'شناسه', readOnly: true, render: (r) => <code dir="ltr" className="block truncate whitespace-nowrap px-2.5 text-start font-mono text-[11px] tracking-normal text-muted" title={r.id} data-testid="member-id">{r.id}</code> },
               ]}
               onChange={(next) =>
                 update((ws) => {
