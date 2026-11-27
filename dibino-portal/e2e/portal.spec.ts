@@ -418,6 +418,9 @@ test('round 5: dashboard order matches /projects, no legend, clean console and f
   await login(page, 'kamyar');
   // ۱) ترتیب داشبورد = ترتیب «اولویت» صفحهٔ پروژه‌ها
   const dash = await page.getByTestId('dashboard-project-row').locator('a[href^="/projects/"]:not([href*="?"])').evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute('href')))]);
+  // دور ۶: KPI صفر رقم «۰» درشت با «موردی نیست» دارد؛ زیرنویس جلسه‌های گذشته کوتاه است
+  for (const z of await page.locator('[data-testid^="kpi-zero-"]').all()) await expect(z).toHaveText('۰');
+  await expect(page.getByTestId('kpi-meetingsWithoutOutcome')).toContainText('بدون وضعیت');
   // ۲) راهنمای «سلامتی که دستی…» زیر فهرست نیست
   await expect(page.getByTestId('health-legend')).toHaveCount(0);
   await expect(page.getByText('سلامتی که دستی در صفحهٔ پروژه تعیین شده')).toHaveCount(0);
