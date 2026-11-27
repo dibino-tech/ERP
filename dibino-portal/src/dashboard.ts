@@ -137,6 +137,8 @@ export interface Dashboard {
     agreements: Record<AgreementState, number>;
     /** تعداد پروژه‌های متمایزی که دست‌کم یک هشدار دارند (جلسهٔ پیش رو هشدار حساب نمی‌شود). */
     alertProjects: number;
+    /** پروژه‌هایی که کار عقب‌افتاده دارند (مایلستون/اقدام معوق، جلسهٔ گذشته بی‌وضعیت یا بی‌نتیجه)؛ هشدارهای صرفاً «داده ثبت نشده» (PRD، قرارداد، اقدام بی‌مسئول/ددلاین) حساب نمی‌شوند. */
+    actionableAlertProjects: number;
   };
   projects: ProjectRow[];
   capacity: CapacityRow[];
@@ -531,6 +533,12 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
     ...unapprovedPrd.map((r) => r.id),
     ...withoutAgreement.map((r) => r.id),
   ]).size;
+  const actionableAlertProjects = new Set<string>([
+    ...milestones.filter((m) => m.overdue).map((m) => m.projectId),
+    ...openActions.filter((a) => a.overdue).map((a) => a.projectId),
+    ...awaiting.map((m) => m.projectId),
+    ...heldWithoutOutcome.map((m) => m.projectId),
+  ]).size;
 
   return {
     today,
@@ -547,6 +555,7 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
       prdUnapproved: unapprovedPrd.length,
       agreements: agreementCounts,
       alertProjects,
+      actionableAlertProjects,
     },
     projects: rows,
     capacity,

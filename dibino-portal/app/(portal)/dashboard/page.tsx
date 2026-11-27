@@ -320,7 +320,7 @@ export default function DashboardPage() {
           <Section
             title="هشدارها"
             icon={BellRing}
-            count={k.alertProjects ? <span data-testid="alerts-projects-count" title="تعداد پروژه‌های متمایزی که دست‌کم یک هشدار دارند">{`${toPersianDigits(k.alertProjects)} پروژه`}</span> : undefined}
+            count={k.actionableAlertProjects ? <span data-testid="alerts-projects-count" title="پروژه‌هایی که مایلستون یا اقدام معوق یا جلسهٔ گذشتهٔ بدون وضعیت/نتیجه دارند؛ هشدارهای صرفاً «ثبت نشده» (PRD، قرارداد، مسئول/ددلاین اقدام) حساب نمی‌شوند">{`${toPersianDigits(k.actionableAlertProjects)} پروژه با کار معوق`}</span> : undefined}
           >
             {k.alertProjects === 0 && d.alerts.upcomingMeetings.length === 0 ? (
               <p className="text-sm text-muted">هشداری نیست.</p>
