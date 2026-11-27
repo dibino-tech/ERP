@@ -30,6 +30,9 @@
     "lib/storage.ts",
     "lib/data-dir.ts",
     "lib/http.ts",
+    "src/entity-ops.ts",
+    "src/reports.ts",
+    "lib/entity-route.ts",
     "app/api/**/*.ts",
     "tests/**/*.ts"
   ]

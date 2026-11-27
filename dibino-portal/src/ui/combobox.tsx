@@ -24,6 +24,7 @@ export function Combobox({
   variant = 'field',
   id,
   name,
+  allowCustom = false,
 }: {
   value: string;
   options: Option[];
@@ -36,6 +37,8 @@ export function Combobox({
   variant?: 'field' | 'cell';
   id?: string;
   name?: string;
+  /** اجازهٔ ثبت متن آزاد وقتی گزینهٔ مطابقی نیست. */
+  allowCustom?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -54,8 +57,13 @@ export function Combobox({
   const selected = options.find((o) => o.value === value);
   const filtered = useMemo(() => {
     const q = normalizeIdentity(query);
-    return q ? options.filter((o) => normalizeIdentity(o.label).includes(q)) : options;
-  }, [options, query]);
+    const base = q ? options.filter((o) => normalizeIdentity(o.label).includes(q)) : options;
+    const typed = query.trim();
+    if (allowCustom && typed && !options.some((o) => normalizeIdentity(o.value) === q || normalizeIdentity(o.label) === q)) {
+      return [...base, { value: typed, label: `ثبت «${typed}»` }];
+    }
+    return base;
+  }, [options, query, allowCustom]);
 
   const choose = (v: string) => {
     onChange(v);

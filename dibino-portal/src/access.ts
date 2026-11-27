@@ -121,8 +121,10 @@ export function scopeWorkspace(
       projects.push(stripToMyActions(p, keys));
     }
   }
+  const fullSet = new Set(full);
   return {
-    workspace: { ...workspace, projects },
+    // پالس‌ها فقط برای پروژه‌های با دسترسی کامل
+    workspace: { ...workspace, projects, pulses: (workspace.pulses ?? []).filter((x) => fullSet.has(x.projectId)) },
     access: { scope: 'own', member, fullProjectIds: full, partialProjectIds: partial },
   };
 }
@@ -134,6 +136,11 @@ export class AccessError extends Error {
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** اعضا بدون فیلدهایی که خود کاربر مجاز به تغییرشان است (برای مقایسه). */
+function withoutOwnContact(members: WorkspaceMember[], meId?: string): unknown[] {
+  return members.map((m) => (m.id === meId ? { ...m, weeklyCapacityHours: null, email: '', phone: '' } : m));
+}
 
 function mergeMyActions(current: ProjectAction[], incoming: ProjectAction[], keys: Set<string>): ProjectAction[] {
   const incomingById = new Map(incoming.map((a) => [a.id, a]));
@@ -164,14 +171,21 @@ function mergeMyActions(current: ProjectAction[], incoming: ProjectAction[], key
  */
 export function mergeScopedWrite(current: WorkspacePayload, incoming: WorkspacePayload, user: AuthUser): WorkspacePayload {
   if (isAdmin(user)) return incoming;
+  const me = resolveMember(user, current.members);
   if (
     !same(current.settings, incoming.settings) ||
     !same(current.labels, incoming.labels) ||
     !same(current.tabColors, incoming.tabColors) ||
-    !same(current.members, incoming.members)
+    !same(withoutOwnContact(current.members, me?.id), withoutOwnContact(incoming.members, me?.id))
   ) {
     throw new AccessError('فقط مدیر سامانه می‌تواند تنظیمات، اعضا، برچسب‌ها و رنگ تب‌ها را تغییر دهد.');
   }
+  // کاربر عادی فقط ظرفیت و اطلاعات تماس خودش را تغییر می‌دهد.
+  const members = current.members.map((m) => {
+    if (!me || m.id !== me.id) return m;
+    const next = incoming.members.find((x) => x.id === m.id);
+    return next ? { ...m, weeklyCapacityHours: next.weeklyCapacityHours, email: next.email, phone: next.phone } : m;
+  });
   const keys = identityKeys(user, current.members);
   const incomingById = new Map(incoming.projects.map((p) => [p.id, p]));
   const currentIds = new Set(current.projects.map((p) => p.id));
@@ -199,5 +213,18 @@ export function mergeScopedWrite(current: WorkspacePayload, incoming: WorkspaceP
   const customerMap = new Map(current.customers.map((c) => [c.id, c]));
   for (const c of incoming.customers) customerMap.set(c.id, c);
 
-  return { ...current, projects, customers: Array.from(customerMap.values()) };
+  // پالس‌ها: فقط روی پروژه‌هایی که دسترسی کامل دارد (افزودن، ویرایش و حذف)؛ بقیه دست‌نخورده.
+  const fullIds = new Set(projects.filter((p) => projectAccess(p, keys) === 'full').map((p) => p.id));
+  for (const x of incoming.pulses ?? []) {
+    if (!fullIds.has(x.projectId)) {
+      const before = (current.pulses ?? []).find((c) => c.id === x.id);
+      if (!before || !same(before, x)) throw new AccessError('پالس فقط برای پروژه‌ای ثبت می‌شود که مالک یا مدیر فنی آن هستید.');
+    }
+  }
+  const pulses = [
+    ...(current.pulses ?? []).filter((x) => !fullIds.has(x.projectId)),
+    ...(incoming.pulses ?? []).filter((x) => fullIds.has(x.projectId)),
+  ];
+
+  return { ...current, members, projects, customers: Array.from(customerMap.values()), pulses };
 }

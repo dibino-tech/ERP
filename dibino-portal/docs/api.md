@@ -1,0 +1,64 @@
+# API اتاق کار
+
+همهٔ مسیرها کوکی نشست (`portal_session`) لازم دارند (بدون آن: `401`). درخواست‌های تغییردهنده
+باید `Content-Type: application/json` داشته باشند و اگر هدر `Origin` دارند هم‌مبدأ باشند (وگرنه `403`).
+داده همیشه از `scopeWorkspace` رد می‌شود: مدیر همه‌چیز را می‌بیند و کاربر عادی فقط پروژه‌هایی را که
+مالک/مدیر فنی آن است کامل، و از بقیه فقط اقدام‌هایی را که مسئولش است.
+
+## نقش‌ها
+
+| نقش | خواندن | نوشتن |
+| --- | --- | --- |
+| `admin` | همه | همه |
+| `editor` | دامنهٔ خودش | پروژه‌های خودش، اقدام‌های خودش، پالس پروژه‌های خودش، مشتری (بدون حذف)، ظرفیت/ایمیل/تلفن عضو خودش |
+| `viewer` | دامنهٔ خودش | هیچ (`403`) |
+
+حذف پروژه، حذف مشتری، و افزودن/حذف/ویرایش کامل اعضا فقط برای `admin` است.
+
+## سند کامل (ورود انبوه)
+
+- `GET /api/workspace` → `{ workspace, access, storageMode, user }`
+- `PUT /api/workspace` با بدنهٔ `{ workspace, baseRevision }`. اگر `revision` سرور عوض شده باشد `409` و نسخهٔ فعلی برمی‌گردد.
+  برای ورود انبوه مناسب است؛ برای ثبت تکی از API موجودیت‌ها استفاده کنید.
+
+## API موجودیت‌ها (بدون قفل revision سمت کاربر)
+
+هر تغییر روی **آخرین نسخهٔ سند** و داخل قفل سرور اعمال می‌شود، پس دو نفر که هم‌زمان دو موجودیت
+متفاوت را تغییر می‌دهند به `409` نمی‌خورند. پاسخ نوشتن: `{ item, revision }` (ساخت: `201`).
+`PATCH` فقط فیلدهای ارسالی را عوض می‌کند (`ratings` و `keyDocuments` هم ادغام می‌شوند).
+
+| موجودیت | فهرست / ساخت | خواندن / ویرایش / حذف |
+| --- | --- | --- |
+| پروژه | `GET`/`POST /api/projects` | `GET`/`PATCH`/`DELETE /api/projects/{id}` |
+| اقدام | `GET`/`POST /api/projects/{id}/actions` | `GET`/`PATCH`/`DELETE /api/projects/{id}/actions/{actionId}` |
+| عضو | `GET`/`POST /api/members` | `GET`/`PATCH`/`DELETE /api/members/{id}` |
+| مشتری | `GET`/`POST /api/customers` | `GET`/`PATCH`/`DELETE /api/customers/{id}` |
+| پالس هفتگی | `GET`/`POST /api/pulses` (`?projectId=` برای فیلتر) | `GET`/`PATCH`/`DELETE /api/pulses/{id}` |
+
+کدهای خطا: `400` بدنهٔ نامعتبر، `403` دسترسی، `404` پیدا نشد (یا خارج از دامنهٔ کاربر)، `409` شناسه یا کد تکراری
+یا حذف مشتری‌ای که پروژه دارد، `413`/`415` حجم یا نوع محتوا، `422` داده نامعتبر (با `issues`).
+
+### فیلدهای تازه (دور اول بازخورد)
+
+- پروژه:
+  - `stage`: یکی از `prd | pricing | order | in-progress | handover | support | paused | awaiting-payment | completed` یا `''` («نامشخص»). اگر داده نشود: کد `CTR-…` → `support`، بقیه `''`.
+  - `manualHealth`: `'' | green | yellow | red`. خالی یعنی داشبورد سلامت محاسبه‌شده را نشان می‌دهد.
+  - `orderStatus`: متن آزاد تا ۱۲۰ نویسه (پیشنهادها: «در حال اجرا»، «در انتظار تسویه»، «محاسبه قیمت»).
+  - `keyDocuments.agreementUrl`: لینک http(s) یا متن آزاد (مثلاً `contract.pdf`). فقط لینک‌ها قابل کلیک‌اند.
+- عضو: `title` (سمت)، `weeklyCapacityHours` (۰ تا ۱۶۸ یا `null`)، `email`، `phone`.
+- پالس: `{ id, weekStart, projectId, health: green|yellow|red, note, author, createdAt, updatedAt }`.
+  `weekStart` به شنبهٔ همان هفته گرد می‌شود؛ `author` برای کاربر عادی خودکار خود اوست.
+
+### نمونه
+
+```bash
+# ساخت پالس
+curl -b cookies.txt -H 'content-type: application/json' \
+  -d '{"projectId":"DB-1405-0024","health":"yellow","note":"منتظر تأیید مشتری"}' \
+  https://team.dibino.tech/api/pulses
+
+# ویرایش یک اقدام
+curl -b cookies.txt -X PATCH -H 'content-type: application/json' \
+  -d '{"status":"done","completedAt":"2026-11-27"}' \
+  https://team.dibino.tech/api/projects/DB-1405-0024/actions/DB-1405-0024-action-1
+```

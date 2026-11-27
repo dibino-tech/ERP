@@ -13,6 +13,7 @@ import {
   List,
   ListChecks,
   Plus,
+  Receipt,
   Search,
   Star,
   TriangleAlert,
@@ -20,7 +21,7 @@ import {
   CircleCheck,
 } from 'lucide-react';
 import { formatJalaliHuman, toPersianDigits } from '../../../src/jalali';
-import { departmentOptions, STAGE_LABELS, toOptions } from '../../../src/labels';
+import { departmentOptions, stageFilterOptions, stageLabel } from '../../../src/labels';
 import { calculateProjectPriority, createProjectId } from '../../../src/project-domain';
 import type { PortalProject } from '../../../src/types';
 import { needsAttention, normalizeWorkspacePayload } from '../../../src/workspace-config';
@@ -114,7 +115,7 @@ export default function ProjectsPage() {
     });
     if (team) out = out.filter((p) => (p.department || p.team) === team);
     if (customer) out = out.filter((p) => p.customerId === customer);
-    if (stage) out = out.filter((p) => p.stage === stage);
+    if (stage) out = out.filter((p) => (stage === 'none' ? p.stage === '' : p.stage === stage));
     if (q) out = out.filter((p) => `${p.name} ${p.client} ${p.code} ${memberName(p.owner)} ${p.labels.join(' ')}`.toLowerCase().includes(q));
     const sorted = [...out];
     if (sort === 'manual') sorted.sort((a, b) => a.order - b.order);
@@ -178,7 +179,7 @@ export default function ProjectsPage() {
             <kbd className="hidden text-xs text-muted lg:inline">Ctrl K</kbd>
           </label>
           <Combobox label="فیلتر مشتری" placeholder="همهٔ مشتریان" clearable value={customer} onChange={setCustomer} options={workspace.customers.map((c) => ({ value: c.id, label: c.name }))} />
-          <Combobox label="فیلتر مرحله" placeholder="همهٔ مرحله‌ها" clearable value={stage} onChange={setStage} options={toOptions(STAGE_LABELS)} />
+          <Combobox label="فیلتر مرحله" placeholder="همهٔ مرحله‌ها" clearable value={stage} onChange={setStage} options={stageFilterOptions()} />
           <Combobox
             label="مرتب‌سازی"
             value={sort}
@@ -245,7 +246,8 @@ export default function ProjectsPage() {
                   {canDrag ? <GripVertical className="size-4 shrink-0 text-muted opacity-0 group-hover:opacity-100" aria-label="جابه‌جایی" /> : null}
                 </div>
                 <div className={cx('flex flex-wrap items-center gap-1.5', view === 'list' && 'sm:w-72')}>
-                  <Badge tone={stageTone(p)}>{STAGE_LABELS[p.stage]}</Badge>
+                  <Badge tone={stageTone(p)}>{stageLabel(p.stage)}</Badge>
+                  {p.orderStatus ? <Badge tone="info" icon={Receipt}>{p.orderStatus}</Badge> : null}
                   <Badge>{departmentOptions(p.department).find((o) => o.value === p.department)?.label ?? p.department}</Badge>
                   {partial ? <Badge tone="info">فقط اقدام‌های من</Badge> : null}
                   {p.labels.slice(0, 3).map((l) => (

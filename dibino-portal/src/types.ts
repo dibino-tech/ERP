@@ -33,6 +33,29 @@ export interface WorkspaceMember {
   /** نام کاربری ورود؛ اگر در PORTAL_USERS_JSON memberId نباشد، با همین تطبیق داده می‌شود. */
   username: string;
   active: boolean;
+  /** سمت/نقش کاری در تیم (مثلاً «برنامه‌نویس»)؛ با نقش دسترسی ورود فرق دارد. */
+  title: string;
+  /** ظرفیت هفتگی به ساعت؛ null یعنی ثبت نشده. */
+  weeklyCapacityHours: number | null;
+  email: string;
+  phone: string;
+}
+
+/** سلامت دستی پروژه؛ خالی یعنی «محاسبهٔ خودکار». */
+export type ManualHealth = '' | 'green' | 'yellow' | 'red';
+
+/** گزارش کوتاه هفتگی (Pulse) برای یک پروژه. */
+export interface WeeklyPulse {
+  id: string;
+  /** شروع هفته (YYYY-MM-DD، شنبه). */
+  weekStart: string;
+  projectId: string;
+  health: Exclude<ManualHealth, ''>;
+  note: string;
+  /** شناسهٔ عضو یا نام نویسنده. */
+  author: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface CustomerRecord {
@@ -73,7 +96,12 @@ export interface PortalProject {
   department: string;
   owner: string;
   technicalManager: string;
-  stage: ProjectStage;
+  /** خالی یعنی «نامشخص». */
+  stage: ProjectStage | '';
+  /** سلامت دستی؛ اگر خالی باشد داشبورد سلامت محاسبه‌شده را نشان می‌دهد. */
+  manualHealth: ManualHealth;
+  /** وضعیت سفارش (مثلاً در تراز): «در حال اجرا»، «در انتظار تسویه»، «محاسبه قیمت» یا متن آزاد. */
+  orderStatus: string;
   status: ProjectStatus;
   progress: number;
   registeredAt: string;
@@ -105,6 +133,8 @@ export interface WorkspacePayload {
   customers: CustomerRecord[];
   /** اعضای تیم. دادهٔ قدیمی بدون این فیلد با آرایهٔ خالی خوانده می‌شود. */
   members: WorkspaceMember[];
+  /** پالس‌های هفتگی. دادهٔ قدیمی بدون این فیلد با آرایهٔ خالی خوانده می‌شود. */
+  pulses: WeeklyPulse[];
   labels: WorkspaceLabel[];
   tabColors: TabColors;
   settings: WorkspaceSettings;

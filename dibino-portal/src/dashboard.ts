@@ -6,7 +6,7 @@
 import { gregorianToJalali, JALALI_MONTHS, getTodayIsoTehran, toPersianDigits } from './jalali';
 import { calculateProjectPriority, getCurrentMilestone, getNextDeadline } from './project-domain';
 import type { ProjectAction, ProjectMeeting, ProjectMilestone, ProjectStage } from './project-domain';
-import type { PortalProject, WorkspacePayload } from './types';
+import type { ManualHealth, PortalProject, WeeklyPulse, WorkspacePayload } from './types';
 
 export type ProjectHealth = 'critical' | 'at-risk' | 'healthy' | 'paused' | 'done';
 export type ProjectKind = 'development' | 'support' | null;
@@ -18,6 +18,15 @@ export const HEALTH_LABELS: Record<ProjectHealth, string> = {
   paused: 'متوقف',
   done: 'تمام‌شده',
 };
+
+/** نگاشت سلامت دستی (سبز/زرد/قرمز) به سلامت داشبورد. */
+export const MANUAL_TO_HEALTH: Record<Exclude<ManualHealth, ''>, ProjectHealth> = {
+  green: 'healthy',
+  yellow: 'at-risk',
+  red: 'critical',
+};
+
+export type HealthSource = 'manual' | 'computed';
 
 export interface DashboardFilters {
   customerId?: string;
@@ -45,12 +54,17 @@ export interface ProjectRow {
   department: string;
   owner: string;
   technicalManager: string;
-  stage: ProjectStage;
+  stage: ProjectStage | '';
+  orderStatus: string;
   currentMilestone: string;
   nextDeadline: string;
   score: number | null;
+  /** سلامت مؤثر: دستی اگر ثبت شده باشد، وگرنه محاسبه‌شده. */
   health: ProjectHealth;
+  healthSource: HealthSource;
+  computedHealth: ProjectHealth;
   healthReasons: string[];
+  latestPulse: WeeklyPulse | null;
   kind: ProjectKind;
   driveUrl: string;
   partial: boolean;
@@ -74,8 +88,32 @@ export interface MilestoneRow extends ProjectMilestone {
   overdue: boolean;
 }
 
+export interface CapacityRow {
+  memberId: string;
+  name: string;
+  title: string;
+  capacityHours: number | null;
+  openActions: number;
+  overdueActions: number;
+  dueThisWeek: number;
+  /** اقدام باز به ازای هر ۱۰ ساعت ظرفیت (null اگر ظرفیت ثبت نشده یا صفر است). */
+  loadPer10h: number | null;
+  /** overloaded: بیش از ۱٫۵ برابر میانگین تیم؛ no-capacity: اقدام باز دارد ولی ظرفیت ثبت نشده. */
+  flag: 'ok' | 'overloaded' | 'no-capacity' | 'idle';
+}
+
+export interface PulseRow {
+  projectId: string;
+  projectName: string;
+  pulse: WeeklyPulse | null;
+  /** آیا پالس این هفته ثبت شده است؟ */
+  current: boolean;
+}
+
 export interface Dashboard {
   today: string;
+  /** شروع هفتهٔ جاری (شنبه) به میلادی. */
+  weekStart: string;
   todayLabel: string;
   kpis: {
     openActions: number;
@@ -87,6 +125,8 @@ export interface Dashboard {
     unsignedAgreements: number;
   };
   projects: ProjectRow[];
+  capacity: CapacityRow[];
+  pulses: PulseRow[];
   recentActions: ActionRow[];
   alerts: {
     openActions: ActionRow[];
@@ -127,6 +167,31 @@ export function jalaliTodayLabel(iso: string): string {
   const [jy, jm, jd] = gregorianToJalali(gy, gm, gd);
   const weekday = ['یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه', 'شنبه'][new Date(Date.UTC(gy, gm - 1, gd)).getUTCDay()];
   return `${weekday} ${toPersianDigits(jd)} ${JALALI_MONTHS[jm - 1]} ${toPersianDigits(jy)}`;
+}
+
+/** شنبهٔ هفتهٔ تاریخ داده‌شده (هفتهٔ کاری ایران). */
+export function weekStartOf(iso: string): string {
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return '';
+  const back = (d.getUTCDay() + 1) % 7; // شنبه=6 → 0
+  return new Date(d.getTime() - back * DAY).toISOString().slice(0, 10);
+}
+
+/** آخرین پالس هر پروژه (بر اساس هفته و سپس زمان ثبت). */
+export function latestPulseByProject(pulses: WeeklyPulse[]): Map<string, WeeklyPulse> {
+  const map = new Map<string, WeeklyPulse>();
+  for (const p of pulses) {
+    const prev = map.get(p.projectId);
+    const key = (x: WeeklyPulse) => `${x.weekStart}|${x.updatedAt || x.createdAt}`;
+    if (!prev || key(p) > key(prev)) map.set(p.projectId, p);
+  }
+  return map;
+}
+
+export function effectiveHealth(p: PortalProject, computed: ProjectHealth): { health: ProjectHealth; source: HealthSource } {
+  // پروژهٔ تمام‌شده/متوقف وضعیت خودش را دارد؛ سلامت دستی فقط برای پروژهٔ جاری است.
+  if (p.manualHealth && computed !== 'done' && computed !== 'paused') return { health: MANUAL_TO_HEALTH[p.manualHealth], source: 'manual' };
+  return { health: computed, source: 'computed' };
 }
 
 export function projectKindOf(code: string): ProjectKind {
@@ -172,9 +237,11 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
   const active = workspace.projects.filter((p) => p.recordStatus === 'active');
   const customerName = (p: PortalProject) => workspace.customers.find((c) => c.id === p.customerId)?.name ?? p.client;
 
+  const pulseMap = latestPulseByProject(workspace.pulses ?? []);
   const allRows: ProjectRow[] = active.map((p) => {
     const current = getCurrentMilestone(p.milestoneDetails);
-    const { health, reasons } = computeHealth(p, today, now, isMine);
+    const { health: computedHealth, reasons } = computeHealth(p, today, now, isMine);
+    const { health, source } = effectiveHealth(p, computedHealth);
     return {
       id: p.id,
       code: p.code,
@@ -185,11 +252,15 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
       owner: p.owner,
       technicalManager: p.technicalManager,
       stage: p.stage,
+      orderStatus: p.orderStatus ?? '',
       currentMilestone: current?.title ?? [...p.phases].sort((a, b) => a.order - b.order).find((x) => x.status === 'active')?.title ?? '',
       nextDeadline: getNextDeadline(current) || p.finalDeadline,
       score: calculateProjectPriority(p.ratings),
       health,
+      healthSource: source,
+      computedHealth,
       healthReasons: reasons,
+      latestPulse: pulseMap.get(p.id) ?? null,
       kind: projectKindOf(p.code),
       driveUrl: p.keyDocuments.driveFolderUrl,
       partial: partial.has(p.id),
@@ -200,7 +271,7 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
     (r) =>
       (!f.customerId || r.customerId === f.customerId) &&
       (!f.department || r.department === f.department) &&
-      (!f.stage || r.stage === f.stage) &&
+      (!f.stage || (f.stage === 'none' ? r.stage === '' : r.stage === f.stage)) &&
       (!f.owner || r.owner === f.owner || r.technicalManager === f.owner) &&
       (!f.health || r.health === f.health) &&
       (!f.kind || (f.kind === 'none' ? r.kind === null : r.kind === f.kind)),
@@ -235,8 +306,50 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
   const needsDocs = full.filter((p) => p.stage !== 'completed' && p.stage !== 'paused');
   const withoutPrd = rows.filter((r) => !r.partial && r.stage !== 'completed' && r.stage !== 'paused' && full.find((p) => p.id === r.id)?.keyDocuments.prdStatus !== 'approved');
 
+  // ظرفیت در برابر اقدام‌های باز (در نمای شخصی فقط ردیف خود کاربر)
+  const weekStart = weekStartOf(today);
+  const weekEnd = addDays(weekStart, 6);
+  const allOpen = projects.flatMap((p) => p.actions.filter(isOpen));
+  const capacityBase = workspace.members
+    .filter((m) => m.active && (!isMine || isMine(m.id)))
+    .map((m) => {
+      const mine = allOpen.filter((a) => a.assigneeId === m.id || a.assigneeId === m.name);
+      const cap = m.weeklyCapacityHours ?? null;
+      return {
+        memberId: m.id,
+        name: m.name,
+        title: m.title ?? '',
+        capacityHours: cap,
+        openActions: mine.length,
+        overdueActions: mine.filter((a) => a.deadline && a.deadline < today).length,
+        dueThisWeek: mine.filter((a) => a.deadline && a.deadline >= today && a.deadline <= weekEnd).length,
+        loadPer10h: cap ? Math.round((mine.length / cap) * 100) / 10 : null,
+      };
+    });
+  const loads = capacityBase.map((r) => r.loadPer10h).filter((x): x is number => x !== null);
+  const avgLoad = loads.length ? loads.reduce((a, b) => a + b, 0) / loads.length : 0;
+  const capacity: CapacityRow[] = capacityBase
+    .map((r) => ({
+      ...r,
+      flag: (r.openActions === 0
+        ? 'idle'
+        : r.loadPer10h === null
+          ? 'no-capacity'
+          : loads.length > 1 && r.loadPer10h > avgLoad * 1.5
+            ? 'overloaded'
+            : 'ok') as CapacityRow['flag'],
+    }))
+    .sort((a, b) => b.openActions - a.openActions || a.name.localeCompare(b.name, 'fa'));
+
+  // آخرین پالس هر پروژهٔ قابل مشاهده (نه پروژه‌های فقط-اقدام)
+  const pulses: PulseRow[] = rows
+    .filter((r) => !r.partial && r.stage !== 'completed')
+    .map((r) => ({ projectId: r.id, projectName: r.name, pulse: r.latestPulse, current: Boolean(r.latestPulse && r.latestPulse.weekStart >= weekStart) }))
+    .sort((a, b) => Number(a.current) - Number(b.current) || (b.pulse?.weekStart ?? '').localeCompare(a.pulse?.weekStart ?? ''));
+
   return {
     today,
+    weekStart,
     todayLabel: jalaliTodayLabel(today),
     kpis: {
       openActions: openActions.length,
@@ -248,6 +361,8 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
       unsignedAgreements: needsDocs.filter((p) => p.keyDocuments.agreementStatus !== 'signed').length,
     },
     projects: rows,
+    capacity,
+    pulses,
     recentActions: [...actions].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')).slice(0, 10),
     alerts: {
       openActions,

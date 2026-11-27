@@ -1,14 +1,16 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   CalendarRange,
+  ChartColumn,
   Cloud,
   CloudAlert,
   Code2,
+  Ellipsis,
   Flag,
   FolderKanban,
   Globe,
@@ -18,6 +20,7 @@ import {
   Settings,
   TrendingUp,
   Users,
+  UsersRound,
 } from 'lucide-react';
 import type { LucideProps } from 'lucide-react';
 import { toPersianDigits } from '../jalali';
@@ -29,9 +32,12 @@ export { ThemeToggle };
 
 type Icon = ComponentType<LucideProps>;
 
-export const NAV: Array<{ href: string; label: string; short: string; icon: Icon }> = [
-  { href: '/dashboard', label: 'داشبورد', short: 'داشبورد', icon: LayoutDashboard },
-  { href: '/projects', label: 'لیست پروژه‌ها', short: 'پروژه‌ها', icon: FolderKanban },
+/** tab: در تب‌بار موبایل مستقیم دیده می‌شود؛ بقیه زیر «بیشتر» می‌روند. */
+export const NAV: Array<{ href: string; label: string; short: string; icon: Icon; tab?: boolean }> = [
+  { href: '/dashboard', label: 'داشبورد', short: 'داشبورد', icon: LayoutDashboard, tab: true },
+  { href: '/projects', label: 'لیست پروژه‌ها', short: 'پروژه‌ها', icon: FolderKanban, tab: true },
+  { href: '/reports', label: 'گزارش‌ها', short: 'گزارش‌ها', icon: ChartColumn, tab: true },
+  { href: '/members', label: 'اعضا', short: 'اعضا', icon: UsersRound, tab: true },
   { href: '/timeline', label: 'زمان‌بندی', short: 'زمان‌بندی', icon: CalendarRange },
   { href: '/milestones', label: 'مایلستون‌ها', short: 'مایلستون', icon: Flag },
   { href: '/customers', label: 'مشتری‌ها', short: 'مشتری‌ها', icon: Users },
@@ -78,6 +84,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const title = titleFor(pathname);
   const TitleIcon = title.icon;
   const activeTeam = pathname === '/projects' ? search.get('team') : null;
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [lastPath, setLastPath] = useState(pathname);
+  if (lastPath !== pathname) {
+    setLastPath(pathname);
+    setMoreOpen(false);
+  }
 
   // میانبرها: Ctrl/Cmd + ۱..۵ برای صفحه‌ها و Ctrl/Cmd + K برای جست‌وجوی پروژه
   useEffect(() => {
@@ -161,7 +173,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             className={cx('flex min-h-10 items-center gap-3 rounded-2xl px-3 text-sm font-semibold', pathname.startsWith('/settings') ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-accent-soft hover:text-fg')}
           >
             <Settings className="size-[18px]" aria-hidden />
-            تنظیمات و اعضا
+            تنظیمات
           </Link>
           <div className="flex items-center gap-2 rounded-2xl border border-line p-2">
             <Avatar name={user.displayName} />
@@ -202,8 +214,25 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
 
       {/* تب‌بار معلق و شیشه‌ای موبایل */}
+      {moreOpen ? (
+        <>
+          <button type="button" aria-label="بستن منو" className="fixed inset-0 z-30 bg-black/20 lg:hidden" onClick={() => setMoreOpen(false)} />
+          <nav id="mobile-more" className="glass fixed inset-x-3 bottom-[5.25rem] z-40 grid grid-cols-2 gap-1 rounded-[22px] p-2 lg:hidden" aria-label="صفحه‌های بیشتر" data-testid="mobile-more">
+            {[...NAV.filter((n) => !n.tab), { href: '/settings', label: 'تنظیمات', short: 'تنظیمات', icon: Settings }].map((item) => {
+              const active = pathname.startsWith(item.href);
+              const IconCmp = item.icon;
+              return (
+                <Link key={item.href} href={item.href} aria-current={active ? 'page' : undefined} className={cx('flex min-h-11 items-center gap-2 rounded-2xl px-3 text-sm font-semibold', active ? 'bg-accent-soft text-accent' : 'text-fg hover:bg-accent-soft')}>
+                  <IconCmp className="size-[18px]" aria-hidden />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
+        </>
+      ) : null}
       <nav className="glass fixed inset-x-3 bottom-3 z-40 flex h-16 items-stretch justify-around rounded-[26px] px-1 pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="ناوبری موبایل" data-testid="mobile-tabbar">
-        {NAV.map((item) => {
+        {NAV.filter((n) => n.tab).map((item) => {
           const active = pathname.startsWith(item.href);
           const IconCmp = item.icon;
           return (
@@ -215,6 +244,23 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
           );
         })}
+        {(() => {
+          const moreActive = NAV.some((n) => !n.tab && pathname.startsWith(n.href)) || pathname.startsWith('/settings');
+          return (
+            <button
+              type="button"
+              aria-expanded={moreOpen}
+              aria-controls="mobile-more"
+              onClick={() => setMoreOpen((o) => !o)}
+              className={cx('flex flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-[11px] font-semibold transition-colors', moreActive || moreOpen ? 'text-accent' : 'text-muted')}
+            >
+              <span className={cx('grid h-7 w-12 place-items-center rounded-full transition-colors', (moreActive || moreOpen) && 'bg-accent-soft')}>
+                <Ellipsis className="size-5" aria-hidden />
+              </span>
+              بیشتر
+            </button>
+          );
+        })()}
       </nav>
     </div>
   );

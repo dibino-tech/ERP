@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { Save, Settings, Tags, UsersRound, Lock } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowLeft, Save, Settings, Tags, UsersRound, Lock } from 'lucide-react';
 import { LABEL_COLOR_NAMES } from '../../../src/labels';
-import type { WorkspaceLabel, WorkspaceMember, WorkspaceSettings } from '../../../src/types';
+import type { WorkspaceLabel, WorkspaceSettings } from '../../../src/types';
 import { createProjectId } from '../../../src/project-domain';
 import { EmptyState } from '../../../src/ui/empty-state';
 import { ExcelTable } from '../../../src/ui/excel-table';
@@ -11,7 +12,6 @@ import { Button, Field, PageHeader, Section } from '../../../src/ui/primitives';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
 type LabelRow = WorkspaceLabel & { id: string };
-type MemberRow = Omit<WorkspaceMember, 'active'> & { active: string };
 
 const SETTING_FIELDS: Array<{ key: keyof WorkspaceSettings; label: string; ltr?: boolean }> = [
   { key: 'workspaceName', label: 'نام فضای کاری' },
@@ -36,7 +36,6 @@ export default function SettingsPage() {
   }
 
   const labels: LabelRow[] = workspace.labels.map((l) => ({ ...l, id: `label:${l.name}` }));
-  const members: MemberRow[] = workspace.members.map((m) => ({ ...m, active: m.active ? 'yes' : 'no' }));
 
   return (
     <>
@@ -70,25 +69,13 @@ export default function SettingsPage() {
           </div>
         </Section>
         <Section title="اعضای تیم" icon={UsersRound}>
-          <ExcelTable<MemberRow>
-            caption="اعضای تیم"
-            rows={members}
-            createRow={() => ({ id: createProjectId(), name: '', username: '', active: 'yes' })}
-            columns={[
-              { key: 'name', label: 'نام نمایشی', required: true, width: '200px' },
-              { key: 'username', label: 'نام کاربری ورود', width: '160px', placeholder: 'همان نام کاربری پورتال' },
-              { key: 'active', label: 'وضعیت', type: 'select', options: [{ value: 'yes', label: 'فعال' }, { value: 'no', label: 'غیرفعال' }] },
-              { key: 'id', label: 'شناسه (memberId)', readOnly: true, width: '200px', render: (r) => <code dir="ltr" className="block truncate px-2.5 text-xs text-muted">{r.id}</code> },
-            ]}
-            onChange={(rows) =>
-              update((ws) => {
-                ws.members = rows.map((r) => ({ id: r.id, name: r.name.trim(), username: r.username.trim(), active: r.active !== 'no' }));
-              })
-            }
-          />
-          <p className="mt-2 flex items-center gap-1.5 text-xs text-muted">
-            <Lock className="size-3.5" aria-hidden />
-            کاربر عادی با نام کاربری یا memberId به عضو وصل می‌شود و فقط پروژه‌هایی را کامل می‌بیند که مالک یا مدیر فنی آن است.
+          <p className="flex flex-wrap items-center gap-1.5 text-sm text-muted">
+            <Lock className="size-4" aria-hidden />
+            مدیریت اعضا، سمت، ظرفیت هفتگی و اطلاعات تماس به صفحهٔ «اعضا» منتقل شده است.
+            <Link href="/members" className="inline-flex items-center gap-1 font-semibold text-accent hover:underline">
+              رفتن به اعضا
+              <ArrowLeft className="size-4" aria-hidden />
+            </Link>
           </p>
         </Section>
         <Section title="برچسب‌ها" icon={Tags}>

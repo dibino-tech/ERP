@@ -1,10 +1,13 @@
 import type {
   CustomerRecord,
+  ManualHealth,
   PortalProject,
+  WeeklyPulse,
   WorkspaceMember,
   WorkspacePayload,
   WorkspaceSettings,
 } from './types';
+import { isHttpUrl } from './project-domain';
 import type { ProjectPriorityRatings, ProjectStage } from './project-domain';
 import { sanitizeHttpUrl, sanitizeLabelColor, sanitizePlainText } from './sanitize';
 import {
@@ -15,6 +18,7 @@ import {
   MeetingSchema,
   MilestoneSchema,
   PhaseSchema,
+  PulseSchema,
   WORKSPACE_LIMITS,
   repairArray,
 } from './workspace-schema';
@@ -41,18 +45,36 @@ const VALID_STAGES = new Set<ProjectStage>([
   'completed',
 ]);
 
-export function stageToStatus(stage: ProjectStage): PortalProject['status'] {
+export function stageToStatus(stage: ProjectStage | ''): PortalProject['status'] {
   if (stage === 'completed') return 'done';
   if (stage === 'paused') return 'paused';
-  if (stage === 'prd' || stage === 'pricing' || stage === 'order') return 'planning';
+  if (stage === '' || stage === 'prd' || stage === 'pricing' || stage === 'order') return 'planning';
   return 'progress';
 }
+
+/** پروژه‌های با پیشوند کد CTR قرارداد پشتیبانی‌اند. */
+export const isSupportCode = (code: unknown): boolean => String(code ?? '').trim().toUpperCase().split('-')[0] === 'CTR';
+
+/**
+ * مرحلهٔ پروژه هنگام خواندن/ذخیره:
+ * - مقدار معتبر دست‌نخورده می‌ماند و رشتهٔ خالی یعنی «نامشخص» (عمداً خالی).
+ * - اگر مرحله داده نشده یا نامعتبر باشد: کد CTR «پشتیبانی» می‌گیرد و بقیه خالی می‌مانند.
+ *   (دیگر بی‌صدا «در حال توسعه» نمی‌گذاریم.)
+ */
+export function resolveStage(raw: unknown, code: unknown): ProjectStage | '' {
+  if (raw === '') return '';
+  if (typeof raw === 'string' && VALID_STAGES.has(raw as ProjectStage)) return raw as ProjectStage;
+  return isSupportCode(code) ? 'support' : '';
+}
+
+const MANUAL_HEALTH = ['', 'green', 'yellow', 'red'] as const;
 
 export function createEmptyWorkspace(): WorkspacePayload {
   return {
     projects: [],
     customers: [],
     members: [],
+    pulses: [],
     labels: [],
     tabColors: { actions: 'orange', meetings: 'copper' },
     settings: { ...DEFAULT_WORKSPACE_SETTINGS },
@@ -189,7 +211,38 @@ function normalizeMember(raw: unknown): WorkspaceMember | null {
   const id = sanitizePlainText(rec.id, 100);
   const name = sanitizePlainText(rec.name, 100);
   if (!id || !name) return null;
-  return { id, name, username: sanitizePlainText(rec.username, 100), active: rec.active !== false };
+  const cap = rec.weeklyCapacityHours === null || rec.weeklyCapacityHours === undefined || (rec.weeklyCapacityHours as unknown) === '' ? NaN : Number(rec.weeklyCapacityHours);
+  return {
+    id,
+    name,
+    username: sanitizePlainText(rec.username, 100),
+    active: rec.active !== false,
+    title: sanitizePlainText(rec.title, 100),
+    weeklyCapacityHours: Number.isFinite(cap) && cap >= 0 && cap <= 168 ? Math.round(cap * 10) / 10 : null,
+    email: sanitizePlainText(rec.email, 200),
+    phone: sanitizePlainText(rec.phone, 40),
+  };
+}
+
+function normalizePulses(value: unknown): WeeklyPulse[] {
+  const seen = new Set<string>();
+  return repairArray(value, PulseSchema, (r, i) => ({
+    id: rid(r.id, 'pulse', i),
+    weekStart: dt(r.weekStart).slice(0, 10),
+    projectId: txt(r.projectId, 100),
+    health: oneOf(r.health, ['green', 'yellow', 'red'] as const, 'green'),
+    note: txt(r.note, 1000),
+    author: txt(r.author, 100),
+    createdAt: dt(r.createdAt),
+    updatedAt: dt(r.updatedAt),
+  }), WORKSPACE_LIMITS.pulses).filter((p) => !seen.has(p.id) && Boolean(seen.add(p.id)));
+}
+
+/** قرارداد: لینک http(s) (نرمال‌شده) یا متن آزاد مثل نام فایل. */
+function agreementValue(v: unknown): string {
+  const raw = typeof v === 'string' ? v.trim() : '';
+  if (!raw) return '';
+  return isHttpUrl(raw) ? sanitizeHttpUrl(raw) : sanitizePlainText(raw, 2048);
 }
 
 function normalizeProject(raw: unknown, index: number): PortalProject | null {
@@ -199,8 +252,7 @@ function normalizeProject(raw: unknown, index: number): PortalProject | null {
   const name = sanitizePlainText(rec.name, 160);
   if (!id || !name) return null;
 
-  const rawStage = String(rec.stage ?? 'in-progress') as ProjectStage;
-  const stage: ProjectStage = VALID_STAGES.has(rawStage) ? rawStage : 'in-progress';
+  const stage = resolveStage(rec.stage, rec.code || id);
   const ratingsRaw = (rec.ratings ?? {}) as Partial<ProjectPriorityRatings>;
   const ratings: ProjectPriorityRatings = {
     urgency: parseRating(ratingsRaw.urgency),
@@ -241,6 +293,8 @@ function normalizeProject(raw: unknown, index: number): PortalProject | null {
     owner: sanitizePlainText(rec.owner, 100),
     technicalManager: sanitizePlainText(rec.technicalManager, 100),
     stage,
+    manualHealth: oneOf(rec.manualHealth, MANUAL_HEALTH, '' as ManualHealth),
+    orderStatus: sanitizePlainText(rec.orderStatus, 120),
     status: stageToStatus(stage),
     progress,
     registeredAt: dt(rec.registeredAt),
@@ -260,7 +314,7 @@ function normalizeProject(raw: unknown, index: number): PortalProject | null {
     keyDocuments: {
       prdUrl: sanitizeHttpUrl(docs.prdUrl),
       prdStatus: oneOf(docs.prdStatus, ['undefined', 'drafting', 'awaiting-approval', 'approved'] as const, 'undefined'),
-      agreementUrl: sanitizeHttpUrl(docs.agreementUrl),
+      agreementUrl: agreementValue(docs.agreementUrl),
       agreementStatus: oneOf(docs.agreementStatus, ['none', 'sent', 'signed'] as const, 'none'),
       driveFolderUrl: sanitizeHttpUrl(docs.driveFolderUrl),
     },
@@ -335,6 +389,7 @@ export function normalizeWorkspacePayload(input: unknown): WorkspacePayload {
     projects,
     customers,
     members,
+    pulses: normalizePulses(raw.pulses),
     labels,
     tabColors: {
       actions: sanitizeLabelColor(raw.tabColors?.actions ?? 'orange'),
@@ -413,6 +468,7 @@ export function mergeWorkspaces(
       projects: mergeById(base.projects, local.projects, remote.projects, conflicts, 'project'),
       customers: mergeById(base.customers, local.customers, remote.customers, conflicts, 'customer'),
       members: mergeById(base.members ?? [], local.members ?? [], remote.members ?? [], conflicts, 'member'),
+      pulses: mergeById(base.pulses ?? [], local.pulses ?? [], remote.pulses ?? [], conflicts, 'pulse'),
       labels,
       tabColors: pick(base.tabColors, local.tabColors, remote.tabColors, 'tabColors'),
       settings: pick(base.settings, local.settings, remote.settings, 'settings'),

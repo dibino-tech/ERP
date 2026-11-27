@@ -4,11 +4,11 @@ import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { identityKeys, refersTo } from '../access';
 import { getTodayIsoTehran } from '../jalali';
-import { departmentOptions, STAGE_LABELS, toOptions } from '../labels';
+import { departmentOptions, MANUAL_HEALTH_LABELS, orderStatusOptions, STAGE_LABELS, STAGE_UNKNOWN_LABEL, toOptions } from '../labels';
 import type { Option } from '../labels';
 import { getNextProjectCode, isHttpUrl } from '../project-domain';
 import type { ProjectStage } from '../project-domain';
-import type { PortalProject } from '../types';
+import type { ManualHealth, PortalProject } from '../types';
 import { Combobox, MultiCombobox } from './combobox';
 import { JalaliInput } from './jalali-input';
 import { Field } from './primitives';
@@ -18,7 +18,9 @@ export interface ProjectDraft {
   name: string;
   customerId: string;
   code: string;
-  stage: ProjectStage;
+  stage: ProjectStage | '';
+  manualHealth: ManualHealth;
+  orderStatus: string;
   department: string;
   owner: string;
   technicalManager: string;
@@ -37,6 +39,8 @@ export function draftFromProject(p: PortalProject): ProjectDraft {
     customerId: p.customerId,
     code: p.code,
     stage: p.stage,
+    manualHealth: p.manualHealth ?? '',
+    orderStatus: p.orderStatus ?? '',
     department: p.department || p.team,
     owner: p.owner,
     technicalManager: p.technicalManager,
@@ -96,6 +100,8 @@ export function newProjectDraft(codePrefix: string, codes: string[], meId: strin
     customerId: '',
     code: getNextProjectCode(codes, codePrefix),
     stage: 'prd',
+    manualHealth: '',
+    orderStatus: '',
     department: 'برنامه‌نویسی',
     owner: meId,
     technicalManager: '',
@@ -130,7 +136,13 @@ export function ProjectFields({ form, compact = false, disabled = false }: { for
             <input id="pf-code" dir="ltr" className="field text-right" value={draft.code} aria-invalid={Boolean(errors.code) || undefined} onChange={(e) => set('code', e.target.value.toUpperCase())} />
           </Field>
           <Field label="مرحله" htmlFor="pf-stage">
-            <Combobox id="pf-stage" label="مرحله" value={draft.stage} options={toOptions(STAGE_LABELS)} onChange={(v) => set('stage', (v || 'prd') as ProjectStage)} disabled={disabled} />
+            <Combobox id="pf-stage" label="مرحله" placeholder={STAGE_UNKNOWN_LABEL} clearable value={draft.stage} options={toOptions(STAGE_LABELS)} onChange={(v) => set('stage', v as ProjectStage | '')} disabled={disabled} />
+          </Field>
+          <Field label="سلامت دستی" htmlFor="pf-manualHealth" hint="خالی یعنی محاسبهٔ خودکار از ددلاین‌ها و اقدام‌ها.">
+            <Combobox id="pf-manualHealth" label="سلامت دستی" placeholder="خودکار (محاسبه‌شده)" clearable value={draft.manualHealth} options={toOptions(MANUAL_HEALTH_LABELS)} onChange={(v) => set('manualHealth', v as ManualHealth)} disabled={disabled} />
+          </Field>
+          <Field label="وضعیت سفارش" htmlFor="pf-orderStatus" hint="از فهرست انتخاب کنید یا متن دلخواه بنویسید.">
+            <Combobox id="pf-orderStatus" label="وضعیت سفارش" placeholder="ثبت نشده" clearable allowCustom value={draft.orderStatus} options={orderStatusOptions(draft.orderStatus)} onChange={(v) => set('orderStatus', v.slice(0, 120))} disabled={disabled} />
           </Field>
           <Field label="بخش" htmlFor="pf-department">
             <Combobox id="pf-department" label="بخش" value={draft.department} options={departmentOptions(draft.department)} onChange={(v) => set('department', v)} disabled={disabled} />
@@ -172,6 +184,8 @@ export function applyDraft(p: PortalProject, d: ProjectDraft, customerName: stri
     client: customerName,
     code: d.code.trim(),
     stage: d.stage,
+    manualHealth: d.manualHealth,
+    orderStatus: d.orderStatus.trim(),
     team: d.department,
     department: d.department,
     owner: d.owner,

@@ -10,7 +10,9 @@ export const stageTone = (p: PortalProject): Tone =>
       ? 'neutral'
       : needsAttention(p)
         ? 'danger'
-        : p.stage === 'prd' || p.stage === 'pricing' || p.stage === 'order'
+        : p.stage === ''
+          ? 'neutral'
+          : p.stage === 'prd' || p.stage === 'pricing' || p.stage === 'order'
           ? 'info'
           : 'accent';
 
