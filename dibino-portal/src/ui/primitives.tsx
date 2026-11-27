@@ -217,20 +217,23 @@ export function Stat({
   value,
   tone = 'accent',
   hint,
+  compact = false,
 }: {
   icon: Icon;
   label: string;
   value: ReactNode;
   tone?: Tone;
   hint?: ReactNode;
+  compact?: boolean;
 }) {
   return (
-    <div className="card flex min-h-[112px] flex-col justify-between gap-3 p-4">
+    <div className={cx('card flex h-full flex-col justify-between', compact ? 'min-h-[88px] gap-2 p-3' : 'min-h-[112px] gap-3 p-4')}>
       <div className="flex items-start justify-between gap-2">
-        <span className="text-sm font-semibold text-muted">{label}</span>
+        <span className={cx('font-semibold text-muted', compact ? 'text-xs' : 'text-sm')}>{label}</span>
         <span
           className={cx(
-            'grid size-9 shrink-0 place-items-center rounded-xl',
+            'grid shrink-0 place-items-center rounded-xl',
+            compact ? 'size-7' : 'size-9',
             tone === 'accent' && 'bg-accent-soft text-accent',
             tone === 'ok' && 'bg-ok-soft text-ok',
             tone === 'warn' && 'bg-warn-soft text-warn',
@@ -239,12 +242,12 @@ export function Stat({
             tone === 'neutral' && 'bg-surface-2 text-muted',
           )}
         >
-          <IconCmp className="size-[18px]" aria-hidden />
+          <IconCmp className={compact ? 'size-4' : 'size-[18px]'} aria-hidden />
         </span>
       </div>
       <div>
-        <div className="text-2xl font-extrabold leading-none">{value}</div>
-        {hint ? <div className="mt-1.5 text-xs text-muted">{hint}</div> : null}
+        <div className={cx('font-extrabold leading-none', compact ? 'text-xl' : 'text-2xl')}>{value}</div>
+        {hint ? <div className={cx('text-muted', compact ? 'mt-1 text-[11px] leading-4' : 'mt-1.5 text-xs')}>{hint}</div> : null}
       </div>
     </div>
   );

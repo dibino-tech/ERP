@@ -82,7 +82,8 @@ export default function SettingsPage() {
           <ExcelTable<LabelRow>
             caption="برچسب‌ها"
             rows={labels}
-            createRow={() => ({ id: createProjectId(), name: '', color: 'orange' })}
+            createRow={() => ({ id: createProjectId(), name: '', color: '' })}
+            defaults={() => ({ color: 'orange' })}
             columns={[
               { key: 'name', label: 'نام برچسب', required: true, width: '200px' },
               { key: 'color', label: 'رنگ', type: 'select', options: Object.entries(LABEL_COLOR_NAMES).map(([value, label]) => ({ value, label })) },

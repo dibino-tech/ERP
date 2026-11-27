@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ArrowDown, ArrowUp, CircleAlert, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, CircleAlert, Plus, Trash2 } from 'lucide-react';
 import { createProjectId } from '../project-domain';
 import { toPersianDigits } from '../jalali';
 import type { Option } from '../labels';
@@ -21,6 +21,8 @@ export interface GridColumn<T> {
   /** نمایش فقط‌خواندنی سفارشی (مثلاً ستون هشدار). */
   render?: (row: T) => ReactNode;
   placeholder?: string;
+  /** در حالت fit: پهنای ستون (مثلاً '18%' یا '7rem'). */
+  fitWidth?: string;
 }
 
 type Row = { id: string } & Record<string, unknown>;
@@ -41,6 +43,8 @@ function validUrl(v: string): boolean {
  * جدول ویرایشی شبیه Excel. ردیف خالی آخر راه افزودن است (دکمهٔ «افزودن» ندارد):
  * با تایپ در ردیف آخر، همان ردیف ثبت می‌شود و یک ردیف خالی تازه زیرش می‌آید.
  * ردیف‌های ناقص (مثلاً بدون عنوان) محلی می‌مانند و با کادر قرمز نشان داده می‌شوند تا کامل شوند.
+ * ردیف خالی آخر واقعاً خالی نمایش داده می‌شود؛ مقدارهای پیش‌فرض (defaults) فقط وقتی کاربر شروع به
+ * تایپ/انتخاب در آن ردیف کرد روی خانه‌های خالی همان ردیف اعمال می‌شوند.
  */
 export function ExcelTable<T extends { id: string }>({
   rows,
@@ -51,10 +55,20 @@ export function ExcelTable<T extends { id: string }>({
   reorderable = false,
   caption,
   emptyHint,
+  defaults,
+  fit = false,
+  allowAdd = true,
 }: {
   rows: T[];
   columns: Array<GridColumn<T>>;
+  /** ردیف خالی تازه؛ خانه‌های select/تاریخ را خالی بگذارید و پیش‌فرض‌ها را در defaults بدهید. */
   createRow: () => T;
+  /** پیش‌فرض‌هایی که با اولین ورودی در ردیف خالی روی خانه‌های خالی آن اعمال می‌شوند. */
+  defaults?: () => Partial<T>;
+  /** جدول در عرض صفحه جا شود (table-fixed) و فقط زیر lg اسکرول افقی داشته باشد. */
+  fit?: boolean;
+  /** false: ردیف خالی افزودن نمایش داده نشود (مثلاً وقتی فیلتر فعال است). */
+  allowAdd?: boolean;
   onChange: (rows: T[]) => void;
   readOnly?: boolean;
   reorderable?: boolean;
@@ -98,7 +112,9 @@ export function ExcelTable<T extends { id: string }>({
 
   const setCell = (id: string, key: string, value: unknown) => {
     if (id === draft.id) {
-      const row = { ...draft, [key]: value } as T;
+      const filled: Record<string, unknown> = { ...(draft as unknown as Row) };
+      for (const [k, dv] of Object.entries(defaults?.() ?? {})) if (k !== key && isBlank(filled[k])) filled[k] = dv;
+      const row = { ...filled, [key]: value } as unknown as T;
       setDraft({ ...createRow(), id: createProjectId() });
       push([...local, row]);
       return;
@@ -114,7 +130,8 @@ export function ExcelTable<T extends { id: string }>({
     push(next);
   };
 
-  const all = readOnly ? local : [...local, draft];
+  const adding = !readOnly && allowAdd;
+  const all = adding ? [...local, draft] : local;
   const invalidCount = useMemo(() => local.filter((r) => !isValidRow(r)).length, [local]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cellInvalid = (c: GridColumn<T>, r: T, isDraft: boolean): boolean => {
@@ -127,27 +144,27 @@ export function ExcelTable<T extends { id: string }>({
   return (
     <div>
       <div className="relative overflow-x-auto rounded-2xl border border-line">
-        <table className="w-full min-w-max border-collapse text-sm">
+        <table className={cx('w-full border-collapse text-sm', fit ? 'min-w-[900px] table-fixed xl:min-w-0' : 'min-w-max')}>
           <caption className="sr-only">{caption}</caption>
           <thead>
             <tr className="bg-surface-2 text-xs text-muted">
               <th scope="col" className="w-10 px-2 py-2 text-center font-semibold">#</th>
               {columns.map((c) => (
-                <th key={c.key} scope="col" className="px-2.5 py-2 text-start font-semibold" style={{ minWidth: c.width ?? '140px' }}>
+                <th key={c.key} scope="col" className={cx('px-2.5 py-2 text-start font-semibold', fit && 'truncate')} style={fit ? { width: c.fitWidth } : { minWidth: c.width ?? '140px' }} title={fit ? c.label : undefined}>
                   {c.label}
                   {c.required ? <span className="text-danger"> *</span> : null}
                 </th>
               ))}
-              {!readOnly ? <th scope="col" className="w-20"><span className="sr-only">عملیات</span></th> : null}
+              {!readOnly ? <th scope="col" className={reorderable ? 'w-24' : 'w-11'}><span className="sr-only">عملیات</span></th> : null}
             </tr>
           </thead>
           <tbody>
             {all.map((r, index) => {
-              const isDraft = !readOnly && r.id === draft.id;
+              const isDraft = adding && r.id === draft.id;
               const row = r as unknown as Row;
               return (
-                <tr key={r.id} className={cx('border-t border-line', isDraft ? 'bg-transparent' : 'hover:bg-accent-soft/40')} data-draft={isDraft || undefined}>
-                  <td className="px-2 text-center text-xs text-muted">{isDraft ? '' : toPersianDigits(index + 1)}</td>
+                <tr key={r.id} className={cx('border-t border-line', isDraft ? 'excel-draft border-dashed bg-surface-2/30' : 'hover:bg-accent-soft/40')} data-draft={isDraft || undefined}>
+                  <td className="px-2 text-center text-xs text-muted">{isDraft ? <Plus className="mx-auto size-3.5 opacity-60" aria-label="ردیف تازه" /> : toPersianDigits(index + 1)}</td>
                   {columns.map((c) => {
                     const v = row[c.key];
                     const label = `${c.label} ردیف ${toPersianDigits(index + 1)}`;
@@ -244,8 +261,8 @@ export function ExcelTable<T extends { id: string }>({
           <CircleAlert className="size-3.5" aria-hidden />
           {toPersianDigits(invalidCount)} ردیف ناقص است و تا کامل شدن خانه‌های قرمز ذخیره نمی‌شود.
         </p>
-      ) : !readOnly ? (
-        <p className="mt-2 text-xs text-muted">برای افزودن، در ردیف خالی آخر تایپ کنید.</p>
+      ) : adding ? (
+        <p className="mt-2 text-xs text-muted">برای افزودن، در ردیف خالی آخر (با علامت +) تایپ یا انتخاب کنید.</p>
       ) : null}
     </div>
   );

@@ -32,6 +32,8 @@
     "lib/http.ts",
     "src/entity-ops.ts",
     "src/reports.ts",
+    "src/labels.ts",
+    "src/milestone-grid.ts",
     "lib/entity-route.ts",
     "app/api/**/*.ts",
     "tests/**/*.ts"

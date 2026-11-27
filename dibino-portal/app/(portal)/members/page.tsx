@@ -95,17 +95,19 @@ export default function MembersPage() {
               caption="اعضای تیم"
               rows={rows}
               readOnly={!isAdmin}
-              createRow={() => ({ id: createProjectId(), name: '', title: '', username: '', capacity: '', email: '', phone: '', active: 'yes', openActions: '۰' })}
+              createRow={() => ({ id: createProjectId(), name: '', title: '', username: '', capacity: '', email: '', phone: '', active: '', openActions: '' })}
+              defaults={() => ({ active: 'yes' })}
+              fit
               columns={[
-                { key: 'name', label: 'نام', required: true, width: '160px' },
-                { key: 'title', label: 'سمت', width: '150px', placeholder: 'مثلاً برنامه‌نویس' },
-                { key: 'capacity', label: 'ظرفیت (ساعت/هفته)', type: 'number', width: '130px' },
-                { key: 'openActions', label: 'اقدام باز', readOnly: true, width: '90px', render: (r) => <span className="px-2.5 text-muted">{r.openActions}</span> },
-                { key: 'email', label: 'ایمیل', width: '200px' },
-                { key: 'phone', label: 'تلفن', width: '140px' },
-                { key: 'username', label: 'نام کاربری ورود', width: '140px', placeholder: 'همان نام کاربری پورتال' },
-                { key: 'active', label: 'وضعیت', type: 'select', width: '110px', options: [{ value: 'yes', label: 'فعال' }, { value: 'no', label: 'غیرفعال' }] },
-                { key: 'id', label: 'شناسه', readOnly: true, width: '140px', render: (r) => <code dir="ltr" className="block truncate px-2.5 text-xs text-muted">{r.id}</code> },
+                { key: 'name', label: 'نام', required: true, fitWidth: '12%' },
+                { key: 'title', label: 'سمت', placeholder: 'مثلاً برنامه‌نویس', fitWidth: '11%' },
+                { key: 'capacity', label: 'ظرفیت (ساعت/هفته)', type: 'number', fitWidth: '9%' },
+                { key: 'openActions', label: 'اقدام باز', readOnly: true, fitWidth: '6.5%', render: (r) => <span className="px-2.5 text-muted">{r.openActions}</span> },
+                { key: 'email', label: 'ایمیل', fitWidth: '13%' },
+                { key: 'phone', label: 'تلفن', fitWidth: '10%' },
+                { key: 'username', label: 'نام کاربری ورود', placeholder: 'مثلاً kamyar', fitWidth: '10%' },
+                { key: 'active', label: 'وضعیت', type: 'select', fitWidth: '8.5%', options: [{ value: 'yes', label: 'فعال' }, { value: 'no', label: 'غیرفعال' }] },
+                { key: 'id', label: 'شناسه', readOnly: true, render: (r) => <code dir="ltr" className="block truncate px-2.5 text-xs text-muted" title={r.id}>{r.id}</code> },
               ]}
               onChange={(next) =>
                 update((ws) => {
@@ -128,7 +130,7 @@ export default function MembersPage() {
           <p className="mt-2 flex items-center gap-1.5 text-xs text-muted">
             <Lock className="size-3.5" aria-hidden />
             {isAdmin
-              ? 'ظرفیت هفتگی در داشبورد کنار تعداد اقدام‌های باز هر نفر نشان داده می‌شود. کاربر با نام کاربری یا memberId به عضو وصل می‌شود.'
+              ? 'ظرفیت هفتگی در داشبورد کنار تعداد اقدام‌های باز هر نفر نشان داده می‌شود. حساب ورود از راه ستون «نام کاربری ورود» به عضو وصل می‌شود (یا با شناسهٔ عضو که در تنظیمات کاربران سرور برای آن حساب ثبت شده باشد).'
               : canEdit
                 ? 'ویرایش فهرست فقط برای مدیر سامانه است؛ ظرفیت و اطلاعات تماس خودتان را در بخش «اطلاعات من» تغییر دهید.'
                 : 'حساب شما فقط اجازهٔ مشاهده دارد.'}

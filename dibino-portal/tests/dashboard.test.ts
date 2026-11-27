@@ -36,9 +36,10 @@ test('dashboard: KPIs, priority order, alerts and health', () => {
   assert.equal(d.kpis.openActions, 2);
   assert.equal(d.kpis.overdueActions, 1);
   assert.equal(d.kpis.upcomingMeetings, 1);
-  assert.equal(d.kpis.awaitingMeetings, 1, 'جلسهٔ گذشتهٔ scheduled = در انتظار تعیین وضعیت');
+  assert.equal(d.alerts.awaitingMeetings.length, 1, 'جلسهٔ گذشتهٔ scheduled = بدون ثبت وضعیت');
+  assert.equal(d.kpis.meetingsWithoutOutcome, 2, 'بدون وضعیت + برگزارشده بدون نتیجه');
   assert.equal(d.kpis.overdueMilestones, 1);
-  assert.equal(d.kpis.unsignedAgreements, 1);
+  assert.deepEqual(d.kpis.agreements, { signed: 1, sent: 1, registered: 0, none: 0 });
   assert.equal(d.alerts.openActions[0]?.id, 'x1', 'معوق‌ها اول');
   assert.deepEqual(d.alerts.incompleteActions.map((a) => a.id), ['x2']);
   assert.deepEqual(d.alerts.heldWithoutOutcome.map((m) => m.id), ['mt3']);

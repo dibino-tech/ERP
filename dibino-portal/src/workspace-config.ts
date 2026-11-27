@@ -1,3 +1,4 @@
+import { nowTehran, projectInsight } from './dashboard';
 import type {
   CustomerRecord,
   ManualHealth,
@@ -84,18 +85,13 @@ export function createEmptyWorkspace(): WorkspacePayload {
 }
 
 /**
- * «نیازمند توجه» یعنی پروژهٔ فعالی که ددلاین نهایی یا یکی از مایلستون‌هایش گذشته است.
- * پروژهٔ متوقف یا تکمیل‌شده نیازمند توجه حساب نمی‌شود.
+ * «نیازمند توجه» با همان منطق داشبورد (projectInsight): سلامت در خطر/بحرانی (دستی یا محاسبه‌شده)،
+ * اقدام معوق، مایلستون معوق یا ددلاین نهایی گذشته. پروژهٔ متوقف/تکمیل‌شده/بایگانی حساب نمی‌شود.
  */
 export function needsAttention(project: PortalProject, todayIso = getTodayIsoTehran()): boolean {
   if (project.recordStatus === 'archived') return false;
-  if (project.stage === 'completed' || project.stage === 'paused') return false;
-  if (project.finalDeadline && project.finalDeadline.slice(0, 10) < todayIso) return true;
-  return project.milestoneDetails.some((m) => {
-    if (m.status === 'delivered') return false;
-    const due = (m.customerDeadline || m.developerDeadline || '').slice(0, 10);
-    return Boolean(due) && due < todayIso;
-  });
+  const now = nowTehran();
+  return projectInsight(project, { today: todayIso, now: now.slice(0, 10) === todayIso ? now : `${todayIso}T12:00` }).attention;
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;

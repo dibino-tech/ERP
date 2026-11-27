@@ -18,6 +18,7 @@
 ## سند کامل (ورود انبوه)
 
 - `GET /api/workspace` → `{ workspace, access, storageMode, user }`
+  - پاسخ هدر `ETag: "<revision>"` دارد؛ اگر کلاینت `If-None-Match: "<revision>"` بفرستد و نسخه عوض نشده باشد `304` بدون بدنه برمی‌گردد (برای polling سبک). `app/layout.tsx` همین درخواست را در `<head>` پیش‌بارگذاری می‌کند (`window.__dibinoWorkspace`) تا هم‌زمان با دانلود JS اجرا شود؛ `user` در همین پاسخ هست و درخواست جداگانهٔ `/api/auth/me` لازم نیست.
 - `PUT /api/workspace` با بدنهٔ `{ workspace, baseRevision }`. اگر `revision` سرور عوض شده باشد `409` و نسخهٔ فعلی برمی‌گردد.
   برای ورود انبوه مناسب است؛ برای ثبت تکی از API موجودیت‌ها استفاده کنید.
 

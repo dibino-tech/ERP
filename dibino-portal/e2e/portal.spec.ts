@@ -208,6 +208,78 @@ test('developer sees a personal dashboard and cannot reach others\' data', async
   await expect(page.getByTestId('dashboard-project-row')).toHaveCount(5);
 });
 
+test('round 2: reconciled report columns, project list order/attention, empty draft rows, view mode, milestone grid', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await login(page, 'kamyar');
+  // داشبورد: فهرست معوق‌ها مستقیم، برچسب‌های تازه، مالک جدا از مدیر فنی
+  await expect(page.getByTestId('dashboard-overdue')).toContainText('اتصال درگاه پرداخت');
+  await expect(page.getByTestId('dashboard-overdue')).toContainText('روز تأخیر');
+  await expect(page.getByTestId('kpi-meetingsWithoutOutcome')).toContainText('جلسهٔ گذشته بدون نتیجه');
+  await expect(page.getByText('سلامت دستی (از صفحهٔ پروژه)')).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'مالک' }).click();
+  await expect(page.getByRole('option')).toHaveCount(2);
+  await page.keyboard.press('Escape');
+
+  // گزارش‌ها: جمع ستون‌ها = کارت‌ها
+  await page.goto('/reports');
+  const totals = page.getByTestId('report-member-totals');
+  const cell = async (k: string) => (await totals.locator(`[data-bucket="${k}"]`).innerText()).trim();
+  const fa = (t: string) => Number(t.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))));
+  const open = fa(await cell('open')) + fa(await cell('in-progress')) + fa(await cell('overdue'));
+  await expect(page.getByTestId('report-totals')).toContainText(`اقدام باز (شامل معوق)`);
+  const openCard = page.getByTestId('report-totals').locator('.card').nth(2);
+  expect(fa((await openCard.locator('.text-xl, .text-2xl').first().innerText()).trim())).toBe(open);
+  await page.getByRole('combobox', { name: 'فیلتر پروژه' }).click();
+  await page.getByRole('option', { name: 'پشتیبانی وب‌سایت آوا' }).click();
+  await expect(page.getByTestId('report-member-row')).toHaveCount(2);
+
+  // پروژه‌ها: مرتب‌سازی پیش‌فرض با امتیاز، «نیازمند توجه»، پیشرفت «—»
+  await page.goto('/projects');
+  await expect(page.getByTestId('project-card').first()).toContainText('فروشگاه آنلاین نارنج');
+  await expect(page.getByTestId('project-card').nth(1)).toContainText(SECRET_PROJECT);
+  await expect(page.getByRole('tab', { name: /نیازمند توجه/ })).toContainText('۳');
+  await expect(page.getByTestId('project-card').filter({ hasText: 'بازطراحی داخلی' }).getByTestId('project-progress')).toHaveText('—');
+  await expect(page.getByTestId('project-card').filter({ hasText: 'پشتیبانی وب‌سایت آوا' })).toContainText('معوق');
+
+  // صفحهٔ پروژه: خلاصه، نمای مشخصات و «ویرایش»، ردیف خالی پالس واقعاً خالی
+  await page.goto('/projects/p-ava');
+  await expect(page.getByTestId('project-summary')).toContainText('۱ معوق');
+  await expect(page.getByTestId('spec-view')).toContainText('ارسال‌شده');
+  await expect(page.getByTestId('save-project')).toHaveCount(0);
+  await page.getByTestId('edit-project').click();
+  await expect(page.getByTestId('save-project')).toBeVisible();
+  await page.getByRole('button', { name: 'انصراف' }).click();
+  await expect(page.getByTestId('spec-view')).toBeVisible();
+  const pulseDraftDate = page.getByRole('textbox', { name: 'هفته (شروع شنبه) ردیف ۱', exact: true });
+  await expect(pulseDraftDate).toHaveValue('');
+  await expect(page.getByRole('combobox', { name: 'وضعیت ردیف ۱', exact: true }).first()).toHaveValue('');
+
+  // اقدام‌ها بدون اسکرول افقی در دسکتاپ
+  await page.goto('/projects/p-naranj?tab=actions');
+  const wrap = page.locator('table:has(caption:text("اقدام‌ها"))').locator('..');
+  const overflow = await wrap.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+
+  // مشتری‌ها: پیوند پروژه‌ها
+  await page.goto('/customers');
+  await expect(page.getByTestId('customer-projects').first()).toContainText('فروشگاه آنلاین نارنج');
+
+  // مایلستون‌ها: افزودن با ردیف خالی آخر و انتخاب پروژه با جست‌وجو
+  await page.goto('/milestones');
+  const grid = page.getByTestId('milestones-grid');
+  const rowsBefore = await grid.locator('tbody tr:not([data-draft])').count();
+  const n = rowsBefore + 1;
+  const digits = (x: number) => String(x).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]!);
+  await grid.getByRole('combobox', { name: `پروژه ردیف ${digits(n)}`, exact: true }).click();
+  await page.keyboard.type('کیان');
+  await page.getByRole('option', { name: 'سئو وب‌سایت کلینیک کیان' }).click();
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/workspace') && r.request().method() === 'PUT' && r.ok());
+  await grid.getByRole('textbox', { name: `عنوان ردیف ${digits(n)}`, exact: true }).fill('گزارش ماه اول');
+  await saved;
+  await page.goto('/projects/p-kian?tab=milestones');
+  await expect(page.getByRole('textbox', { name: 'عنوان ردیف ۲', exact: true })).toHaveValue('گزارش ماه اول');
+});
+
 test.describe('screenshots', () => {
   test.skip(!SHOTS, 'E2E_SHOTS_DIR not set');
   for (const theme of ['light', 'dark'] as const) {
@@ -238,6 +310,18 @@ test.describe('screenshots', () => {
       await shot(page, `desktop-${theme}-project-docs-pulse`);
       await page.goto('/projects/p-kian');
       await shot(page, `desktop-${theme}-project-empty-stage`);
+      await page.getByTestId('edit-project').click();
+      await shot(page, `desktop-${theme}-project-edit-mode`);
+      await page.goto('/projects/p-ava');
+      await page.getByRole('heading', { name: 'پالس هفتگی' }).scrollIntoViewIfNeeded();
+      await shot(page, `desktop-${theme}-project-pulse-empty-row`);
+      await page.goto('/customers');
+      await shot(page, `desktop-${theme}-customers`);
+      await page.goto('/milestones');
+      await shot(page, `desktop-${theme}-milestones-grid`);
+      await page.goto('/reports');
+      await page.getByTestId('report-history').scrollIntoViewIfNeeded();
+      await shot(page, `desktop-${theme}-reports-history`);
       await page.context().clearCookies();
       await login(page, 'sara');
       await shot(page, `desktop-${theme}-dashboard-developer`);
@@ -265,6 +349,10 @@ test.describe('screenshots', () => {
       await shot(page, `mobile-${theme}-reports`);
       await page.goto('/projects/p-kian');
       await shot(page, `mobile-${theme}-project-detail`);
+      await page.goto('/customers');
+      await shot(page, `mobile-${theme}-customers`);
+      await page.goto('/milestones');
+      await shot(page, `mobile-${theme}-milestones`);
       await context.close();
     });
   }

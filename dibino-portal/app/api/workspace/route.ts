@@ -19,7 +19,13 @@ export async function GET(request: NextRequest) {
   if (!user) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
   try {
     const repo = getWorkspaceRepository();
-    const scoped = scopeWorkspace(await repo.read(), user);
+    const current = await repo.read();
+    const etag = `"${current.revision}"`;
+    // دریافت دوره‌ای: اگر نسخه همان است، بدن پاسخ فرستاده نمی‌شود.
+    if (request.headers.get('if-none-match') === etag) {
+      return new NextResponse(null, { status: 304, headers: { 'Cache-Control': 'no-store', ETag: etag } });
+    }
+    const scoped = scopeWorkspace(current, user);
     return NextResponse.json(
       { workspace: scoped.workspace, access: scoped.access, storageMode: repo.mode, user },
       { headers: { 'Cache-Control': 'no-store', ETag: `"${scoped.workspace.revision}"` } },
