@@ -165,7 +165,7 @@ export default function ProjectsPage() {
         className={cx('card group relative flex gap-3 p-4 transition-shadow hover:shadow-lg', view === 'grid' ? 'h-full flex-col' : 'flex-col sm:flex-row sm:items-center')}
         data-testid="project-card"
       >
-        {dragHandle ? <div className="absolute start-2 top-3 z-[1]">{dragHandle}</div> : null}
+        {dragHandle ? <div className="absolute start-2 top-3 z-20">{dragHandle}</div> : null}
         <div className={cx('flex min-w-0 flex-1 items-start gap-3', dragHandle ? 'ps-9' : undefined)}>
           <span className="relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-2xl bg-accent-soft text-lg font-extrabold text-accent">
             {p.logoUrl ? (
@@ -178,7 +178,14 @@ export default function ProjectsPage() {
           <div className="min-w-0 flex-1">
             <span className="flex items-center gap-1.5">
               {ins ? <HealthDot health={ins.health} manual={ins.healthSource === 'manual'} reasons={ins.attentionReasons.length ? ins.attentionReasons : ins.reasons} /> : null}
-              <Link href={`/projects/${encodeURIComponent(p.id)}`} prefetch className="block truncate text-[15px] font-bold after:absolute after:inset-0 hover:text-accent">
+              <Link
+                href={`/projects/${encodeURIComponent(p.id)}`}
+                prefetch
+                className={cx(
+                  'relative z-0 block truncate text-[15px] font-bold hover:text-accent',
+                  dragHandle ? 'pointer-events-auto' : 'after:absolute after:inset-0',
+                )}
+              >
                 {p.name}
               </Link>
             </span>
