@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compareProjectOrder, ensureProjectOrders, nextProjectOrder, reorderWorkspaceProjects, sortProjectsByOrder } from '../src/project-order';
+import { sortableMoveIds } from '../src/project-order';
 import { normalizeWorkspacePayload } from '../src/workspace-config';
 import type { PortalProject } from '../src/types';
 
@@ -41,6 +42,11 @@ test('project order: duplicate orders are renumbered stably', () => {
   ]);
   assert.deepEqual(fixed.map((p) => p.order), [0, 1, 2]);
   assert.deepEqual(fixed.map((p) => p.id), ['a', 'b', 'c']);
+});
+
+test('sortable drag indices map to moved id list', () => {
+  assert.deepEqual(sortableMoveIds(['a', 'b', 'c'], 'c', 'a'), ['c', 'a', 'b']);
+  assert.deepEqual(sortableMoveIds(['a', 'b', 'c'], 'a', 'c'), ['b', 'c', 'a']);
 });
 
 test('project order: reorderWorkspaceProjects updates all rows', () => {
