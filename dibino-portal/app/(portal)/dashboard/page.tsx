@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
+import { CSS } from '@dnd-kit/utilities';
 import Link from 'next/link';
 import {
   BellRing,
@@ -27,14 +28,16 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { identityKeys, refersTo } from '../../../src/access';
-import { buildDashboard, comparePriority, HEALTH_LABELS } from '../../../src/dashboard';
+import { buildDashboard, HEALTH_LABELS } from '../../../src/dashboard';
 import type { CapacityRow, ProjectHealth, ProjectRow } from '../../../src/dashboard';
+import { compareProjectOrder, reorderWorkspaceProjects } from '../../../src/project-order';
 import { formatJalaliHuman, toPersianDigits } from '../../../src/jalali';
 import { ACTION_STATUS_LABELS, MANUAL_HEALTH_LABELS, stageLabel, tarazLabel } from '../../../src/labels';
 import { EmptyState } from '../../../src/ui/empty-state';
 import { Badge, cx, PageHeader, Section, Segmented, Stat } from '../../../src/ui/primitives';
 import type { Tone } from '../../../src/ui/primitives';
 import { useIsMobile } from '../../../src/ui/use-mobile';
+import { ProjectSortableHandle, ProjectSortableList, ProjectSortableRoot, useProjectSortableItem } from '../../../src/ui/project-sortable';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
 const HEALTH_TONE: Record<ProjectHealth, Tone> = { critical: 'danger', 'at-risk': 'warn', healthy: 'ok', paused: 'neutral', done: 'info' };
@@ -98,8 +101,90 @@ function AlertItem({ href, title, meta, danger }: { href: string; title: string;
 /** یک برچسب واحد برای جلسه‌های گذشته‌ای که وضعیت یا نتیجه/صورت‌جلسه‌شان ثبت نشده (KPI و هشدار). */
 const PAST_MEETINGS_LABEL = 'جلسهٔ گذشته بدون ثبت نتیجه';
 
+function DashboardProjectRow({
+  p,
+  projectHref,
+  memberName,
+  showHandle,
+}: {
+  p: ProjectRow;
+  projectHref: (id: string, tab?: string) => string;
+  memberName: (id: string) => string;
+  showHandle: boolean;
+}) {
+  const sortable = useProjectSortableItem(p.id);
+  const rowStyle: CSSProperties | undefined = showHandle
+    ? { transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition }
+    : undefined;
+  return (
+    <tr
+      ref={showHandle ? sortable.setNodeRef : undefined}
+      style={rowStyle}
+      className={cx('hover:bg-accent-soft/50', sortable.isDragging && 'bg-accent-soft/60 shadow-md')}
+      data-testid="dashboard-project-row"
+    >
+      {showHandle ? (
+        <td className="w-10 px-1 py-2">
+          <ProjectSortableHandle
+            setActivatorNodeRef={sortable.setActivatorNodeRef}
+            attributes={sortable.attributes}
+            listeners={sortable.listeners}
+          />
+        </td>
+      ) : null}
+      <td className="max-w-64 px-2 py-2">
+        <Link href={projectHref(p.id)} prefetch className="block truncate font-semibold hover:text-accent">
+          {p.name}
+        </Link>
+        <span className="block truncate text-xs text-muted">
+          <span dir="ltr">{p.code}</span> · {p.customer || 'بدون مشتری'}
+        </span>
+        {p.partial ? <Badge tone="info">فقط اقدام‌های من</Badge> : null}
+      </td>
+      <td className="whitespace-nowrap px-2 py-2">{p.owner ? memberName(p.owner) : '—'}</td>
+      <td className="px-2 py-2">
+        <span className="whitespace-nowrap">{stageLabel(p.stage)}</span>
+        <span className={cx('mt-0.5 flex items-center gap-1 whitespace-nowrap text-xs', p.orderStatus ? 'text-info' : 'text-muted')}>
+          <Receipt className="size-3" aria-hidden />
+          {tarazLabel(p.orderStatus)}
+        </span>
+      </td>
+      <td className="whitespace-nowrap px-2 py-2">
+        {toPersianDigits(p.openActions)}
+        {p.overdueActions ? <span className="ms-1 text-xs font-semibold text-danger">({toPersianDigits(p.overdueActions)} معوق)</span> : null}
+      </td>
+      <td className="px-2 py-2">
+        {p.next ? (
+          <>
+            <span className={cx('block whitespace-nowrap', p.next.overdue && 'font-semibold text-danger')}>{p.next.date ? formatJalaliHuman(p.next.date) : 'بدون تاریخ'}</span>
+            <span className="block max-w-36 truncate text-xs text-muted">{p.next.title}</span>
+          </>
+        ) : (
+          '—'
+        )}
+      </td>
+      <td className="px-2 py-2 font-bold text-accent">{p.score === null ? '—' : toPersianDigits(p.score)}</td>
+      <td className="px-2 py-2">
+        <HealthBadge p={p} />
+      </td>
+      <td className="px-2 py-2">
+        <div className="flex items-center gap-1">
+          <Link href={projectHref(p.id)} prefetch aria-label={`صفحهٔ ${p.name}`} title="صفحهٔ پروژه" className="grid size-7 place-items-center rounded-lg text-accent hover:bg-accent-soft">
+            <FolderOpen className="size-4" aria-hidden />
+          </Link>
+          {p.driveUrl ? (
+            <a href={p.driveUrl} target="_blank" rel="noreferrer" aria-label={`پوشهٔ درایو ${p.name}`} title="پوشهٔ درایو" className="grid size-7 place-items-center rounded-lg text-muted hover:bg-accent-soft hover:text-accent">
+              <ExternalLink className="size-4" aria-hidden />
+            </a>
+          ) : null}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 export default function DashboardPage() {
-  const { workspace, user, isAdmin, access, memberName } = useWorkspace();
+  const { workspace, user, isAdmin, access, memberName, update, canEdit } = useWorkspace();
   const [view, setView] = useState<'all' | 'mine'>('all');
   const isMobile = useIsMobile();
   const personal = !isAdmin || view === 'mine';
@@ -111,12 +196,20 @@ export default function DashboardPage() {
       partialProjectIds: access.partialProjectIds,
     });
   }, [workspace, user, personal, access.partialProjectIds]);
-  // همهٔ پروژه‌ها یک‌جا، با همان ترتیب «اولویت» صفحهٔ پروژه‌ها (امتیاز، سپس اقدام معوق، سپس ترتیب دستی).
   const orderOf = useMemo(() => new Map(workspace.projects.map((p) => [p.id, p.order])), [workspace.projects]);
   const allProjects = useMemo(
-    () => [...d.projects].sort((a, b) => comparePriority({ ...a, order: orderOf.get(a.id) ?? 0 }, { ...b, order: orderOf.get(b.id) ?? 0 })),
+    () =>
+      [...d.projects].sort((a, b) =>
+        compareProjectOrder({ id: a.id, order: orderOf.get(a.id) ?? 0 }, { id: b.id, order: orderOf.get(b.id) ?? 0 }),
+      ),
     [d.projects, orderOf],
   );
+  const canDragProjects = canEdit && access.scope === 'all';
+  const reorderProjects = (fromId: string, toId: string) => {
+    update((ws) => {
+      ws.projects = reorderWorkspaceProjects(ws.projects, fromId, toId);
+    });
+  };
   const projectHref = (id: string, tab?: string) => `/projects/${encodeURIComponent(id)}${tab ? `?tab=${tab}` : ''}`;
   const k = d.kpis;
   const ag = k.agreements;
@@ -200,15 +293,25 @@ export default function DashboardPage() {
           ) : (
             <>
               {isMobile ? (
-                <ul className="flex flex-col gap-2" data-testid="dashboard-projects-mobile">
-                  {allProjects.map((p) => (
-                    <li key={p.id} className="rounded-2xl border border-line bg-surface-2/50 p-3" data-testid="dashboard-project-card">
-                      <div className="flex items-start justify-between gap-2">
-                        <Link href={projectHref(p.id)} prefetch className="min-w-0">
-                          <span className="block truncate font-semibold hover:text-accent">{p.name}</span>
-                          <span className="block truncate text-xs text-muted"><span dir="ltr">{p.code}</span> · {p.customer || 'بدون مشتری'}</span>
-                        </Link>
-                        <HealthBadge p={p} />
+                <ProjectSortableList
+                  items={allProjects}
+                  enabled={canDragProjects}
+                  layout="list"
+                  onReorder={reorderProjects}
+                  listClassName="flex flex-col gap-2"
+                  renderItem={(p, { dragHandle }) => (
+                    <div className="rounded-2xl border border-line bg-surface-2/50 p-3" data-testid="dashboard-project-card">
+                      <div className="flex items-start gap-2">
+                        {dragHandle}
+                        <div className="flex min-w-0 flex-1 items-start justify-between gap-2">
+                          <Link href={projectHref(p.id)} prefetch className="min-w-0">
+                            <span className="block truncate font-semibold hover:text-accent">{p.name}</span>
+                            <span className="block truncate text-xs text-muted">
+                              <span dir="ltr">{p.code}</span> · {p.customer || 'بدون مشتری'}
+                            </span>
+                          </Link>
+                          <HealthBadge p={p} />
+                        </div>
                       </div>
                       {p.partial ? <Badge tone="info">فقط اقدام‌های من</Badge> : null}
                       <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
@@ -234,69 +337,40 @@ export default function DashboardPage() {
                           پوشهٔ درایو
                         </a>
                       ) : null}
-                    </li>
-                  ))}
-                </ul>
+                    </div>
+                  )}
+                />
               ) : (
-                <div className="relative overflow-x-auto rounded-2xl border border-line" data-testid="dashboard-projects">
-                  <table className="w-full text-[13px]">
-                    <thead>
-                      <tr className="bg-surface-2 text-xs text-muted">
-                        {['پروژه', 'مالک', 'مرحله / تراز', 'اقدام باز', 'موعد بعدی', 'امتیاز', 'سلامت', ''].map((h, i) => (
-                          <th key={i} scope="col" className="whitespace-nowrap px-2 py-2 text-start font-semibold">{h || <span className="sr-only">لینک‌ها</span>}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {allProjects.map((p) => (
-                        <tr key={p.id} className="hover:bg-accent-soft/50" data-testid="dashboard-project-row">
-                          <td className="max-w-64 px-2 py-2">
-                            <Link href={projectHref(p.id)} prefetch className="block truncate font-semibold hover:text-accent">{p.name}</Link>
-                            <span className="block truncate text-xs text-muted">
-                              <span dir="ltr">{p.code}</span> · {p.customer || 'بدون مشتری'}
-                            </span>
-                            {p.partial ? <Badge tone="info">فقط اقدام‌های من</Badge> : null}
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-2">{p.owner ? memberName(p.owner) : '—'}</td>
-                          <td className="px-2 py-2">
-                            <span className="whitespace-nowrap">{stageLabel(p.stage)}</span>
-                            <span className={cx('mt-0.5 flex items-center gap-1 whitespace-nowrap text-xs', p.orderStatus ? 'text-info' : 'text-muted')}><Receipt className="size-3" aria-hidden />{tarazLabel(p.orderStatus)}</span>
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-2">
-                            {toPersianDigits(p.openActions)}
-                            {p.overdueActions ? <span className="ms-1 text-xs font-semibold text-danger">({toPersianDigits(p.overdueActions)} معوق)</span> : null}
-                          </td>
-                          <td className="px-2 py-2">
-                            {p.next ? (
-                              <>
-                                <span className={cx('block whitespace-nowrap', p.next.overdue && 'font-semibold text-danger')}>{p.next.date ? formatJalaliHuman(p.next.date) : 'بدون تاریخ'}</span>
-                                <span className="block max-w-36 truncate text-xs text-muted">{p.next.title}</span>
-                              </>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                          <td className="px-2 py-2 font-bold text-accent">{p.score === null ? '—' : toPersianDigits(p.score)}</td>
-                          <td className="px-2 py-2">
-                            <HealthBadge p={p} />
-                          </td>
-                          <td className="px-2 py-2">
-                            <div className="flex items-center gap-1">
-                              <Link href={projectHref(p.id)} prefetch aria-label={`صفحهٔ ${p.name}`} title="صفحهٔ پروژه" className="grid size-7 place-items-center rounded-lg text-accent hover:bg-accent-soft">
-                                <FolderOpen className="size-4" aria-hidden />
-                              </Link>
-                              {p.driveUrl ? (
-                                <a href={p.driveUrl} target="_blank" rel="noreferrer" aria-label={`پوشهٔ درایو ${p.name}`} title="پوشهٔ درایو" className="grid size-7 place-items-center rounded-lg text-muted hover:bg-accent-soft hover:text-accent">
-                                  <ExternalLink className="size-4" aria-hidden />
-                                </a>
-                              ) : null}
-                            </div>
-                          </td>
+                <ProjectSortableRoot items={allProjects} enabled={canDragProjects} onReorder={reorderProjects}>
+                  <div className="relative overflow-x-auto rounded-2xl border border-line" data-testid="dashboard-projects">
+                    <table className="w-full text-[13px]">
+                      <thead>
+                        <tr className="bg-surface-2 text-xs text-muted">
+                          {[
+                            ...(canDragProjects ? [''] : []),
+                            'پروژه',
+                            'مالک',
+                            'مرحله / تراز',
+                            'اقدام باز',
+                            'موعد بعدی',
+                            'امتیاز',
+                            'سلامت',
+                            '',
+                          ].map((h, i) => (
+                            <th key={i} scope="col" className="whitespace-nowrap px-2 py-2 text-start font-semibold">
+                              {h || <span className="sr-only">{i === (canDragProjects ? 8 : 7) ? 'لینک‌ها' : 'جابه‌جایی'}</span>}
+                            </th>
+                          ))}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-line">
+                        {allProjects.map((p) => (
+                          <DashboardProjectRow key={p.id} p={p} projectHref={projectHref} memberName={memberName} showHandle={canDragProjects} />
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </ProjectSortableRoot>
               )}
             </>
           )}

@@ -14,6 +14,7 @@ import { EmptyState } from '../../../src/ui/empty-state';
 import { JalaliInput } from '../../../src/ui/jalali-input';
 import { Badge, Button, cx, Field, PageHeader, Section, Segmented, Stat } from '../../../src/ui/primitives';
 import { useIsMobile } from '../../../src/ui/use-mobile';
+import { projectComboboxOptions } from '../../../src/ui/project-options';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
 const BAR_TONE: Record<string, string> = {
@@ -98,7 +99,7 @@ export default function ReportsPage() {
             clearable
             value={projectId}
             onChange={setProjectId}
-            options={workspace.projects.filter((p) => p.recordStatus === 'active').map((p) => ({ value: p.id, label: p.name }))}
+            options={projectComboboxOptions(workspace.projects, (p) => p.recordStatus === 'active')}
           />
         </Field>
         <Field label="از تاریخ" htmlFor="report-from">

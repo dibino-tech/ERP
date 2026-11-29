@@ -21,6 +21,7 @@
     "src/access.ts",
     "src/dashboard.ts",
     "src/project-domain.ts",
+    "src/project-order.ts",
     "src/workspace-config.ts",
     "src/workspace-schema.ts",
     "lib/auth.ts",

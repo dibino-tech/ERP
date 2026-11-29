@@ -5,6 +5,7 @@
  */
 import { gregorianToJalali, JALALI_MONTHS, getTodayIsoTehran, toPersianDigits } from './jalali';
 import { calculateProjectPriority, getCurrentMilestone, getNextDeadline } from './project-domain';
+import { sortProjectsByOrder } from './project-order';
 import type { ProjectAction, ProjectKeyDocument, ProjectMeeting, ProjectMilestone, ProjectStage } from './project-domain';
 import type { ManualHealth, PortalProject, WeeklyPulse, WorkspacePayload } from './types';
 
@@ -449,7 +450,7 @@ export function buildDashboard(workspace: WorkspacePayload, options: DashboardOp
       (!f.kind || (f.kind === 'none' ? r.kind === null : r.kind === f.kind)),
   );
   const visible = new Set(rows.map((r) => r.id));
-  const projects = active.filter((p) => visible.has(p.id));
+  const projects = sortProjectsByOrder(active.filter((p) => visible.has(p.id)));
 
   rows.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || (a.nextDeadline || '9999').localeCompare(b.nextDeadline || '9999'));
 
