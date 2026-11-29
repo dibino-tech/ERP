@@ -30,7 +30,7 @@ import type { LucideIcon } from 'lucide-react';
 import { identityKeys, refersTo } from '../../../src/access';
 import { buildDashboard, HEALTH_LABELS } from '../../../src/dashboard';
 import type { CapacityRow, ProjectHealth, ProjectRow } from '../../../src/dashboard';
-import { compareProjectOrder, reorderWorkspaceProjects } from '../../../src/project-order';
+import { compareProjectOrder, reorderProjectsInView } from '../../../src/project-order';
 import { formatJalaliHuman, toPersianDigits } from '../../../src/jalali';
 import { ACTION_STATUS_LABELS, MANUAL_HEALTH_LABELS, stageLabel, tarazLabel } from '../../../src/labels';
 import { EmptyState } from '../../../src/ui/empty-state';
@@ -223,9 +223,9 @@ export default function DashboardPage() {
     [d.projects, orderOf],
   );
   const canDragProjects = canEdit && access.scope === 'all';
-  const reorderProjects = (fromId: string, toId: string) => {
+  const reorderProjects = (fromId: string, toId: string, viewIds: string[]) => {
     update((ws) => {
-      ws.projects = reorderWorkspaceProjects(ws.projects, fromId, toId);
+      ws.projects = reorderProjectsInView(ws.projects, viewIds, fromId, toId);
     });
   };
   const projectHref = (id: string, tab?: string) => `/projects/${encodeURIComponent(id)}${tab ? `?tab=${tab}` : ''}`;

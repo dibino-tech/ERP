@@ -75,18 +75,51 @@ export function sortableMoveIds(ids: string[], fromId: string, toId: string): st
   return moveArrayItem(ids, oldIndex, newIndex);
 }
 
-export function reorderWorkspaceProjects(projects: PortalProject[], fromId: string, toId: string): PortalProject[] {
-  if (fromId === toId) return projects;
-  const ordered = sortProjectsByOrder(projects);
-  const fromIndex = ordered.findIndex((p) => p.id === fromId);
-  const toIndex = ordered.findIndex((p) => p.id === toId);
-  if (fromIndex < 0 || toIndex < 0) return projects;
-  const [moved] = ordered.splice(fromIndex, 1);
-  if (!moved) return projects;
-  ordered.splice(toIndex, 0, moved);
-  const orderById = new Map(ordered.map((p, i) => [p.id, i]));
+function applyOrderFromIds(projects: PortalProject[], orderedIds: string[]): PortalProject[] {
+  const orderById = new Map(orderedIds.map((id, i) => [id, i]));
   return projects.map((p) => {
     const next = orderById.get(p.id);
     return next === undefined ? p : { ...p, order: next };
   });
+}
+
+/** جابه‌جایی در کل workspace (همهٔ پروژه‌ها). */
+export function reorderWorkspaceProjects(projects: PortalProject[], fromId: string, toId: string): PortalProject[] {
+  if (fromId === toId) return projects;
+  const ids = sortProjectsByOrder(projects).map((p) => p.id);
+  const oldIndex = ids.indexOf(fromId);
+  const newIndex = ids.indexOf(toId);
+  if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return projects;
+  return applyOrderFromIds(projects, moveArrayItem(ids, oldIndex, newIndex));
+}
+
+/**
+ * جابه‌جایی فقط در فهرست فعلی (مثلاً بعد از فیلتر)، بدون به‌هم‌زدن ترتیب نسبی پروژه‌های بیرون از نما.
+ * `viewIds` همان ترتیب نمایشی فعلی است.
+ */
+export function reorderProjectsInView(
+  projects: PortalProject[],
+  viewIds: string[],
+  fromId: string,
+  toId: string,
+): PortalProject[] {
+  if (fromId === toId || !viewIds.length) return projects;
+  const vi = viewIds.indexOf(fromId);
+  const ti = viewIds.indexOf(toId);
+  if (vi < 0 || ti < 0 || vi === ti) return projects;
+
+  const newViewIds = moveArrayItem(viewIds, vi, ti);
+  const allIds = sortProjectsByOrder(projects).map((p) => p.id);
+  const viewSet = new Set(viewIds);
+  const merged: string[] = [];
+  let inserted = false;
+  for (const id of allIds) {
+    if (!viewSet.has(id)) merged.push(id);
+    else if (!inserted) {
+      merged.push(...newViewIds);
+      inserted = true;
+    }
+  }
+  if (!inserted) merged.push(...newViewIds);
+  return applyOrderFromIds(projects, merged);
 }

@@ -25,7 +25,7 @@ import { calculateProjectPriority, createProjectId } from '../../../src/project-
 import type { PortalProject } from '../../../src/types';
 import { normalizeWorkspacePayload } from '../../../src/workspace-config';
 import { comparePriority, HEALTH_LABELS, nowTehran, PROGRESS_BASIS_LABELS, projectInsight } from '../../../src/dashboard';
-import { nextProjectOrder, reorderWorkspaceProjects, sortProjectsByOrder } from '../../../src/project-order';
+import { nextProjectOrder, reorderProjectsInView, sortProjectsByOrder } from '../../../src/project-order';
 import type { ProjectHealth, ProjectInsight } from '../../../src/dashboard';
 import { Combobox } from '../../../src/ui/combobox';
 import { Dialog } from '../../../src/ui/dialog';
@@ -150,9 +150,9 @@ export default function ProjectsPage() {
   const labelColor = (name: string) => workspace.labels.find((l) => l.name === name)?.color ?? 'orange';
 
   const canDrag = canEdit && sort === 'manual' && access.scope === 'all';
-  const reorder = (fromId: string, toId: string) => {
+  const reorder = (fromId: string, toId: string, viewIds: string[]) => {
     update((ws) => {
-      ws.projects = reorderWorkspaceProjects(ws.projects, fromId, toId);
+      ws.projects = reorderProjectsInView(ws.projects, viewIds, fromId, toId);
     });
   };
 

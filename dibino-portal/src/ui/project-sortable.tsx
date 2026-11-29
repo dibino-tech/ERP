@@ -28,7 +28,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical } from 'lucide-react';
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { cx } from './primitives';
 
 type SortableCtx = {
@@ -145,11 +145,10 @@ function SortableItem({
   });
   const isDropTarget = Boolean(cfg.activeId && cfg.activeId !== id && (cfg.overId === id || isOver));
   const style: CSSProperties = {
-    /* با DragOverlay، اسلات مبدأ نباید دنبال اشاره‌گر حرکت کند. */
-    transform: isDragging ? undefined : CSS.Transform.toString(transform),
+    transform: CSS.Transform.toString(transform),
     transition,
     position: 'relative',
-    zIndex: isDropTarget ? 3 : isDragging ? 1 : undefined,
+    zIndex: isDropTarget ? 3 : isDragging ? 2 : undefined,
   };
   const dragHandle = (
     <button
@@ -169,24 +168,19 @@ function SortableItem({
   );
   const shellClass = cx('w-full rounded-2xl', layout === 'grid' ? 'h-full' : '', isDropTarget && 'ring-2 ring-accent ring-offset-2 ring-offset-surface');
 
-  if (isDragging) {
-    return (
-      <div ref={setNodeRef} style={style} className={shellClass} data-sortable-id={id} data-sortable-dragging>
-        <DropPlacementMask variant="source" />
-      </div>
-    );
-  }
-
   return (
-    <div ref={setNodeRef} style={style} className={shellClass} data-sortable-id={id}>
-      {isDropTarget ? (
-        <div className="relative">
-          <DropPlacementMask variant="target" className="absolute inset-0 z-20" />
-          <div className="pointer-events-none opacity-50">{children({ dragHandle, itemClassName: shellClass })}</div>
-        </div>
-      ) : (
-        children({ dragHandle, itemClassName: shellClass })
-      )}
+    <div ref={setNodeRef} style={style} className={shellClass} data-sortable-id={id} data-sortable-dragging={isDragging || undefined}>
+      {isDragging ? <DropPlacementMask variant="source" className="absolute inset-0 z-20" /> : null}
+      {isDropTarget && !isDragging ? <DropPlacementMask variant="target" className="absolute inset-0 z-20" /> : null}
+      <div
+        className={cx(
+          'relative rounded-2xl',
+          isDragging && 'pointer-events-none invisible',
+          isDropTarget && !isDragging && 'pointer-events-none opacity-50',
+        )}
+      >
+        {children({ dragHandle, itemClassName: shellClass })}
+      </div>
     </div>
   );
 }
@@ -195,9 +189,10 @@ function useSortableDnD<T extends { id: string }>(
   items: T[],
   enabled: boolean,
   layout: 'grid' | 'list',
-  onReorderIds: (fromId: string, toId: string) => void,
+  onReorderIds: (fromId: string, toId: string, viewIds: string[]) => void,
 ) {
   const ids = useMemo(() => items.map((i) => i.id), [items]);
+  const lastOverRef = useRef<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
   const sensors = useSensors(
@@ -219,23 +214,27 @@ function useSortableDnD<T extends { id: string }>(
   }, [enabled]);
 
   const onDragOver = useCallback(({ over }: DragOverEvent) => {
-    setOverId(over?.id != null ? String(over.id) : null);
+    const next = over?.id != null ? String(over.id) : null;
+    lastOverRef.current = next;
+    setOverId(next);
   }, []);
 
   const onDragEnd = useCallback(
     ({ active: a, over }: DragEndEvent) => {
       if (!enabled) {
         clear();
+        lastOverRef.current = null;
         return;
       }
       const fromId = String(a.id);
-      const toId = over?.id != null ? String(over.id) : null;
+      const toId = (over?.id != null ? String(over.id) : null) ?? lastOverRef.current;
       clear();
+      lastOverRef.current = null;
       if (!toId || fromId === toId) return;
       const oldIndex = ids.indexOf(fromId);
       const newIndex = ids.indexOf(toId);
-      if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return;
-      onReorderIds(fromId, toId);
+      if (oldIndex < 0 || newIndex < 0) return;
+      onReorderIds(fromId, toId, ids);
     },
     [clear, enabled, ids, onReorderIds],
   );
@@ -268,7 +267,7 @@ export function ProjectSortableList<T extends { id: string }>({
   items: T[];
   enabled: boolean;
   layout: 'grid' | 'list';
-  onReorder: (fromId: string, toId: string) => void;
+  onReorder: (fromId: string, toId: string, viewIds: string[]) => void;
   renderItem: (item: T, ctx: { dragHandle: ReactNode | null }) => ReactNode;
   listClassName?: string;
   overlayClassName?: string;
@@ -331,7 +330,7 @@ export function ProjectSortableRoot({
 }: {
   items: Array<{ id: string }>;
   enabled: boolean;
-  onReorder: (fromId: string, toId: string) => void;
+  onReorder: (fromId: string, toId: string, viewIds: string[]) => void;
   children: ReactNode;
 }) {
   const dnd = useSortableDnD(items, enabled, 'list', onReorder);
