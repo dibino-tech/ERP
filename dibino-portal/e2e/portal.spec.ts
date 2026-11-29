@@ -231,10 +231,10 @@ test('round 2: reconciled report columns, project list order/attention, empty dr
   await page.getByRole('option', { name: 'پشتیبانی وب‌سایت آوا' }).click();
   await expect(page.getByTestId('report-member-row')).toHaveCount(2);
 
-  // پروژه‌ها (صفحهٔ فهرست): مرتب‌سازی پیش‌فرض با امتیاز، «نیازمند توجه»، پیشرفت «—»
+  // پروژه‌ها (صفحهٔ فهرست): مرتب‌سازی پیش‌فرض ترتیب دستی، «نیازمند توجه»، پیشرفت «—»
   await page.goto('/projects');
   await expect(page.getByTestId('project-card').first()).toContainText('فروشگاه آنلاین نارنج');
-  await expect(page.getByTestId('project-card').nth(1)).toContainText(SECRET_PROJECT);
+  await expect(page.getByTestId('project-card').nth(1)).toContainText('پشتیبانی وب‌سایت آوا');
   await expect(page.getByRole('tab', { name: /نیازمند توجه/ })).toContainText('۳');
   await expect(page.getByTestId('project-card').filter({ hasText: 'بازطراحی داخلی' }).getByTestId('project-progress')).toHaveText('—');
   await expect(page.getByTestId('project-card').filter({ hasText: 'پشتیبانی وب‌سایت آوا' })).toContainText('معوق');

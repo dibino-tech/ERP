@@ -9,6 +9,7 @@ import { formatJalaliHuman, toPersianDigits } from '../../../src/jalali';
 import { stageLabel, tarazLabel } from '../../../src/labels';
 import type { CustomerRecord, PortalProject } from '../../../src/types';
 import { createProjectId } from '../../../src/project-domain';
+import { sortProjectsByOrder } from '../../../src/project-order';
 import { ExcelTable } from '../../../src/ui/excel-table';
 import { Badge, cx, PageHeader, Section } from '../../../src/ui/primitives';
 import { stageTone } from '../../../src/ui/project-helpers';
@@ -54,7 +55,7 @@ export default function CustomersPage() {
     return new Map(workspace.projects.map((p) => [p.id, projectInsight(p, { now })]));
   }, [workspace.projects]);
   const projectsOf = new Map<string, PortalProject[]>();
-  for (const p of [...workspace.projects].sort((a, b) => a.order - b.order)) {
+  for (const p of sortProjectsByOrder(workspace.projects)) {
     if (!p.customerId) continue;
     const list = projectsOf.get(p.customerId) ?? [];
     list.push(p);

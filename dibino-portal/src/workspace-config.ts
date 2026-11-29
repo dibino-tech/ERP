@@ -24,6 +24,7 @@ import {
   repairArray,
 } from './workspace-schema';
 import { getTodayIsoTehran } from './jalali';
+import { ensureProjectOrders } from './project-order';
 
 export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   workspaceName: 'اتاق کار تیم',
@@ -375,12 +376,14 @@ export function normalizeWorkspacePayload(input: unknown): WorkspacePayload {
         .filter((m): m is WorkspaceMember => m !== null && !seenMembers.has(m.id) && Boolean(seenMembers.add(m.id)))
     : [];
 
-  const projects = Array.isArray(raw.projects)
-    ? raw.projects
-        .slice(0, WORKSPACE_LIMITS.projects)
-        .map((p, idx) => normalizeProject(p, idx))
-        .filter((p): p is PortalProject => p !== null)
-    : [];
+  const projects = ensureProjectOrders(
+    Array.isArray(raw.projects)
+      ? raw.projects
+          .slice(0, WORKSPACE_LIMITS.projects)
+          .map((p, idx) => normalizeProject(p, idx))
+          .filter((p): p is PortalProject => p !== null)
+      : [],
+  );
 
   return {
     projects,

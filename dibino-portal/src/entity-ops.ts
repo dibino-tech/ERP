@@ -10,6 +10,7 @@ import { AccessError, isAdmin, mergeScopedWrite, resolveMember, scopeWorkspace }
 import { weekStartOf } from './dashboard';
 import { getTodayIsoTehran } from './jalali';
 import { createProjectId } from './project-domain';
+import { nextProjectOrder } from './project-order';
 import type { ProjectAction } from './project-domain';
 import type { AuthUser, CustomerRecord, PortalProject, WeeklyPulse, WorkspaceMember, WorkspacePayload } from './types';
 import { normalizeWorkspacePayload } from './workspace-config';
@@ -107,8 +108,8 @@ export function applyEntityOp(current: WorkspacePayload, user: AuthUser, op: Ent
         const project = cleanProject({
           ...data,
           id,
-          order: current.projects.length,
-          defaultOrder: current.projects.length,
+          order: nextProjectOrder(current.projects),
+          defaultOrder: nextProjectOrder(current.projects),
           createdAt: now,
           updatedAt: now,
           // تاریخچه از سامانه حذف شده؛ پروژهٔ تازه رویدادی نمی‌سازد (دادهٔ قدیمی دست‌نخورده می‌ماند).

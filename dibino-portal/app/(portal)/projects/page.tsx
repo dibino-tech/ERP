@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -8,7 +8,6 @@ import {
   CalendarClock,
   CircleDot,
   FolderKanban,
-  GripVertical,
   LayoutGrid,
   List,
   ListChecks,
@@ -26,6 +25,7 @@ import { calculateProjectPriority, createProjectId } from '../../../src/project-
 import type { PortalProject } from '../../../src/types';
 import { normalizeWorkspacePayload } from '../../../src/workspace-config';
 import { comparePriority, HEALTH_LABELS, nowTehran, PROGRESS_BASIS_LABELS, projectInsight } from '../../../src/dashboard';
+import { nextProjectOrder, reorderWorkspaceProjects, sortProjectsByOrder } from '../../../src/project-order';
 import type { ProjectHealth, ProjectInsight } from '../../../src/dashboard';
 import { Combobox } from '../../../src/ui/combobox';
 import { Dialog } from '../../../src/ui/dialog';
@@ -33,6 +33,7 @@ import { EmptyState } from '../../../src/ui/empty-state';
 import { applyDraft, newProjectDraft, ProjectFields, useProjectForm } from '../../../src/ui/project-form';
 import { Badge, Button, cx, PageHeader, Segmented } from '../../../src/ui/primitives';
 import { stageTone } from '../../../src/ui/project-helpers';
+import { ProjectSortableList } from '../../../src/ui/project-sortable';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
 type Filter = 'all' | 'active' | 'attention' | 'done' | 'archived';
@@ -55,7 +56,8 @@ function CreateProject({ open, onClose }: { open: boolean; onClose: () => void }
     const customer = workspace.customers.find((c) => c.id === form.draft.customerId);
     const now = new Date().toISOString();
     const base = normalizeWorkspacePayload({ projects: [{ id, name: form.draft.name || 'پروژه', stage: form.draft.stage }] }).projects[0] as PortalProject;
-    const project = applyDraft({ ...base, createdAt: now, order: workspace.projects.length, defaultOrder: workspace.projects.length, tone: (workspace.projects.length % 14) + 1 }, form.draft, customer?.name ?? '');
+    const slot = nextProjectOrder(workspace.projects);
+    const project = applyDraft({ ...base, createdAt: now, order: slot, defaultOrder: slot, tone: (workspace.projects.length % 14) + 1 }, form.draft, customer?.name ?? '');
     update((ws) => {
       ws.projects.push(project);
     });
@@ -92,11 +94,9 @@ export default function ProjectsPage() {
   const [query, setQuery] = useState('');
   const [customer, setCustomer] = useState(() => params.get('customer') ?? '');
   const [stage, setStage] = useState('');
-  // پیش‌فرض: امتیاز اولویت (مثل داشبورد)؛ ترتیب دستی همچنان قابل انتخاب است.
-  const [sort, setSort] = useState<Sort>('priority');
+  const [sort, setSort] = useState<Sort>('manual');
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [creating, setCreating] = useState(() => params.get('new') === '1' && canEdit);
-  const dragId = useRef<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -132,7 +132,7 @@ export default function ProjectsPage() {
     if (stage) out = out.filter((p) => (stage === 'none' ? p.stage === '' : p.stage === stage));
     if (q) out = out.filter((p) => `${p.name} ${p.client} ${p.code} ${memberName(p.owner)} ${p.labels.join(' ')}`.toLowerCase().includes(q));
     const sorted = [...out];
-    if (sort === 'manual') sorted.sort((a, b) => a.order - b.order);
+    if (sort === 'manual') sortProjectsByOrder(sorted);
     if (sort === 'name') sorted.sort((a, b) => a.name.localeCompare(b.name, 'fa'));
     const nextDate = (p: PortalProject) => insights.get(p.id)?.next?.date || '9999';
     if (sort === 'deadline') sorted.sort((a, b) => nextDate(a).localeCompare(nextDate(b)) || a.order - b.order);
@@ -147,22 +147,96 @@ export default function ProjectsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspace.projects, filter, team, customer, stage, query, sort, memberName, insights]);
 
+  const labelColor = (name: string) => workspace.labels.find((l) => l.name === name)?.color ?? 'orange';
+
   const canDrag = canEdit && sort === 'manual' && access.scope === 'all';
-  const drop = (targetId: string) => {
-    const from = dragId.current;
-    dragId.current = null;
-    if (!from || from === targetId) return;
+  const reorder = (fromId: string, toId: string) => {
     update((ws) => {
-      const ordered = [...ws.projects].sort((a, b) => a.order - b.order);
-      const fi = ordered.findIndex((p) => p.id === from);
-      const ti = ordered.findIndex((p) => p.id === targetId);
-      const [moved] = ordered.splice(fi, 1);
-      if (moved) ordered.splice(ti, 0, moved);
-      ordered.forEach((p, i) => (p.order = i));
+      ws.projects = reorderWorkspaceProjects(ws.projects, fromId, toId);
     });
   };
 
-  const labelColor = (name: string) => workspace.labels.find((l) => l.name === name)?.color ?? 'orange';
+  const renderCard = (p: PortalProject, dragHandle: ReactNode | null) => {
+    const score = calculateProjectPriority(p.ratings);
+    const partial = access.partialProjectIds.includes(p.id);
+    const ins = insights.get(p.id);
+    return (
+      <article
+        className={cx('card group relative flex gap-3 p-4 transition-shadow hover:shadow-lg', view === 'grid' ? 'h-full flex-col' : 'flex-col sm:flex-row sm:items-center')}
+        data-testid="project-card"
+      >
+        {dragHandle ? <div className="absolute start-2 top-3 z-[1]">{dragHandle}</div> : null}
+        <div className={cx('flex min-w-0 flex-1 items-start gap-3', dragHandle ? 'ps-9' : undefined)}>
+          <span className="relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-2xl bg-accent-soft text-lg font-extrabold text-accent">
+            {p.logoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={p.logoUrl} alt="" className="size-full object-cover" />
+            ) : (
+              p.initials || p.name.slice(0, 1)
+            )}
+          </span>
+          <div className="min-w-0 flex-1">
+            <span className="flex items-center gap-1.5">
+              {ins ? <HealthDot health={ins.health} manual={ins.healthSource === 'manual'} reasons={ins.attentionReasons.length ? ins.attentionReasons : ins.reasons} /> : null}
+              <Link href={`/projects/${encodeURIComponent(p.id)}`} prefetch className="block truncate text-[15px] font-bold after:absolute after:inset-0 hover:text-accent">
+                {p.name}
+              </Link>
+            </span>
+            <p className="truncate text-xs text-muted">
+              <span dir="ltr">{p.code}</span> · {p.client || 'بدون مشتری'}
+            </p>
+          </div>
+        </div>
+        <div className={cx('flex flex-wrap items-center gap-1.5', view === 'list' && 'sm:w-72')}>
+          <Badge tone={stageTone(p)}>{stageLabel(p.stage)}</Badge>
+          <Badge tone={p.orderStatus ? 'info' : 'neutral'} icon={Receipt}>{tarazLabel(p.orderStatus)}</Badge>
+          <Badge>{departmentOptions(p.department).find((o) => o.value === p.department)?.label ?? p.department}</Badge>
+          {partial ? <Badge tone="info">فقط اقدام‌های من</Badge> : null}
+          {p.labels.slice(0, 3).map((l) => (
+            <span key={l} className="rounded-full px-2 py-0.5 text-xs font-semibold" style={{ background: `color-mix(in srgb, var(--label-${labelColor(l)}, #e87532) 16%, transparent)`, color: `var(--label-${labelColor(l)}, #e87532)` }}>
+              {l}
+            </span>
+          ))}
+        </div>
+        {ins ? (
+          <div className={cx('grid grid-cols-2 gap-2 text-xs', view === 'list' && 'sm:w-80')} data-testid="project-card-stats">
+            <span className="flex items-center gap-1 text-muted">
+              <ListChecks className="size-3.5" aria-hidden />
+              {`${toPersianDigits(ins.openActions)} اقدام باز`}
+              {ins.overdueActions ? <b className="text-danger">{`، ${toPersianDigits(ins.overdueActions)} معوق`}</b> : null}
+            </span>
+            <span className={cx('flex min-w-0 items-center gap-1', ins.next?.overdue ? 'font-semibold text-danger' : 'text-muted')} title={ins.next ? ins.next.title : undefined}>
+              <CalendarClock className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">
+                {ins.next ? `${ins.next.kind === 'final' ? 'ددلاین نهایی' : ins.next.title}${ins.next.date ? `: ${formatJalaliHuman(ins.next.date)}` : ' (بدون تاریخ)'}` : 'بدون موعد ثبت‌شده'}
+              </span>
+            </span>
+          </div>
+        ) : null}
+        <div className={cx('flex items-center gap-3 text-xs text-muted', view === 'list' && 'sm:w-64')}>
+          <div className="min-w-0 flex-1" title={ins?.progressBasis ? PROGRESS_BASIS_LABELS[ins.progressBasis] : 'نه مایلستون دارد نه اقدام؛ مبنایی برای پیشرفت نیست'}>
+            <div className="mb-1 flex justify-between">
+              <span>پیشرفت</span>
+              <span data-testid="project-progress">{ins?.progress === null || ins?.progress === undefined ? '—' : `${toPersianDigits(ins.progress)}٪`}</span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
+              {ins?.progress !== null && ins?.progress !== undefined ? <div className="h-full rounded-full bg-accent" style={{ width: `${ins.progress}%` }} /> : null}
+            </div>
+          </div>
+          <span className="flex items-center gap-1">
+            <UserRound className="size-3.5" aria-hidden />
+            {p.owner ? memberName(p.owner) : 'بدون مالک'}
+          </span>
+          {score !== null ? (
+            <span className="flex items-center gap-1 font-semibold text-accent" title="امتیاز اولویت">
+              <Star className="size-3.5" aria-hidden />
+              {toPersianDigits(score)}
+            </span>
+          ) : null}
+        </div>
+      </article>
+    );
+  };
 
   return (
     <>
@@ -205,11 +279,11 @@ export default function ProjectsPage() {
           <Combobox
             label="مرتب‌سازی"
             value={sort}
-            onChange={(v) => setSort((v || 'priority') as Sort)}
+            onChange={(v) => setSort((v || 'manual') as Sort)}
             options={[
+              { value: 'manual', label: 'ترتیب دستی' },
               { value: 'priority', label: 'امتیاز اولویت' },
               { value: 'deadline', label: 'نزدیک‌ترین موعد' },
-              { value: 'manual', label: 'ترتیب دستی' },
               { value: 'name', label: 'نام پروژه' },
             ]}
           />
@@ -234,94 +308,15 @@ export default function ProjectsPage() {
           />
         </div>
       ) : (
-        <div className={view === 'grid' ? 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3' : 'flex flex-col gap-2'}>
-          {list.map((p) => {
-            const score = calculateProjectPriority(p.ratings);
-            const partial = access.partialProjectIds.includes(p.id);
-            const ins = insights.get(p.id);
-            return (
-              <article
-                key={p.id}
-                draggable={canDrag}
-                onDragStart={() => (dragId.current = p.id)}
-                onDragOver={(e) => canDrag && e.preventDefault()}
-                onDrop={() => drop(p.id)}
-                className={cx('card group relative flex gap-3 p-4 transition-shadow hover:shadow-lg', view === 'grid' ? 'flex-col' : 'flex-col sm:flex-row sm:items-center')}
-                data-testid="project-card"
-              >
-                <div className="flex min-w-0 flex-1 items-start gap-3">
-                  <span className="relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-2xl bg-accent-soft text-lg font-extrabold text-accent">
-                    {p.logoUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={p.logoUrl} alt="" className="size-full object-cover" />
-                    ) : (
-                      p.initials || p.name.slice(0, 1)
-                    )}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      {ins ? <HealthDot health={ins.health} manual={ins.healthSource === 'manual'} reasons={ins.attentionReasons.length ? ins.attentionReasons : ins.reasons} /> : null}
-                      <Link href={`/projects/${encodeURIComponent(p.id)}`} prefetch className="block truncate text-[15px] font-bold after:absolute after:inset-0 hover:text-accent">
-                        {p.name}
-                      </Link>
-                    </span>
-                    <p className="truncate text-xs text-muted">
-                      <span dir="ltr">{p.code}</span> · {p.client || 'بدون مشتری'}
-                    </p>
-                  </div>
-                  {canDrag ? <GripVertical className="size-4 shrink-0 text-muted opacity-0 group-hover:opacity-100" aria-label="جابه‌جایی" /> : null}
-                </div>
-                <div className={cx('flex flex-wrap items-center gap-1.5', view === 'list' && 'sm:w-72')}>
-                  <Badge tone={stageTone(p)}>{stageLabel(p.stage)}</Badge>
-                  <Badge tone={p.orderStatus ? 'info' : 'neutral'} icon={Receipt}>{tarazLabel(p.orderStatus)}</Badge>
-                  <Badge>{departmentOptions(p.department).find((o) => o.value === p.department)?.label ?? p.department}</Badge>
-                  {partial ? <Badge tone="info">فقط اقدام‌های من</Badge> : null}
-                  {p.labels.slice(0, 3).map((l) => (
-                    <span key={l} className="rounded-full px-2 py-0.5 text-xs font-semibold" style={{ background: `color-mix(in srgb, var(--label-${labelColor(l)}, #e87532) 16%, transparent)`, color: `var(--label-${labelColor(l)}, #e87532)` }}>
-                      {l}
-                    </span>
-                  ))}
-                </div>
-                {ins ? (
-                  <div className={cx('grid grid-cols-2 gap-2 text-xs', view === 'list' && 'sm:w-80')} data-testid="project-card-stats">
-                    <span className="flex items-center gap-1 text-muted">
-                      <ListChecks className="size-3.5" aria-hidden />
-                      {`${toPersianDigits(ins.openActions)} اقدام باز`}
-                      {ins.overdueActions ? <b className="text-danger">{`، ${toPersianDigits(ins.overdueActions)} معوق`}</b> : null}
-                    </span>
-                    <span className={cx('flex min-w-0 items-center gap-1', ins.next?.overdue ? 'font-semibold text-danger' : 'text-muted')} title={ins.next ? ins.next.title : undefined}>
-                      <CalendarClock className="size-3.5 shrink-0" aria-hidden />
-                      <span className="truncate">
-                        {ins.next ? `${ins.next.kind === 'final' ? 'ددلاین نهایی' : ins.next.title}${ins.next.date ? `: ${formatJalaliHuman(ins.next.date)}` : ' (بدون تاریخ)'}` : 'بدون موعد ثبت‌شده'}
-                      </span>
-                    </span>
-                  </div>
-                ) : null}
-                <div className={cx('flex items-center gap-3 text-xs text-muted', view === 'list' && 'sm:w-64')}>
-                  <div className="min-w-0 flex-1" title={ins?.progressBasis ? PROGRESS_BASIS_LABELS[ins.progressBasis] : 'نه مایلستون دارد نه اقدام؛ مبنایی برای پیشرفت نیست'}>
-                    <div className="mb-1 flex justify-between">
-                      <span>پیشرفت</span>
-                      <span data-testid="project-progress">{ins?.progress === null || ins?.progress === undefined ? '—' : `${toPersianDigits(ins.progress)}٪`}</span>
-                    </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
-                      {ins?.progress !== null && ins?.progress !== undefined ? <div className="h-full rounded-full bg-accent" style={{ width: `${ins.progress}%` }} /> : null}
-                    </div>
-                  </div>
-                  <span className="flex items-center gap-1">
-                    <UserRound className="size-3.5" aria-hidden />
-                    {p.owner ? memberName(p.owner) : 'بدون مالک'}
-                  </span>
-                  {score !== null ? (
-                    <span className="flex items-center gap-1 font-semibold text-accent" title="امتیاز اولویت">
-                      <Star className="size-3.5" aria-hidden />
-                      {toPersianDigits(score)}
-                    </span>
-                  ) : null}
-                </div>
-              </article>
-            );
-          })}
-        </div>
+        <ProjectSortableList
+          items={list}
+          enabled={canDrag}
+          layout={view}
+          onReorder={reorder}
+          listClassName={view === 'grid' ? 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3' : 'flex flex-col gap-2'}
+          overlayClassName={view === 'grid' ? 'max-w-md' : 'w-full'}
+          renderItem={(p, { dragHandle }) => renderCard(p, dragHandle)}
+        />
       )}
       {creating ? <CreateProject open onClose={() => setCreating(false)} /> : null}
     </>

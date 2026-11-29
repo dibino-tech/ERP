@@ -14,6 +14,7 @@ import { EmptyState } from '../../../src/ui/empty-state';
 import { ExcelTable } from '../../../src/ui/excel-table';
 import { Badge, PageHeader, Section, Segmented } from '../../../src/ui/primitives';
 import { touchProject } from '../../../src/ui/project-helpers';
+import { projectComboboxOptions } from '../../../src/ui/project-options';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
 type When = 'all' | 'overdue' | 'soon' | 'later';
@@ -44,7 +45,7 @@ export default function MilestonesPage() {
   );
 
   const fullProjects = workspace.projects.filter((p) => p.recordStatus === 'active' && !access.partialProjectIds.includes(p.id));
-  const projectOptions = fullProjects.map((p) => ({ value: p.id, label: p.name }));
+  const projectOptions = projectComboboxOptions(fullProjects);
   const projectName = new Map(workspace.projects.map((p) => [p.id, p.name]));
   const gridRows: MilestoneGridRow[] = items.map(({ m, p }) => toGridRow(p.id, m));
   const shownIds = new Set(gridRows.map((r) => r.id));
