@@ -37,7 +37,13 @@ import { EmptyState } from '../../../src/ui/empty-state';
 import { Badge, cx, PageHeader, Section, Segmented, Stat } from '../../../src/ui/primitives';
 import type { Tone } from '../../../src/ui/primitives';
 import { useIsMobile } from '../../../src/ui/use-mobile';
-import { ProjectSortableHandle, ProjectSortableList, ProjectSortableRoot, useProjectSortableItem } from '../../../src/ui/project-sortable';
+import {
+  ProjectSortableHandle,
+  ProjectSortableList,
+  ProjectSortableRoot,
+  useProjectSortableActiveId,
+  useProjectSortableItem,
+} from '../../../src/ui/project-sortable';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
 const HEALTH_TONE: Record<ProjectHealth, Tone> = { critical: 'danger', 'at-risk': 'warn', healthy: 'ok', paused: 'neutral', done: 'info' };
@@ -112,7 +118,9 @@ function DashboardProjectRow({
   memberName: (id: string) => string;
   showHandle: boolean;
 }) {
+  const activeId = useProjectSortableActiveId();
   const sortable = useProjectSortableItem(p.id);
+  const isDropTarget = Boolean(showHandle && activeId && activeId !== p.id && sortable.isOver);
   const rowStyle: CSSProperties | undefined = showHandle
     ? { transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition }
     : undefined;
@@ -120,8 +128,13 @@ function DashboardProjectRow({
     <tr
       ref={showHandle ? sortable.setNodeRef : undefined}
       style={rowStyle}
-      className={cx('hover:bg-accent-soft/50', sortable.isDragging && 'bg-accent-soft/60 shadow-md')}
+      className={cx(
+        'hover:bg-accent-soft/50',
+        sortable.isDragging && 'bg-accent-soft/15 opacity-40 outline-2 -outline-offset-2 outline-dashed outline-accent',
+        isDropTarget && 'bg-accent-soft/35 shadow-[inset_0_0_0_2px_var(--accent)]',
+      )}
       data-testid="dashboard-project-row"
+      title={isDropTarget ? 'رها کنید — اینجا قرار می‌گیرد' : undefined}
     >
       {showHandle ? (
         <td className="w-10 px-1 py-2">

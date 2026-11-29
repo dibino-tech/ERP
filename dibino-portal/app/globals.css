@@ -196,6 +196,22 @@ input[dir='ltr']:placeholder-shown {
   direction: rtl;
 }
 
+@keyframes sortable-drop-pulse {
+  0%,
+  100% {
+    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+    background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  50% {
+    border-color: var(--accent);
+    background-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+}
+
+.sortable-drop-mask {
+  animation: sortable-drop-pulse 1.1s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
