@@ -1,5 +1,13 @@
-import { arrayMove } from '@dnd-kit/sortable';
 import type { PortalProject } from './types';
+
+/** همان منطق @dnd-kit/arrayMove؛ بدون وابستگی به React (برای API و Docker build). */
+function moveArrayItem<T>(array: readonly T[], from: number, to: number): T[] {
+  const next = [...array];
+  const [item] = next.splice(from, 1);
+  if (item === undefined) return next;
+  next.splice(to, 0, item);
+  return next;
+}
 
 /** مرتب‌سازی پایدار پروژه‌ها بر اساس فیلد `order` (و شناسه برای تساوی). */
 export function compareProjectOrder(a: { order: number; id: string }, b: { order: number; id: string }): number {
@@ -64,7 +72,7 @@ export function sortableMoveIds(ids: string[], fromId: string, toId: string): st
   const oldIndex = ids.indexOf(fromId);
   const newIndex = ids.indexOf(toId);
   if (oldIndex < 0 || newIndex < 0) return ids;
-  return arrayMove(ids, oldIndex, newIndex);
+  return moveArrayItem(ids, oldIndex, newIndex);
 }
 
 export function reorderWorkspaceProjects(projects: PortalProject[], fromId: string, toId: string): PortalProject[] {
