@@ -1,3 +1,4 @@
+import { redactMemberSecrets, redactWorkspaceMembers } from '../lib/member-credentials';
 import type { ProjectAction } from './project-domain';
 import type { AuthUser, PortalProject, UserRole, WorkspaceMember, WorkspacePayload } from './types';
 
@@ -119,10 +120,11 @@ export function scopeWorkspace(
   user: AuthUser,
 ): { workspace: WorkspacePayload; access: AccessInfo } {
   const member = resolveMember(user, workspace.members);
+  const publicMember = member ? redactMemberSecrets(member) : null;
   if (isAdmin(user)) {
     return {
-      workspace,
-      access: { scope: 'all', member, fullProjectIds: workspace.projects.map((p) => p.id), partialProjectIds: [] },
+      workspace: redactWorkspaceMembers(workspace),
+      access: { scope: 'all', member: publicMember, fullProjectIds: workspace.projects.map((p) => p.id), partialProjectIds: [] },
     };
   }
   const keys = identityKeys(user, workspace.members);
@@ -141,9 +143,13 @@ export function scopeWorkspace(
   }
   const fullSet = new Set(full);
   return {
-    // پالس‌ها فقط برای پروژه‌های با دسترسی کامل
-    workspace: { ...workspace, projects, pulses: (workspace.pulses ?? []).filter((x) => fullSet.has(x.projectId)) },
-    access: { scope: 'own', member, fullProjectIds: full, partialProjectIds: partial },
+    // پالس‌ها فقط برای پروژه‌های با دسترسی کامل؛ هش رمز هرگز به کلاینت نمی‌رود.
+    workspace: redactWorkspaceMembers({
+      ...workspace,
+      projects,
+      pulses: (workspace.pulses ?? []).filter((x) => fullSet.has(x.projectId)),
+    }),
+    access: { scope: 'own', member: publicMember, fullProjectIds: full, partialProjectIds: partial },
   };
 }
 

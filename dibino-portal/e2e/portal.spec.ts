@@ -474,12 +474,12 @@ test('round 4 mobile: cards everywhere, card editing, no input zoom', async ({ b
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
   }
-  // فیلدها روی موبایل ۱۶px تا iOS هنگام فوکوس زوم نکند (زوم دستی غیرفعال نشده)
+  // فیلدها روی موبایل ۱۶px؛ زوم دستی هم در viewport غیرفعال است
   const sizes = await page.locator('main input:not([type=checkbox])').evaluateAll((els) => els.map((e) => getComputedStyle(e).fontSize));
   expect(sizes.length).toBeGreaterThan(3);
   for (const fs of sizes) expect(fs).toBe('16px');
   const viewport = await page.locator('meta[name=viewport]').getAttribute('content');
-  expect(viewport ?? '').not.toMatch(/user-scalable=no|maximum-scale=1/);
+  expect(viewport ?? '').toMatch(/user-scalable=no|maximum-scale=1/);
   await context.close();
 });
 

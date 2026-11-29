@@ -204,12 +204,13 @@ function normalizeCustomer(raw: unknown): CustomerRecord | null {
 
 function normalizeMember(raw: unknown): WorkspaceMember | null {
   if (!raw || typeof raw !== 'object') return null;
-  const rec = raw as Partial<WorkspaceMember>;
+  const rec = raw as Partial<WorkspaceMember> & { passwordHash?: unknown };
   const id = sanitizePlainText(rec.id, 100);
   const name = sanitizePlainText(rec.name, 100);
   if (!id || !name) return null;
   const cap = rec.weeklyCapacityHours === null || rec.weeklyCapacityHours === undefined || (rec.weeklyCapacityHours as unknown) === '' ? NaN : Number(rec.weeklyCapacityHours);
-  return {
+  const hash = typeof rec.passwordHash === 'string' ? rec.passwordHash.trim() : '';
+  const member: WorkspaceMember = {
     id,
     name,
     username: sanitizePlainText(rec.username, 100),
@@ -220,6 +221,9 @@ function normalizeMember(raw: unknown): WorkspaceMember | null {
     phone: sanitizePlainText(rec.phone, 40),
     accessLevel: rec.accessLevel === 'admin' || rec.accessLevel === 'editor' || rec.accessLevel === 'viewer' ? rec.accessLevel : '',
   };
+  // هش فقط از دادهٔ ذخیره‌شدهٔ معتبر می‌آید؛ مسیر API قبل از نوشتن از نسخهٔ قبلی ادغام می‌کند.
+  if (hash.startsWith('scrypt')) member.passwordHash = hash;
+  return member;
 }
 
 function normalizePulses(value: unknown): WeeklyPulse[] {

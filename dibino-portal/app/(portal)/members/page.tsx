@@ -10,11 +10,13 @@ import { ExcelTable } from '../../../src/ui/excel-table';
 import { Button, Field, PageHeader, Section } from '../../../src/ui/primitives';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
-/** فرم اعضا فقط چهار فیلد دارد؛ بقیهٔ داده‌های عضو (نام کاربری، ظرفیت، تلفن، وضعیت) دست‌نخورده نگه داشته می‌شود. */
+/** ردیف فرم اعضا؛ password فقط برای ارسال است و از سرور برنمی‌گردد. */
 type MemberRow = {
   id: string;
   name: string;
+  username: string;
   email: string;
+  password: string;
   accessLevel: string;
   title: string;
 };
@@ -43,7 +45,16 @@ function OwnProfile({ member }: { member: WorkspaceMember }) {
 
 export default function MembersPage() {
   const { workspace, update, isAdmin, me, canEdit } = useWorkspace();
-  const rows: MemberRow[] = workspace.members.map((m) => ({ id: m.id, name: m.name, email: m.email, accessLevel: m.accessLevel, title: m.title }));
+  const rows: MemberRow[] = workspace.members.map((m) => ({
+    id: m.id,
+    name: m.name,
+    username: m.username,
+    email: m.email,
+    // رمز فقط تا ذخیره در حافظه می‌ماند؛ پاسخ سرور آن را برنمی‌گرداند.
+    password: m.password ?? '',
+    accessLevel: m.accessLevel,
+    title: m.title,
+  }));
   const roleOptions = memberRoleOptions(workspace.members.map((m) => m.title));
 
   return (
@@ -57,12 +68,14 @@ export default function MembersPage() {
               caption="اعضای تیم"
               rows={rows}
               readOnly={!isAdmin}
-              createRow={() => ({ id: createProjectId(), name: '', email: '', accessLevel: '', title: '' })}
+              createRow={() => ({ id: createProjectId(), name: '', username: '', email: '', password: '', accessLevel: '', title: '' })}
               fit
               columns={[
-                { key: 'name', label: 'نام', required: true, fitWidth: '24%' },
-                { key: 'email', label: 'ایمیل', fitWidth: '30%', dir: 'ltr', placeholder: 'ایمیل عضو' },
-                { key: 'accessLevel', label: 'سطح دسترسی', type: 'select', options: ACCESS_LEVEL_OPTIONS, fitWidth: '20%', placeholder: 'طبق حساب ورود' },
+                { key: 'name', label: 'نام', required: true, fitWidth: '16%' },
+                { key: 'username', label: 'نام کاربری', fitWidth: '14%', dir: 'ltr', placeholder: 'برای ورود' },
+                { key: 'email', label: 'ایمیل', fitWidth: '18%', dir: 'ltr', placeholder: 'ایمیل عضو' },
+                { key: 'password', label: 'رمز عبور', type: 'password', fitWidth: '14%', placeholder: 'خالی = بدون تغییر' },
+                { key: 'accessLevel', label: 'سطح دسترسی', type: 'select', options: ACCESS_LEVEL_OPTIONS, fitWidth: '16%', placeholder: 'طبق حساب ورود' },
                 { key: 'title', label: 'نقش', type: 'select', options: roleOptions, placeholder: 'نقش تعیین نشده' },
               ]}
               onChange={(next) =>
@@ -70,9 +83,9 @@ export default function MembersPage() {
                   const before = new Map(ws.members.map((m) => [m.id, m]));
                   ws.members = next.map((r): WorkspaceMember => {
                     const prev = before.get(r.id);
-                    return {
+                    const member: WorkspaceMember = {
                       id: r.id,
-                      username: prev?.username ?? '',
+                      username: (r.username ?? '').trim(),
                       active: prev?.active ?? true,
                       weeklyCapacityHours: prev?.weeklyCapacityHours ?? null,
                       phone: prev?.phone ?? '',
@@ -81,6 +94,9 @@ export default function MembersPage() {
                       accessLevel: toAccessLevel(r.accessLevel ?? ''),
                       title: (r.title ?? '').trim(),
                     };
+                    const password = (r.password ?? '').trim();
+                    if (password) member.password = password;
+                    return member;
                   });
                 })
               }
@@ -89,7 +105,7 @@ export default function MembersPage() {
           <p className="mt-2 flex items-start gap-1.5 text-xs text-muted">
             <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
             {isAdmin
-              ? 'سطح دسترسی روی حساب ورود همان عضو اعمال می‌شود (خالی یعنی طبق حساب ورود). حساب‌هایی که در سرور مدیر سامانه تعریف شده‌اند همیشه مدیر می‌مانند. ساخت حساب ورود و رمز همچنان فقط در تنظیمات سرور است.'
+              ? 'با تعیین نام کاربری و رمز، همان عضو می‌تواند وارد سامانه شود. اگر نام کاربری خالی باشد و رمز بگذارید، ایمیل به‌عنوان نام کاربری استفاده می‌شود. خالی گذاشتن رمز یعنی رمز قبلی عوض نشود. حساب‌های مدیر در تنظیمات سرور همیشه مدیر می‌مانند.'
               : canEdit
                 ? 'ویرایش فهرست فقط برای مدیر سامانه است؛ ایمیل خودتان را در بخش «اطلاعات من» تغییر دهید.'
                 : 'حساب شما فقط اجازهٔ مشاهده دارد.'}

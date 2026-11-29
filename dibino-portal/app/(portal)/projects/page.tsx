@@ -132,7 +132,7 @@ export default function ProjectsPage() {
     if (stage) out = out.filter((p) => (stage === 'none' ? p.stage === '' : p.stage === stage));
     if (q) out = out.filter((p) => `${p.name} ${p.client} ${p.code} ${memberName(p.owner)} ${p.labels.join(' ')}`.toLowerCase().includes(q));
     const sorted = [...out];
-    if (sort === 'manual') sortProjectsByOrder(sorted);
+    if (sort === 'manual') return sortProjectsByOrder(sorted);
     if (sort === 'name') sorted.sort((a, b) => a.name.localeCompare(b.name, 'fa'));
     const nextDate = (p: PortalProject) => insights.get(p.id)?.next?.date || '9999';
     if (sort === 'deadline') sorted.sort((a, b) => nextDate(a).localeCompare(nextDate(b)) || a.order - b.order);

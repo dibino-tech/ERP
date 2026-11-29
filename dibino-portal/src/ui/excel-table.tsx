@@ -14,7 +14,7 @@ import { useIsMobile } from './use-mobile';
 export interface GridColumn<T> {
   key: keyof T & string;
   label: string;
-  type?: 'text' | 'date' | 'datetime' | 'select' | 'url' | 'number' | 'list';
+  type?: 'text' | 'password' | 'date' | 'datetime' | 'select' | 'url' | 'number' | 'list';
   options?: Option[];
   width?: string;
   required?: boolean;
@@ -195,11 +195,13 @@ export function ExcelTable<T extends { id: string }>({
     return (
       <input
         name={fieldName}
+        type={c.type === 'password' ? 'password' : 'text'}
+        autoComplete={c.type === 'password' ? 'new-password' : undefined}
         aria-label={label}
         aria-invalid={invalid || undefined}
         className={inputClass}
-        dir={c.dir ?? (c.type === 'url' ? 'ltr' : undefined)}
-        title={c.dir === 'ltr' && v ? String(v) : undefined}
+        dir={c.dir ?? (c.type === 'url' || c.type === 'password' ? 'ltr' : undefined)}
+        title={c.dir === 'ltr' && v && c.type !== 'password' ? String(v) : undefined}
         inputMode={c.type === 'number' ? 'numeric' : c.type === 'url' ? 'url' : undefined}
         placeholder={isDraft && c === editable[0] ? c.placeholder ?? 'برای افزودن ردیف تایپ کنید…' : c.placeholder}
         value={String(v ?? '')}

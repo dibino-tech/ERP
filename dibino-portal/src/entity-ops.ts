@@ -6,6 +6,12 @@
  * - کاربر غیرمدیر روی «نمای scope‌شدهٔ خودش» تغییر می‌دهد و نتیجه با `mergeScopedWrite`
  *   ادغام می‌شود؛ یعنی دقیقاً همان قواعد دسترسی PUT /api/workspace اعمال می‌شود.
  */
+import {
+  applyMemberCredentials,
+  extractPasswordFromEntity,
+  MemberCredentialError,
+  redactMemberSecrets,
+} from '../lib/member-credentials';
 import { AccessError, isAdmin, mergeScopedWrite, resolveMember, scopeWorkspace } from './access';
 import { weekStartOf } from './dashboard';
 import { getTodayIsoTehran } from './jalali';
@@ -175,20 +181,33 @@ export function applyEntityOp(current: WorkspacePayload, user: AuthUser, op: Ent
       if (op.method !== 'delete' && cap !== undefined && cap !== null && cap !== '' && !(typeof cap === 'number' && cap >= 0 && cap <= 168)) {
         throw new EntityError(422, 'ظرفیت هفتگی باید عددی بین ۰ تا ۱۶۸ ساعت باشد.');
       }
+      const password = extractPasswordFromEntity(data);
+      if (password && !admin) adminOnly('رمز ورود اعضا را تعیین کند');
+      const withPassword = (member: WorkspaceMember, previous: WorkspaceMember[]): WorkspaceMember => {
+        try {
+          const passwords = new Map<string, string>();
+          if (password) passwords.set(member.id, password);
+          return applyMemberCredentials([member], previous, passwords)[0]!;
+        } catch (error) {
+          if (error instanceof MemberCredentialError) throw new EntityError(422, error.message);
+          throw error;
+        }
+      };
       if (op.method === 'create') {
         if (!admin) adminOnly('عضو تازه اضافه کند');
         const id = str(data.id) || createProjectId();
         if (view.members.some((m) => m.id === id)) throw new EntityError(409, 'عضوی با این شناسه وجود دارد.');
         const member = cleanMember({ ...data, id });
         if (!member) invalid('عضو');
-        view.members.push(member);
-        entity = member;
+        const saved = withPassword(member, view.members);
+        view.members.push(saved);
+        entity = redactMemberSecrets(saved);
       } else {
         const i = view.members.findIndex((m) => m.id === op.id);
         if (i < 0) throw notFound('عضو');
         if (op.method === 'delete') {
           if (!admin) adminOnly('عضو را حذف کند');
-          entity = view.members[i];
+          entity = redactMemberSecrets(view.members[i]!);
           view.members.splice(i, 1);
         } else {
           // کاربر غیرمدیر فقط ایمیل/تلفن/ظرفیت خودش را تغییر می‌دهد (نه نام، نقش یا سطح دسترسی).
@@ -205,8 +224,9 @@ export function applyEntityOp(current: WorkspacePayload, user: AuthUser, op: Ent
           }
           const member = cleanMember({ ...view.members[i], ...patch, id: op.id });
           if (!member) invalid('عضو');
-          view.members[i] = member;
-          entity = member;
+          const saved = withPassword(member, view.members.filter((_, idx) => idx !== i));
+          view.members[i] = saved;
+          entity = redactMemberSecrets(saved);
         }
       }
       break;

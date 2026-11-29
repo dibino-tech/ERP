@@ -133,6 +133,52 @@ export function verifyCredentials(username: string, password: string): AuthUser 
   return publicUser(target);
 }
 
+/**
+ * ورود: اول کاربران PORTAL_USERS_JSON، بعد اعضای تیم که در فرم اعضا برایشان رمز تعیین شده.
+ * کاربران env همیشه اولویت دارند.
+ */
+export async function verifyLogin(username: string, password: string): Promise<AuthUser | null> {
+  let envUsers: ConfiguredUser[] = [];
+  try {
+    envUsers = getConfiguredUsers();
+  } catch (error) {
+    // بدون کاربران env، ورود فقط از طریق اعضای تیم ممکن است.
+    if (process.env.PORTAL_USERS_JSON?.trim() && !isDevFallbackEnabled()) throw error;
+  }
+
+  const key = username.trim().toLowerCase();
+  const envTarget = envUsers.find((u) => u.username.toLowerCase() === key);
+  if (envTarget) {
+    let ok = false;
+    if (envTarget.passwordHash) {
+      if (!isPasswordHash(envTarget.passwordHash)) {
+        warnOnce(`hash:${envTarget.username}`, `user "${envTarget.username}" has an invalid passwordHash format.`);
+        return null;
+      }
+      ok = verifyPasswordHash(password, envTarget.passwordHash);
+    } else if (envTarget.password) {
+      warnOnce(
+        `plain:${envTarget.username}`,
+        `user "${envTarget.username}" uses a plain-text password; replace it with passwordHash (npm run hash-password).`,
+      );
+      ok = safeEqual(envTarget.password, password);
+    }
+    return ok ? publicUser(envTarget) : null;
+  }
+
+  const { getWorkspaceRepository } = await import('./storage');
+  const { verifyMemberCredentials } = await import('./member-credentials');
+  try {
+    const ws = await getWorkspaceRepository().read();
+    const memberUser = verifyMemberCredentials(ws.members, username, password);
+    if (memberUser) return memberUser;
+  } catch (error) {
+    console.error('[auth] member credential lookup failed', error);
+  }
+  verifyPasswordHash(password, DUMMY_HASH);
+  return null;
+}
+
 function publicUser(u: AuthUser): AuthUser {
   const out: AuthUser = { username: u.username, displayName: u.displayName, role: u.role, roleLabel: u.roleLabel };
   if (u.memberId) out.memberId = u.memberId;

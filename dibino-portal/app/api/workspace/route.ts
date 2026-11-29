@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { canEdit, getRequestUser } from '../../../lib/auth';
 import { BodyError, isSameOrigin, jsonError, readJsonBody } from '../../../lib/http';
+import {
+  applyMemberCredentials,
+  extractMemberPasswords,
+  MemberCredentialError,
+} from '../../../lib/member-credentials';
 import { getWorkspaceRepository, WorkspaceConflictError } from '../../../lib/storage';
 import { AccessError, effectiveUser, mergeScopedWrite, scopeWorkspace } from '../../../src/access';
 import { normalizeWorkspacePayload } from '../../../src/workspace-config';
@@ -71,11 +76,19 @@ export async function PUT(request: NextRequest) {
   }
 
   try {
+    const passwords = extractMemberPasswords(envelope.workspace);
     const incoming = normalizeWorkspacePayload(envelope.workspace);
+    const current = await repo.read();
+    if (current.revision !== baseRevision) throw new WorkspaceConflictError(current);
+
     let toWrite = incoming;
-    if (user.role !== 'admin') {
-      const current = await repo.read();
-      if (current.revision !== baseRevision) throw new WorkspaceConflictError(current);
+    if (user.role === 'admin') {
+      toWrite = {
+        ...incoming,
+        members: applyMemberCredentials(incoming.members, current.members, passwords),
+      };
+    } else {
+      if (passwords.size > 0) throw new AccessError('فقط مدیر سامانه می‌تواند رمز ورود اعضا را تعیین کند.');
       toWrite = mergeScopedWrite(current, incoming, user);
     }
     const saved = await repo.write(toWrite, baseRevision);
@@ -85,6 +98,7 @@ export async function PUT(request: NextRequest) {
       { headers: { 'Cache-Control': 'no-store', ETag: `"${saved.revision}"` } },
     );
   } catch (error) {
+    if (error instanceof MemberCredentialError) return jsonError(422, error.message);
     if (error instanceof AccessError) return jsonError(403, error.message);
     if (error instanceof WorkspaceConflictError) {
       return NextResponse.json(

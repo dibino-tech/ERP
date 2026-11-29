@@ -3,7 +3,7 @@ import {
   createSessionToken,
   SESSION_COOKIE_NAME,
   SESSION_TTL_SECONDS,
-  verifyCredentials,
+  verifyLogin,
 } from '../../../../lib/auth';
 import { BodyError, getClientIp, isSameOrigin, jsonError, readJsonBody } from '../../../../lib/http';
 import { loginRateLimiter } from '../../../../lib/rate-limit';
@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
 
   let user;
   try {
-    user = verifyCredentials(username, password);
+    user = await verifyLogin(username, password);
   } catch (error) {
     console.error('[auth] login configuration error', error);
     return jsonError(500, 'پیکربندی ورود روی سرور کامل نیست.');

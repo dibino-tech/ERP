@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getRequestUser } from './auth';
 import { BodyError, isSameOrigin, jsonError, readJsonBody } from './http';
+import { redactMemberSecrets } from './member-credentials';
 import { getWorkspaceRepository } from './storage';
 import { effectiveUser } from '../src/access';
 import { applyEntityOp, EntityError, listEntities } from '../src/entity-ops';
 import type { EntityKind, EntityOp } from '../src/entity-ops';
+import type { WorkspaceMember } from '../src/types';
 
 const MAX_ENTITY_BYTES = 512 * 1024;
 const noStore = { 'Cache-Control': 'no-store' };
@@ -20,7 +22,9 @@ export async function entityList(request: NextRequest, kind: EntityKind, project
     const ws = await repo.read();
     const user = effectiveUser(sessionUser, ws.members);
     const filter = projectId ?? request.nextUrl.searchParams.get('projectId') ?? undefined;
-    return NextResponse.json({ items: listEntities(ws, user, kind, filter), revision: ws.revision }, { headers: noStore });
+    const items = listEntities(ws, user, kind, filter);
+    const safe = kind === 'members' ? (items as WorkspaceMember[]).map(redactMemberSecrets) : items;
+    return NextResponse.json({ items: safe, revision: ws.revision }, { headers: noStore });
   } catch (error) {
     if (error instanceof EntityError) return jsonError(error.status, error.message);
     console.error(`[${kind}] list failed`, error);
@@ -36,7 +40,8 @@ export async function entityGet(request: NextRequest, kind: EntityKind, id: stri
     const user = effectiveUser(sessionUser, ws.members);
     const item = (listEntities(ws, user, kind, projectId) as Array<{ id: string }>).find((x) => x.id === id);
     if (!item) return jsonError(404, 'موردی پیدا نشد.');
-    return NextResponse.json({ item, revision: ws.revision }, { headers: noStore });
+    const safe = kind === 'members' ? redactMemberSecrets(item as WorkspaceMember) : item;
+    return NextResponse.json({ item: safe, revision: ws.revision }, { headers: noStore });
   } catch (error) {
     if (error instanceof EntityError) return jsonError(error.status, error.message);
     console.error(`[${kind}] get failed`, error);

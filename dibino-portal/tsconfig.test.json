@@ -25,6 +25,7 @@
     "src/workspace-config.ts",
     "src/workspace-schema.ts",
     "lib/auth.ts",
+    "lib/member-credentials.ts",
     "lib/passwords.ts",
     "lib/rate-limit.ts",
     "lib/session-store.ts",
