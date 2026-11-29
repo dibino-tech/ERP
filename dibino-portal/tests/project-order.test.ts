@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareProjectOrder, ensureProjectOrders, nextProjectOrder, reorderWorkspaceProjects, sortProjectsByOrder } from '../src/project-order';
+import {
+  compareProjectOrder,
+  ensureProjectOrders,
+  nextProjectOrder,
+  reorderProjectsInView,
+  reorderWorkspaceProjects,
+  sortProjectsByOrder,
+} from '../src/project-order';
 import { sortableMoveIds } from '../src/project-order';
 import { normalizeWorkspacePayload } from '../src/workspace-config';
 import type { PortalProject } from '../src/types';
@@ -55,5 +62,15 @@ test('project order: reorderWorkspaceProjects updates all rows', () => {
   assert.deepEqual(
     sortProjectsByOrder(moved).map((p) => p.id),
     ['c', 'a', 'b'],
+  );
+});
+
+test('project order: reorderProjectsInView only reshuffles visible subset', () => {
+  const base = [stub('a', 0), stub('b', 1), stub('c', 2), stub('d', 3)];
+  const view = ['b', 'c'];
+  const moved = reorderProjectsInView(base, view, 'c', 'b');
+  assert.deepEqual(
+    sortProjectsByOrder(moved).map((p) => p.id),
+    ['a', 'c', 'b', 'd'],
   );
 });
