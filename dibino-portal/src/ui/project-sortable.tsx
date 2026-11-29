@@ -3,12 +3,16 @@
 import type { CSSProperties, ReactNode, RefCallback } from 'react';
 import {
   DndContext,
+  type CollisionDetection,
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
   TouchSensor,
   closestCenter,
+  pointerWithin,
+  rectIntersection,
   type DragEndEvent,
+  type DragOverEvent,
   type DragStartEvent,
   type DraggableAttributes,
   useSensor,
@@ -24,16 +28,39 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical } from 'lucide-react';
-import { createContext, useContext, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { cx } from './primitives';
 
 type SortableCtx = {
   layout: 'grid' | 'list';
   enabled: boolean;
   activeId: string | null;
+  overId: string | null;
 };
 
-const SortableConfigContext = createContext<SortableCtx>({ layout: 'list', enabled: false, activeId: null });
+const SortableConfigContext = createContext<SortableCtx>({
+  layout: 'list',
+  enabled: false,
+  activeId: null,
+  overId: null,
+});
+
+/** ماسک/جای خالی ثابت در لیست (هم‌قد کارت تقریبی). */
+const SLOT_MIN_H = 'min-h-[12.5rem]';
+
+const listCollision: CollisionDetection = (args) => {
+  const byPointer = pointerWithin(args);
+  if (byPointer.length) return byPointer;
+  return closestCenter(args);
+};
+
+const gridCollision: CollisionDetection = (args) => {
+  const byPointer = pointerWithin(args);
+  if (byPointer.length) return byPointer;
+  const byRect = rectIntersection(args);
+  if (byRect.length) return byRect;
+  return closestCenter(args);
+};
 
 export function useProjectSortableItem(id: string) {
   const cfg = useContext(SortableConfigContext);
@@ -44,19 +71,24 @@ export function useProjectSortableActiveId(): string | null {
   return useContext(SortableConfigContext).activeId;
 }
 
-function DropPlacementMask({ variant }: { variant: 'source' | 'target' }) {
+export function useProjectSortableOverId(): string | null {
+  return useContext(SortableConfigContext).overId;
+}
+
+function DropPlacementMask({ variant, className }: { variant: 'source' | 'target'; className?: string }) {
   return (
     <div
       className={cx(
-        'sortable-drop-mask pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-[inherit]',
-        'border-2 border-dashed',
-        variant === 'target' ? 'border-accent bg-accent-soft/35' : 'border-accent/50 bg-accent-soft/20',
+        'sortable-drop-mask pointer-events-none flex w-full items-center justify-center rounded-2xl border-2 border-dashed',
+        SLOT_MIN_H,
+        variant === 'target' ? 'border-accent bg-accent-soft/40' : 'border-accent/55 bg-accent-soft/25',
+        className,
       )}
       aria-hidden
     >
       <span
         className={cx(
-          'rounded-full px-3 py-1 text-xs font-bold shadow-sm',
+          'mx-2 rounded-full px-3 py-1 text-center text-xs font-bold shadow-sm',
           variant === 'target' ? 'bg-accent text-on-accent' : 'bg-surface text-accent',
         )}
       >
@@ -82,7 +114,7 @@ export function ProjectSortableHandle({
       type="button"
       ref={setActivatorNodeRef}
       className={cx(
-        'grid size-8 shrink-0 touch-none place-items-center rounded-lg text-muted transition-colors',
+        'relative z-30 grid size-8 shrink-0 touch-none place-items-center rounded-lg text-muted transition-colors',
         'cursor-grab hover:bg-accent-soft hover:text-accent active:cursor-grabbing',
         className,
       )}
@@ -111,18 +143,20 @@ function SortableItem({
     id,
     disabled,
   });
-  const isDropTarget = Boolean(cfg.activeId && cfg.activeId !== id && isOver);
+  const isDropTarget = Boolean(cfg.activeId && cfg.activeId !== id && (cfg.overId === id || isOver));
   const style: CSSProperties = {
-    transform: CSS.Transform.toString(transform),
+    /* با DragOverlay، اسلات مبدأ نباید دنبال اشاره‌گر حرکت کند. */
+    transform: isDragging ? undefined : CSS.Transform.toString(transform),
     transition,
-    zIndex: isDragging ? 1 : isDropTarget ? 2 : undefined,
+    position: 'relative',
+    zIndex: isDropTarget ? 3 : isDragging ? 1 : undefined,
   };
   const dragHandle = (
     <button
       type="button"
       ref={setActivatorNodeRef}
       className={cx(
-        'grid size-8 shrink-0 touch-none place-items-center rounded-lg text-muted transition-colors',
+        'relative z-30 grid size-8 shrink-0 touch-none place-items-center rounded-lg text-muted transition-colors',
         disabled ? 'cursor-not-allowed opacity-40' : 'cursor-grab hover:bg-accent-soft hover:text-accent active:cursor-grabbing',
         isDragging && 'text-accent',
       )}
@@ -133,27 +167,93 @@ function SortableItem({
       <GripVertical className="size-4" aria-hidden />
     </button>
   );
-  const shellClass = cx(
-    'relative rounded-2xl',
-    layout === 'grid' ? 'h-full' : '',
-    isDropTarget && 'ring-2 ring-accent ring-offset-2 ring-offset-surface',
-  );
+  const shellClass = cx('w-full rounded-2xl', layout === 'grid' ? 'h-full' : '', isDropTarget && 'ring-2 ring-accent ring-offset-2 ring-offset-surface');
+
+  if (isDragging) {
+    return (
+      <div ref={setNodeRef} style={style} className={shellClass} data-sortable-id={id} data-sortable-dragging>
+        <DropPlacementMask variant="source" />
+      </div>
+    );
+  }
+
   return (
     <div ref={setNodeRef} style={style} className={shellClass} data-sortable-id={id}>
-      {isDropTarget ? <DropPlacementMask variant="target" /> : null}
-      {isDragging ? <DropPlacementMask variant="source" /> : null}
-      <div
-        className={cx(
-          'rounded-[inherit] transition-opacity duration-150',
-          isDragging && 'pointer-events-none opacity-0',
-          isDropTarget && 'opacity-55',
-        )}
-        aria-hidden={isDragging || undefined}
-      >
-        {children({ dragHandle, itemClassName: shellClass })}
-      </div>
+      {isDropTarget ? (
+        <div className="relative">
+          <DropPlacementMask variant="target" className="absolute inset-0 z-20" />
+          <div className="pointer-events-none opacity-50">{children({ dragHandle, itemClassName: shellClass })}</div>
+        </div>
+      ) : (
+        children({ dragHandle, itemClassName: shellClass })
+      )}
     </div>
   );
+}
+
+function useSortableDnD<T extends { id: string }>(
+  items: T[],
+  enabled: boolean,
+  layout: 'grid' | 'list',
+  onReorderIds: (fromId: string, toId: string) => void,
+) {
+  const ids = useMemo(() => items.map((i) => i.id), [items]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const strategy = layout === 'grid' ? rectSortingStrategy : verticalListSortingStrategy;
+  const collision = layout === 'grid' ? gridCollision : listCollision;
+
+  const clear = useCallback(() => {
+    setActiveId(null);
+    setOverId(null);
+  }, []);
+
+  const onDragStart = useCallback(({ active: a }: DragStartEvent) => {
+    if (!enabled) return;
+    setActiveId(String(a.id));
+  }, [enabled]);
+
+  const onDragOver = useCallback(({ over }: DragOverEvent) => {
+    setOverId(over?.id != null ? String(over.id) : null);
+  }, []);
+
+  const onDragEnd = useCallback(
+    ({ active: a, over }: DragEndEvent) => {
+      if (!enabled) {
+        clear();
+        return;
+      }
+      const fromId = String(a.id);
+      const toId = over?.id != null ? String(over.id) : null;
+      clear();
+      if (!toId || fromId === toId) return;
+      const oldIndex = ids.indexOf(fromId);
+      const newIndex = ids.indexOf(toId);
+      if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return;
+      onReorderIds(fromId, toId);
+    },
+    [clear, enabled, ids, onReorderIds],
+  );
+
+  return {
+    ids,
+    activeId,
+    overId,
+    sensors,
+    strategy,
+    collision,
+    active: activeId ? items.find((i) => i.id === activeId) : undefined,
+    onDragStart,
+    onDragOver,
+    onDragEnd,
+    onDragCancel: clear,
+    ctx: { layout, enabled, activeId, overId } satisfies SortableCtx,
+  };
 }
 
 export function ProjectSortableList<T extends { id: string }>({
@@ -173,25 +273,7 @@ export function ProjectSortableList<T extends { id: string }>({
   listClassName?: string;
   overlayClassName?: string;
 }) {
-  const ids = useMemo(() => items.map((i) => i.id), [items]);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
-
-  const active = activeId ? items.find((i) => i.id === activeId) : undefined;
-  const strategy = layout === 'grid' ? rectSortingStrategy : verticalListSortingStrategy;
-
-  const clearDrag = () => setActiveId(null);
-  const onDragStart = ({ active: a }: DragStartEvent) => setActiveId(String(a.id));
-  const onDragEnd = ({ active: a, over }: DragEndEvent) => {
-    clearDrag();
-    if (!over || a.id === over.id) return;
-    onReorder(String(a.id), String(over.id));
-  };
-  const onDragCancel = () => clearDrag();
+  const dnd = useSortableDnD(items, enabled, layout, onReorder);
 
   if (!enabled) {
     return (
@@ -204,16 +286,17 @@ export function ProjectSortableList<T extends { id: string }>({
   }
 
   return (
-    <SortableConfigContext.Provider value={{ layout, enabled: true, activeId }}>
+    <SortableConfigContext.Provider value={dnd.ctx}>
       <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        onDragStart={onDragStart}
-        onDragEnd={onDragEnd}
-        onDragCancel={onDragCancel}
+        sensors={dnd.sensors}
+        collisionDetection={dnd.collision}
+        onDragStart={dnd.onDragStart}
+        onDragOver={dnd.onDragOver}
+        onDragEnd={dnd.onDragEnd}
+        onDragCancel={dnd.onDragCancel}
       >
-        <SortableContext items={ids} strategy={strategy}>
-          <div className={listClassName} data-sortable-active={activeId ?? undefined}>
+        <SortableContext items={dnd.ids} strategy={dnd.strategy}>
+          <div className={listClassName} data-sortable-active={dnd.activeId ?? undefined}>
             {items.map((item) => (
               <SortableItem key={item.id} id={item.id} layout={layout}>
                 {({ dragHandle }) => renderItem(item, { dragHandle })}
@@ -221,12 +304,12 @@ export function ProjectSortableList<T extends { id: string }>({
             ))}
           </div>
         </SortableContext>
-        <DragOverlay dropAnimation={{ duration: 220, easing: 'cubic-bezier(0.18, 0.67, 0.28, 1)' }}>
-          {active ? (
-            <div className={cx('cursor-grabbing opacity-95 shadow-xl ring-2 ring-accent/50', overlayClassName)}>
-              {renderItem(active, {
+        <DragOverlay adjustScale={layout === 'grid'} dropAnimation={{ duration: 200, easing: 'ease' }}>
+          {dnd.active ? (
+            <div className={cx('cursor-grabbing shadow-xl ring-2 ring-accent/60', overlayClassName)}>
+              {renderItem(dnd.active, {
                 dragHandle: (
-                  <span className="grid size-8 place-items-center rounded-lg bg-accent text-on-accent">
+                  <span className="relative z-30 grid size-8 place-items-center rounded-lg bg-accent text-on-accent">
                     <GripVertical className="size-4" aria-hidden />
                   </span>
                 ),
@@ -251,33 +334,19 @@ export function ProjectSortableRoot({
   onReorder: (fromId: string, toId: string) => void;
   children: ReactNode;
 }) {
-  const ids = useMemo(() => items.map((i) => i.id), [items]);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
-
-  const clearDrag = () => setActiveId(null);
-  const onDragStart = ({ active: a }: DragStartEvent) => enabled && setActiveId(String(a.id));
-  const onDragEnd = ({ active: a, over }: DragEndEvent) => {
-    clearDrag();
-    if (!enabled || !over || a.id === over.id) return;
-    onReorder(String(a.id), String(over.id));
-  };
-  const onDragCancel = () => clearDrag();
+  const dnd = useSortableDnD(items, enabled, 'list', onReorder);
 
   return (
-    <SortableConfigContext.Provider value={{ layout: 'list', enabled, activeId }}>
+    <SortableConfigContext.Provider value={dnd.ctx}>
       <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        onDragStart={onDragStart}
-        onDragEnd={onDragEnd}
-        onDragCancel={onDragCancel}
+        sensors={dnd.sensors}
+        collisionDetection={dnd.collision}
+        onDragStart={dnd.onDragStart}
+        onDragOver={dnd.onDragOver}
+        onDragEnd={dnd.onDragEnd}
+        onDragCancel={dnd.onDragCancel}
       >
-        <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+        <SortableContext items={dnd.ids} strategy={dnd.strategy}>
           {children}
         </SortableContext>
       </DndContext>

@@ -1,3 +1,4 @@
+import { arrayMove } from '@dnd-kit/sortable';
 import type { PortalProject } from './types';
 
 /** مرتب‌سازی پایدار پروژه‌ها بر اساس فیلد `order` (و شناسه برای تساوی). */
@@ -59,6 +60,13 @@ export function ensureProjectOrders(projects: PortalProject[]): PortalProject[] 
 }
 
 /** جابه‌جایی یک پروژه در فهرست کامل workspace و بازشماره‌گذاری `order`. */
+export function sortableMoveIds(ids: string[], fromId: string, toId: string): string[] {
+  const oldIndex = ids.indexOf(fromId);
+  const newIndex = ids.indexOf(toId);
+  if (oldIndex < 0 || newIndex < 0) return ids;
+  return arrayMove(ids, oldIndex, newIndex);
+}
+
 export function reorderWorkspaceProjects(projects: PortalProject[], fromId: string, toId: string): PortalProject[] {
   if (fromId === toId) return projects;
   const ordered = sortProjectsByOrder(projects);

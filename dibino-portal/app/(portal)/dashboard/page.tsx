@@ -43,6 +43,7 @@ import {
   ProjectSortableRoot,
   useProjectSortableActiveId,
   useProjectSortableItem,
+  useProjectSortableOverId,
 } from '../../../src/ui/project-sortable';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
@@ -120,9 +121,13 @@ function DashboardProjectRow({
 }) {
   const activeId = useProjectSortableActiveId();
   const sortable = useProjectSortableItem(p.id);
-  const isDropTarget = Boolean(showHandle && activeId && activeId !== p.id && sortable.isOver);
+  const overId = useProjectSortableOverId();
+  const isDropTarget = Boolean(showHandle && activeId && activeId !== p.id && (sortable.isOver || overId === p.id));
   const rowStyle: CSSProperties | undefined = showHandle
-    ? { transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition }
+    ? {
+        transform: sortable.isDragging ? undefined : CSS.Transform.toString(sortable.transform),
+        transition: sortable.transition,
+      }
     : undefined;
   return (
     <tr
