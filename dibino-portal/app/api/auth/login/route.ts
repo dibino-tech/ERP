@@ -7,6 +7,9 @@ import {
 } from '../../../../lib/auth';
 import { BodyError, getClientIp, isSameOrigin, jsonError, readJsonBody } from '../../../../lib/http';
 import { loginRateLimiter } from '../../../../lib/rate-limit';
+import { getWorkspaceRepository } from '../../../../lib/storage';
+import { effectiveUser, resolveMember } from '../../../../src/access';
+import { isMemberEmploymentActive } from '../../../../src/hr-domain';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -48,9 +51,23 @@ export async function POST(request: NextRequest) {
     loginRateLimiter.recordFailure(ip, username);
     return jsonError(401, 'نام کاربری یا رمز عبور نادرست است.');
   }
+
+  let responseUser = user;
+  try {
+    const ws = await getWorkspaceRepository().read();
+    const member = resolveMember(user, ws.members);
+    if (user.role !== 'admin' && member && !isMemberEmploymentActive(member)) {
+      const label = member.employmentStatus || 'غیرفعال';
+      return jsonError(403, `حساب همکاری شما در وضعیت «${label}» است و اجازهٔ ورود ندارد.`);
+    }
+    responseUser = effectiveUser(user, ws.members);
+  } catch (error) {
+    console.warn('[auth] workspace check during login skipped', error);
+  }
+
   loginRateLimiter.recordSuccess(ip, username);
 
-  const response = NextResponse.json({ user }, { headers: { 'Cache-Control': 'no-store' } });
+  const response = NextResponse.json({ user: responseUser }, { headers: { 'Cache-Control': 'no-store' } });
   response.cookies.set(SESSION_COOKIE_NAME, createSessionToken(user), {
     httpOnly: true,
     sameSite: 'lax',

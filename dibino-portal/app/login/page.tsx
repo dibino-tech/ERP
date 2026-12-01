@@ -4,22 +4,27 @@ import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { KeyRound, LogIn, ShieldCheck, User } from 'lucide-react';
 import { ApiError, fetchSession, loginRequest, preloadWorkspace } from '../../src/api-client';
+import type { UserRole } from '../../src/types';
 import { ThemeToggleStandalone } from './theme';
 import { Button, Field } from '../../src/ui/primitives';
+
+const defaultLandingForRole = (role?: UserRole): string => (role === 'admin' ? '/dashboard' : '/hr');
 
 function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const next = params.get('next');
-  const target = next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard';
+  const explicitNext = next && next.startsWith('/') && !next.startsWith('//') ? next : null;
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    void fetchSession().then((s) => s.authenticated && router.replace(target));
-  }, [router, target]);
+    void fetchSession().then((s) => {
+      if (s.authenticated) router.replace(explicitNext ?? defaultLandingForRole(s.user?.role));
+    });
+  }, [router, explicitNext]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,10 +38,9 @@ function LoginForm() {
     }
     setBusy(true);
     try {
-      await loginRequest(username.trim(), password);
-      // دادهٔ فضای کاری هم‌زمان با رفتن به صفحهٔ مقصد دریافت می‌شود.
+      const loggedIn = await loginRequest(username.trim(), password);
       preloadWorkspace();
-      router.replace(target);
+      router.replace(explicitNext ?? defaultLandingForRole(loggedIn.role));
     } catch (error) {
       if (error instanceof ApiError) setErrors({ ...error.fields, ...(Object.keys(error.fields).length ? {} : { password: error.message }) });
       else setErrors({ password: 'ارتباط با سرور برقرار نشد.' });
@@ -52,7 +56,7 @@ function LoginForm() {
         </span>
         <div>
           <h1 className="text-xl font-extrabold">ورود به اتاق کار</h1>
-          <p className="text-xs text-muted">پروژه‌ها، اقدام‌ها و گزارش‌های تیم</p>
+          <p className="text-xs text-muted">پروژه‌ها، اقدام‌ها و منابع انسانی تیم</p>
         </div>
       </div>
       <div className="flex flex-col gap-4">

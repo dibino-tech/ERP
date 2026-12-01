@@ -142,12 +142,19 @@ export function scopeWorkspace(
     }
   }
   const fullSet = new Set(full);
+  const meId = member?.id;
   return {
     // پالس‌ها فقط برای پروژه‌های با دسترسی کامل؛ هش رمز هرگز به کلاینت نمی‌رود.
+    // موجودیت‌های HR برای غیرمدیر فقط رکوردهای خودشان.
     workspace: redactWorkspaceMembers({
       ...workspace,
       projects,
       pulses: (workspace.pulses ?? []).filter((x) => fullSet.has(x.projectId)),
+      workDays: meId ? (workspace.workDays ?? []).filter((x) => x.memberId === meId) : [],
+      leaveRequests: meId ? (workspace.leaveRequests ?? []).filter((x) => x.memberId === meId) : [],
+      attendanceCorrections: meId
+        ? (workspace.attendanceCorrections ?? []).filter((x) => x.memberId === meId)
+        : [],
     }),
     access: { scope: 'own', member: publicMember, fullProjectIds: full, partialProjectIds: partial },
   };
@@ -159,7 +166,21 @@ export class AccessError extends Error {
   }
 }
 
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** مقایسهٔ عمیق بدون حساسیت به ترتیب کلیدها (normalize ممکن است ترتیب فیلدها را عوض کند). */
+function same(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== typeof b || a === null || b === null) return a === b;
+  if (typeof a !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((item, i) => same(item, b[i]));
+  }
+  const aRec = a as Record<string, unknown>;
+  const bRec = b as Record<string, unknown>;
+  const keys = Object.keys(aRec);
+  if (keys.length !== Object.keys(bRec).length) return false;
+  return keys.every((key) => Object.prototype.hasOwnProperty.call(bRec, key) && same(aRec[key], bRec[key]));
+}
 
 /** اعضا بدون فیلدهایی که خود کاربر مجاز به تغییرشان است (برای مقایسه). */
 function withoutOwnContact(members: WorkspaceMember[], meId?: string): unknown[] {
@@ -200,9 +221,10 @@ export function mergeScopedWrite(current: WorkspacePayload, incoming: WorkspaceP
     !same(current.settings, incoming.settings) ||
     !same(current.labels, incoming.labels) ||
     !same(current.tabColors, incoming.tabColors) ||
+    !same(current.hrSettings, incoming.hrSettings) ||
     !same(withoutOwnContact(current.members, me?.id), withoutOwnContact(incoming.members, me?.id))
   ) {
-    throw new AccessError('فقط مدیر سامانه می‌تواند تنظیمات، اعضا، برچسب‌ها و رنگ تب‌ها را تغییر دهد.');
+    throw new AccessError('فقط مدیر سامانه می‌تواند تنظیمات، اعضا، برچسب‌ها، رنگ تب‌ها و تنظیمات منابع انسانی را تغییر دهد.');
   }
   // کاربر عادی فقط ظرفیت و اطلاعات تماس خودش را تغییر می‌دهد.
   const members = current.members.map((m) => {
@@ -250,5 +272,63 @@ export function mergeScopedWrite(current: WorkspacePayload, incoming: WorkspaceP
     ...(incoming.pulses ?? []).filter((x) => fullIds.has(x.projectId)),
   ];
 
-  return { ...current, members, projects, customers: Array.from(customerMap.values()), pulses };
+  const meId = me?.id;
+  const mergeOwnHr = <T extends { id: string; memberId: string; status?: string }>(
+    curList: T[],
+    nextList: T[],
+    kind: string,
+    allowStatus: (before: T | undefined, next: T) => boolean,
+  ): T[] => {
+    if (!meId) {
+      if (nextList.some((x) => !curList.some((c) => c.id === x.id && same(c, x)))) {
+        throw new AccessError(`برای ثبت ${kind} باید عضو متناظر داشته باشید.`);
+      }
+      return curList;
+    }
+    const others = curList.filter((x) => x.memberId !== meId);
+    const mineNext = nextList.filter((x) => x.memberId === meId);
+    for (const item of mineNext) {
+      if (item.memberId !== meId) throw new AccessError(`فقط ${kind} خودتان را می‌توانید تغییر دهید.`);
+      const before = curList.find((c) => c.id === item.id);
+      if (!allowStatus(before, item)) throw new AccessError(`تغییر وضعیت این ${kind} برای شما مجاز نیست.`);
+    }
+    // دیگران دست‌نخورده؛ مال خود از ورودی.
+    return [...others, ...mineNext];
+  };
+
+  const workDays = mergeOwnHr(current.workDays ?? [], incoming.workDays ?? [], 'روز کاری', () => true);
+  const leaveRequests = mergeOwnHr(
+    current.leaveRequests ?? [],
+    incoming.leaveRequests ?? [],
+    'مرخصی',
+    (before, next) => {
+      if (!before) return next.status === 'draft' || next.status === 'pending';
+      if (before.status === next.status) return true;
+      if (before.status === 'draft' && (next.status === 'pending' || next.status === 'cancelled')) return true;
+      if (before.status === 'pending' && next.status === 'cancelled') return true;
+      return false;
+    },
+  );
+  const attendanceCorrections = mergeOwnHr(
+    current.attendanceCorrections ?? [],
+    incoming.attendanceCorrections ?? [],
+    'اصلاح تردد',
+    (before, next) => {
+      if (!before) return next.status === 'pending';
+      return before.status === next.status && next.status !== 'approved' && next.status !== 'rejected'
+        ? true
+        : before.status === 'pending' && next.status === 'pending';
+    },
+  );
+
+  return {
+    ...current,
+    members,
+    projects,
+    customers: Array.from(customerMap.values()),
+    pulses,
+    workDays,
+    leaveRequests,
+    attendanceCorrections,
+  };
 }

@@ -33,6 +33,7 @@
     "lib/data-dir.ts",
     "lib/http.ts",
     "src/entity-ops.ts",
+    "src/hr-domain.ts",
     "src/reports.ts",
     "src/labels.ts",
     "src/milestone-grid.ts",

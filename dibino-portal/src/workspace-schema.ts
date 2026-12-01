@@ -21,6 +21,12 @@ export const WORKSPACE_LIMITS = {
   attendees: 100,
   members: 500,
   pulses: 5000,
+  workDays: 20000,
+  leaveRequests: 5000,
+  attendanceCorrections: 5000,
+  attendanceEntries: 40,
+  hrGroupItems: 100,
+  weeklyScheduleDays: 7,
 } as const;
 
 const str = (max: number) => z.string().max(max, { message: `حداکثر ${max} نویسه مجاز است.` });
@@ -191,6 +197,13 @@ export const CustomerSchema = z.object({
   status: z.enum(['active', 'archived']),
 });
 
+export const WeeklyWorkDaySchema = z.object({
+  dayOfWeek: z.number().int().min(0).max(6),
+  enabled: z.boolean(),
+  startTime: str(8),
+  endTime: str(8),
+});
+
 export const MemberSchema = z.object({
   id,
   name: z.string().trim().min(1, { message: 'نام عضو الزامی است.' }).max(100),
@@ -201,6 +214,69 @@ export const MemberSchema = z.object({
   email: str(200).optional(),
   phone: str(40).optional(),
   accessLevel: z.enum(['', 'admin', 'editor', 'viewer']).optional(),
+  department: str(100).optional(),
+  cooperationType: str(100).optional(),
+  employmentStatus: str(100).optional(),
+  startDate: dateLike.optional(),
+  notes: str(2000).optional(),
+  weeklySchedule: z.array(WeeklyWorkDaySchema).max(WORKSPACE_LIMITS.weeklyScheduleDays).optional(),
+});
+
+export const AttendanceEntrySchema = z.object({
+  id,
+  type: z.enum(['check-in', 'check-out']),
+  at: dateLike.refine((v) => v !== '', { message: 'زمان تردد الزامی است.' }),
+});
+
+export const WorkDaySchema = z.object({
+  id,
+  memberId: id,
+  date: dateLike.refine((v) => v !== '', { message: 'تاریخ روز کاری الزامی است.' }),
+  status: z.enum(['open', 'closed', 'incomplete']),
+  entries: z.array(AttendanceEntrySchema).max(WORKSPACE_LIMITS.attendanceEntries),
+  eodReport: str(8000),
+});
+
+export const LeaveRequestSchema = z.object({
+  id,
+  memberId: id,
+  leaveType: str(100).refine((v) => v !== '', { message: 'نوع مرخصی الزامی است.' }),
+  fromDate: dateLike.refine((v) => v !== '', { message: 'تاریخ شروع الزامی است.' }),
+  toDate: dateLike.refine((v) => v !== '', { message: 'تاریخ پایان الزامی است.' }),
+  fromTime: str(8),
+  toTime: str(8),
+  status: z.enum(['draft', 'pending', 'approved', 'rejected', 'cancelled']),
+  memberNote: str(4000),
+  managerNote: str(4000),
+  reviewerId: str(100),
+  reviewedAt: dateLike,
+  createdAt: dateLike,
+  updatedAt: dateLike,
+});
+
+export const AttendanceCorrectionSchema = z.object({
+  id,
+  memberId: id,
+  date: dateLike.refine((v) => v !== '', { message: 'تاریخ اصلاح الزامی است.' }),
+  workDayId: str(100),
+  entryId: str(100),
+  proposedCheckIn: str(40),
+  proposedCheckOut: str(40),
+  description: str(4000).refine((v) => v !== '', { message: 'توضیح اصلاح الزامی است.' }),
+  status: z.enum(['pending', 'approved', 'rejected']),
+  managerNote: str(4000),
+  reviewerId: str(100),
+  reviewedAt: dateLike,
+  createdAt: dateLike,
+  updatedAt: dateLike,
+});
+
+export const HrSettingsSchema = z.object({
+  positions: z.array(str(100)).max(WORKSPACE_LIMITS.hrGroupItems),
+  departments: z.array(str(100)).max(WORKSPACE_LIMITS.hrGroupItems),
+  cooperationTypes: z.array(str(100)).max(WORKSPACE_LIMITS.hrGroupItems),
+  employmentStatuses: z.array(str(100)).max(WORKSPACE_LIMITS.hrGroupItems),
+  leaveTypes: z.array(str(100)).max(WORKSPACE_LIMITS.hrGroupItems),
 });
 
 export const PulseSchema = z.object({
@@ -221,6 +297,10 @@ export const WorkspaceSchema = z.object({
   customers: z.array(CustomerSchema).max(WORKSPACE_LIMITS.customers),
   members: z.array(MemberSchema).max(WORKSPACE_LIMITS.members).optional(),
   pulses: z.array(PulseSchema).max(WORKSPACE_LIMITS.pulses).optional(),
+  workDays: z.array(WorkDaySchema).max(WORKSPACE_LIMITS.workDays).optional(),
+  leaveRequests: z.array(LeaveRequestSchema).max(WORKSPACE_LIMITS.leaveRequests).optional(),
+  attendanceCorrections: z.array(AttendanceCorrectionSchema).max(WORKSPACE_LIMITS.attendanceCorrections).optional(),
+  hrSettings: HrSettingsSchema.optional(),
   labels: z
     .array(z.object({ name: z.string().trim().min(1).max(50), color }))
     .max(WORKSPACE_LIMITS.labels),

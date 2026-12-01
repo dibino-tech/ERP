@@ -1,4 +1,13 @@
 import { nowTehran, projectInsight } from './dashboard';
+import { createDefaultHrSettings } from './hr-domain';
+import type {
+  AttendanceCorrectionRequest,
+  AttendanceEntry,
+  HrSettings,
+  LeaveRequest,
+  WeeklyWorkDay,
+  WorkDay,
+} from './hr-domain';
 import type {
   CustomerRecord,
   ManualHealth,
@@ -14,12 +23,17 @@ import { sanitizeHttpUrl, sanitizeLabelColor, sanitizePlainText } from './saniti
 import {
   ActionSchema,
   AddressSchema,
+  AttendanceCorrectionSchema,
+  AttendanceEntrySchema,
   HistorySchema,
+  LeaveRequestSchema,
   LinkSchema,
   MeetingSchema,
   MilestoneSchema,
   PhaseSchema,
   PulseSchema,
+  WeeklyWorkDaySchema,
+  WorkDaySchema,
   WORKSPACE_LIMITS,
   repairArray,
 } from './workspace-schema';
@@ -77,6 +91,10 @@ export function createEmptyWorkspace(): WorkspacePayload {
     customers: [],
     members: [],
     pulses: [],
+    workDays: [],
+    leaveRequests: [],
+    attendanceCorrections: [],
+    hrSettings: createDefaultHrSettings(),
     labels: [],
     tabColors: { actions: 'orange', meetings: 'copper' },
     settings: { ...DEFAULT_WORKSPACE_SETTINGS },
@@ -210,20 +228,151 @@ function normalizeMember(raw: unknown): WorkspaceMember | null {
   if (!id || !name) return null;
   const cap = rec.weeklyCapacityHours === null || rec.weeklyCapacityHours === undefined || (rec.weeklyCapacityHours as unknown) === '' ? NaN : Number(rec.weeklyCapacityHours);
   const hash = typeof rec.passwordHash === 'string' ? rec.passwordHash.trim() : '';
+  const employmentStatus = sanitizePlainText(rec.employmentStatus, 100) || 'فعال';
+  const weeklySchedule = repairArray(
+    rec.weeklySchedule,
+    WeeklyWorkDaySchema,
+    (r, i) => ({
+      dayOfWeek: Math.min(6, Math.max(0, int(r.dayOfWeek, i))),
+      enabled: r.enabled !== false && r.enabled !== 'false',
+      startTime: txt(r.startTime, 8),
+      endTime: txt(r.endTime, 8),
+    }),
+    WORKSPACE_LIMITS.weeklyScheduleDays,
+  ) as WeeklyWorkDay[];
   const member: WorkspaceMember = {
     id,
     name,
     username: sanitizePlainText(rec.username, 100),
-    active: rec.active !== false,
+    active: rec.active === false || employmentStatus === 'معلق' || employmentStatus === 'خاتمه‌یافته' ? false : true,
     title: sanitizePlainText(rec.title, 100),
     weeklyCapacityHours: Number.isFinite(cap) && cap >= 0 && cap <= 168 ? Math.round(cap * 10) / 10 : null,
     email: sanitizePlainText(rec.email, 200),
     phone: sanitizePlainText(rec.phone, 40),
     accessLevel: rec.accessLevel === 'admin' || rec.accessLevel === 'editor' || rec.accessLevel === 'viewer' ? rec.accessLevel : '',
+    department: sanitizePlainText(rec.department, 100),
+    cooperationType: sanitizePlainText(rec.cooperationType, 100),
+    employmentStatus,
+    startDate: dt(rec.startDate).slice(0, 10),
+    notes: sanitizePlainText(rec.notes, 2000),
+    weeklySchedule,
   };
+  // اگر active صراحتاً false باشد، حفظ می‌شود حتی با وضعیت «فعال».
+  if (rec.active === false) member.active = false;
+  else if (employmentStatus === 'معلق' || employmentStatus === 'خاتمه‌یافته') member.active = false;
+  else if (rec.active === true || rec.active === undefined) member.active = true;
   // هش فقط از دادهٔ ذخیره‌شدهٔ معتبر می‌آید؛ مسیر API قبل از نوشتن از نسخهٔ قبلی ادغام می‌کند.
   if (hash.startsWith('scrypt')) member.passwordHash = hash;
   return member;
+}
+
+function normalizeStringList(value: unknown, maxItems: number, maxLen: number): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of value.slice(0, maxItems)) {
+    const label = sanitizePlainText(item, maxLen);
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    out.push(label);
+  }
+  return out;
+}
+
+function normalizeHrSettings(raw: unknown): HrSettings {
+  const defaults = createDefaultHrSettings();
+  if (!raw || typeof raw !== 'object') return defaults;
+  const rec = raw as Partial<HrSettings>;
+  const orDefault = (list: string[], fallback: string[]) => (list.length ? list : fallback);
+  return {
+    positions: orDefault(normalizeStringList(rec.positions, WORKSPACE_LIMITS.hrGroupItems, 100), defaults.positions),
+    departments: orDefault(normalizeStringList(rec.departments, WORKSPACE_LIMITS.hrGroupItems, 100), defaults.departments),
+    cooperationTypes: orDefault(
+      normalizeStringList(rec.cooperationTypes, WORKSPACE_LIMITS.hrGroupItems, 100),
+      defaults.cooperationTypes,
+    ),
+    employmentStatuses: orDefault(
+      normalizeStringList(rec.employmentStatuses, WORKSPACE_LIMITS.hrGroupItems, 100),
+      defaults.employmentStatuses,
+    ),
+    leaveTypes: orDefault(normalizeStringList(rec.leaveTypes, WORKSPACE_LIMITS.hrGroupItems, 100), defaults.leaveTypes),
+  };
+}
+
+function normalizeWorkDays(value: unknown): WorkDay[] {
+  const seen = new Set<string>();
+  return repairArray(
+    value,
+    WorkDaySchema,
+    (r, i) => ({
+      id: rid(r.id, 'wd', i),
+      memberId: txt(r.memberId, 100),
+      date: dt(r.date).slice(0, 10),
+      status: oneOf(r.status, ['open', 'closed', 'incomplete'] as const, 'open'),
+      entries: repairArray(
+        r.entries,
+        AttendanceEntrySchema,
+        (e, j) => ({
+          id: rid(e.id, 'ent', j),
+          type: oneOf(e.type, ['check-in', 'check-out'] as const, 'check-in'),
+          at: dt(e.at) || String(e.at ?? ''),
+        }),
+        WORKSPACE_LIMITS.attendanceEntries,
+      ) as AttendanceEntry[],
+      eodReport: txt(r.eodReport, 8000),
+    }),
+    WORKSPACE_LIMITS.workDays,
+  ).filter((w) => !seen.has(w.id) && Boolean(seen.add(w.id)));
+}
+
+function normalizeLeaveRequests(value: unknown): LeaveRequest[] {
+  const seen = new Set<string>();
+  return repairArray(
+    value,
+    LeaveRequestSchema,
+    (r, i) => ({
+      id: rid(r.id, 'leave', i),
+      memberId: txt(r.memberId, 100),
+      leaveType: txt(r.leaveType, 100),
+      fromDate: dt(r.fromDate).slice(0, 10),
+      toDate: dt(r.toDate).slice(0, 10),
+      fromTime: txt(r.fromTime, 8),
+      toTime: txt(r.toTime, 8),
+      status: oneOf(r.status, ['draft', 'pending', 'approved', 'rejected', 'cancelled'] as const, 'draft'),
+      memberNote: txt(r.memberNote, 4000),
+      managerNote: txt(r.managerNote, 4000),
+      reviewerId: txt(r.reviewerId, 100),
+      reviewedAt: dt(r.reviewedAt),
+      createdAt: dt(r.createdAt),
+      updatedAt: dt(r.updatedAt),
+    }),
+    WORKSPACE_LIMITS.leaveRequests,
+  ).filter((x) => !seen.has(x.id) && Boolean(seen.add(x.id)));
+}
+
+function normalizeAttendanceCorrections(value: unknown): AttendanceCorrectionRequest[] {
+  const seen = new Set<string>();
+  return repairArray(
+    value,
+    AttendanceCorrectionSchema,
+    (r, i) => ({
+      id: rid(r.id, 'corr', i),
+      memberId: txt(r.memberId, 100),
+      date: dt(r.date).slice(0, 10),
+      workDayId: txt(r.workDayId, 100),
+      entryId: txt(r.entryId, 100),
+      proposedCheckIn: txt(r.proposedCheckIn, 40),
+      proposedCheckOut: txt(r.proposedCheckOut, 40),
+      description: txt(r.description, 4000),
+      status: oneOf(r.status, ['pending', 'approved', 'rejected'] as const, 'pending'),
+      managerNote: txt(r.managerNote, 4000),
+      reviewerId: txt(r.reviewerId, 100),
+      reviewedAt: dt(r.reviewedAt),
+      createdAt: dt(r.createdAt),
+      updatedAt: dt(r.updatedAt),
+    }),
+    WORKSPACE_LIMITS.attendanceCorrections,
+  ).filter((x) => !seen.has(x.id) && Boolean(seen.add(x.id)));
 }
 
 function normalizePulses(value: unknown): WeeklyPulse[] {
@@ -394,6 +543,10 @@ export function normalizeWorkspacePayload(input: unknown): WorkspacePayload {
     customers,
     members,
     pulses: normalizePulses(raw.pulses),
+    workDays: normalizeWorkDays(raw.workDays),
+    leaveRequests: normalizeLeaveRequests(raw.leaveRequests),
+    attendanceCorrections: normalizeAttendanceCorrections(raw.attendanceCorrections),
+    hrSettings: normalizeHrSettings(raw.hrSettings),
     labels,
     tabColors: {
       actions: sanitizeLabelColor(raw.tabColors?.actions ?? 'orange'),
@@ -473,9 +626,19 @@ export function mergeWorkspaces(
       customers: mergeById(base.customers, local.customers, remote.customers, conflicts, 'customer'),
       members: mergeById(base.members ?? [], local.members ?? [], remote.members ?? [], conflicts, 'member'),
       pulses: mergeById(base.pulses ?? [], local.pulses ?? [], remote.pulses ?? [], conflicts, 'pulse'),
+      workDays: mergeById(base.workDays ?? [], local.workDays ?? [], remote.workDays ?? [], conflicts, 'workDay'),
+      leaveRequests: mergeById(base.leaveRequests ?? [], local.leaveRequests ?? [], remote.leaveRequests ?? [], conflicts, 'leave'),
+      attendanceCorrections: mergeById(
+        base.attendanceCorrections ?? [],
+        local.attendanceCorrections ?? [],
+        remote.attendanceCorrections ?? [],
+        conflicts,
+        'correction',
+      ),
       labels,
       tabColors: pick(base.tabColors, local.tabColors, remote.tabColors, 'tabColors'),
       settings: pick(base.settings, local.settings, remote.settings, 'settings'),
+      hrSettings: pick(base.hrSettings, local.hrSettings, remote.hrSettings, 'hrSettings'),
       revision: remote.revision,
     },
     conflicts,

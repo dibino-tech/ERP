@@ -7,7 +7,8 @@ import {
   MemberCredentialError,
 } from '../../../lib/member-credentials';
 import { getWorkspaceRepository, WorkspaceConflictError } from '../../../lib/storage';
-import { AccessError, effectiveUser, mergeScopedWrite, scopeWorkspace } from '../../../src/access';
+import { AccessError, effectiveUser, mergeScopedWrite, resolveMember, scopeWorkspace } from '../../../src/access';
+import { isMemberEmploymentActive } from '../../../src/hr-domain';
 import { normalizeWorkspacePayload } from '../../../src/workspace-config';
 import { validateWorkspace } from '../../../src/workspace-schema';
 
@@ -25,6 +26,10 @@ export async function GET(request: NextRequest) {
   try {
     const repo = getWorkspaceRepository();
     const current = await repo.read();
+    const member = resolveMember(sessionUser, current.members);
+    if (sessionUser.role !== 'admin' && member && !isMemberEmploymentActive(member)) {
+      return jsonError(403, `حساب همکاری شما در وضعیت «${member.employmentStatus || 'غیرفعال'}» است.`);
+    }
     const user = effectiveUser(sessionUser, current.members);
     const etag = `"${current.revision}"`;
     // دریافت دوره‌ای: اگر نسخه همان است، بدن پاسخ فرستاده نمی‌شود.
@@ -50,7 +55,12 @@ export async function PUT(request: NextRequest) {
   // نقش مؤثر از سطح دسترسی تعیین‌شده در فرم اعضا (روی نسخهٔ ذخیره‌شده، نه ورودی کاربر).
   let user = sessionUser;
   try {
-    user = effectiveUser(sessionUser, (await repo.read()).members);
+    const members = (await repo.read()).members;
+    const member = resolveMember(sessionUser, members);
+    if (sessionUser.role !== 'admin' && member && !isMemberEmploymentActive(member)) {
+      return jsonError(403, `حساب همکاری شما در وضعیت «${member.employmentStatus || 'غیرفعال'}» است.`);
+    }
+    user = effectiveUser(sessionUser, members);
   } catch (error) {
     console.error('[workspace] read failed', error);
     return jsonError(502, 'بارگذاری داده‌های فضای کاری ناموفق بود.');

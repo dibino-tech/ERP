@@ -8,6 +8,7 @@ import type { WorkspaceLabel, WorkspaceSettings } from '../../../src/types';
 import { createProjectId } from '../../../src/project-domain';
 import { EmptyState } from '../../../src/ui/empty-state';
 import { ExcelTable } from '../../../src/ui/excel-table';
+import { HrSettingsPanel } from '../../../src/ui/hr/hr-settings-panel';
 import { Button, Field, PageHeader, Section } from '../../../src/ui/primitives';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
@@ -96,8 +97,9 @@ export default function SettingsPage() {
                   .filter((l) => l.name && !seen.has(l.name) && seen.add(l.name));
               })
             }
-          />
-        </Section>
+            />
+          </Section>
+        <HrSettingsPanel />
       </div>
     </>
   );

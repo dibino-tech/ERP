@@ -34,6 +34,7 @@ import { compareProjectOrder, reorderProjectsInView } from '../../../src/project
 import { formatJalaliHuman, toPersianDigits } from '../../../src/jalali';
 import { ACTION_STATUS_LABELS, MANUAL_HEALTH_LABELS, stageLabel, tarazLabel } from '../../../src/labels';
 import { EmptyState } from '../../../src/ui/empty-state';
+import { AttendanceCard } from '../../../src/ui/hr/attendance-card';
 import { Badge, cx, PageHeader, Section, Segmented, Stat } from '../../../src/ui/primitives';
 import type { Tone } from '../../../src/ui/primitives';
 import { useIsMobile } from '../../../src/ui/use-mobile';
@@ -287,6 +288,10 @@ export default function DashboardPage() {
           ) : null
         }
       />
+
+      <div className="mb-4">
+        <AttendanceCard compact />
+      </div>
 
       <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4 2xl:grid-cols-8" data-testid="dashboard-kpis">
         {kpis.map((x) => (

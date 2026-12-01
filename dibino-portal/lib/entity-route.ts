@@ -3,7 +3,8 @@ import { getRequestUser } from './auth';
 import { BodyError, isSameOrigin, jsonError, readJsonBody } from './http';
 import { redactMemberSecrets } from './member-credentials';
 import { getWorkspaceRepository } from './storage';
-import { effectiveUser } from '../src/access';
+import { effectiveUser, resolveMember } from '../src/access';
+import { isMemberEmploymentActive } from '../src/hr-domain';
 import { applyEntityOp, EntityError, listEntities } from '../src/entity-ops';
 import type { EntityKind, EntityOp } from '../src/entity-ops';
 import type { WorkspaceMember } from '../src/types';
@@ -20,6 +21,10 @@ export async function entityList(request: NextRequest, kind: EntityKind, project
   try {
     const repo = getWorkspaceRepository();
     const ws = await repo.read();
+    const member = resolveMember(sessionUser, ws.members);
+    if (sessionUser.role !== 'admin' && member && !isMemberEmploymentActive(member)) {
+      return jsonError(403, 'حساب همکاری شما غیرفعال است.');
+    }
     const user = effectiveUser(sessionUser, ws.members);
     const filter = projectId ?? request.nextUrl.searchParams.get('projectId') ?? undefined;
     const items = listEntities(ws, user, kind, filter);
@@ -37,6 +42,10 @@ export async function entityGet(request: NextRequest, kind: EntityKind, id: stri
   if (!sessionUser) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
   try {
     const ws = await getWorkspaceRepository().read();
+    const member = resolveMember(sessionUser, ws.members);
+    if (sessionUser.role !== 'admin' && member && !isMemberEmploymentActive(member)) {
+      return jsonError(403, 'حساب همکاری شما غیرفعال است.');
+    }
     const user = effectiveUser(sessionUser, ws.members);
     const item = (listEntities(ws, user, kind, projectId) as Array<{ id: string }>).find((x) => x.id === id);
     if (!item) return jsonError(404, 'موردی پیدا نشد.');
@@ -73,6 +82,10 @@ export async function entityWrite(request: NextRequest, op: Omit<EntityOp, 'data
   try {
     const repo = getWorkspaceRepository();
     const { saved, result } = await repo.update((current) => {
+      const member = resolveMember(user, current.members);
+      if (user.role !== 'admin' && member && !isMemberEmploymentActive(member)) {
+        throw new EntityError(403, 'حساب همکاری شما غیرفعال است.');
+      }
       const { next, entity } = applyEntityOp(current, effectiveUser(user, current.members), { ...op, data });
       return { next, result: entity };
     });

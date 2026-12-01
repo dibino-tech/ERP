@@ -14,8 +14,13 @@ async function login(page: Page, username: string) {
   await page.getByLabel('نام کاربری').fill(user.username);
   await page.getByLabel('رمز عبور').fill(user.password);
   await page.getByRole('button', { name: 'ورود' }).click();
-  await page.waitForURL('**/dashboard');
-  await expect(page.getByTestId('dashboard-kpis')).toBeVisible();
+  if (user.role === 'admin') {
+    await page.waitForURL('**/dashboard');
+    await expect(page.getByTestId('dashboard-kpis')).toBeVisible();
+  } else {
+    await page.waitForURL('**/hr');
+    await expect(page.getByTestId('attendance-card')).toBeVisible();
+  }
 }
 
 async function setTheme(page: Page, theme: 'light' | 'dark') {
@@ -150,6 +155,8 @@ test('Excel-like table: typing in the trailing row adds and saves an action', as
 
 test('developer sees a personal dashboard and cannot reach others\' data', async ({ page }) => {
   await login(page, 'sara');
+  await page.goto('/dashboard');
+  await expect(page.getByTestId('dashboard-kpis')).toBeVisible();
   const rows = page.getByTestId('dashboard-project-row');
   await expect(rows).toHaveCount(3);
   await expect(page.getByTestId('dashboard-projects')).not.toContainText(SECRET_PROJECT);
@@ -526,6 +533,8 @@ test.describe('screenshots', () => {
       await shot(page, `desktop-${theme}-milestones-grid`);
       await page.context().clearCookies();
       await login(page, 'sara');
+      await page.goto('/dashboard');
+      await expect(page.getByTestId('dashboard-kpis')).toBeVisible();
       await shot(page, `desktop-${theme}-dashboard-developer`);
     });
     test(`mobile ${theme}`, async ({ browser }) => {

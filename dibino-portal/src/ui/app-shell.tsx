@@ -7,6 +7,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   CalendarRange,
   ChartColumn,
+  Clock,
   Cloud,
   CloudAlert,
   Code2,
@@ -38,6 +39,7 @@ export const NAV: Array<{ href: string; label: string; short: string; icon: Icon
   { href: '/projects', label: 'لیست پروژه‌ها', short: 'پروژه‌ها', icon: FolderKanban, tab: true },
   { href: '/reports', label: 'گزارش‌ها', short: 'گزارش‌ها', icon: ChartColumn, tab: true },
   { href: '/members', label: 'اعضا', short: 'اعضا', icon: UsersRound, tab: true },
+  { href: '/hr', label: 'منابع انسانی', short: 'HR', icon: Clock },
   { href: '/timeline', label: 'زمان‌بندی', short: 'زمان‌بندی', icon: CalendarRange },
   { href: '/milestones', label: 'مایلستون‌ها', short: 'مایلستون', icon: Flag },
   { href: '/customers', label: 'مشتری‌ها', short: 'مشتری‌ها', icon: Users },
@@ -52,6 +54,7 @@ const TEAMS: Array<{ team: string; icon: Icon }> = [
 function titleFor(pathname: string): { label: string; icon: Icon } {
   if (pathname.startsWith('/settings')) return { label: 'تنظیمات', icon: Settings };
   if (pathname.startsWith('/projects/')) return { label: 'جزئیات پروژه', icon: FolderKanban };
+  if (pathname.startsWith('/members/')) return { label: 'پرونده همکار', icon: UsersRound };
   const item = NAV.find((n) => pathname.startsWith(n.href));
   return item ? { label: item.label, icon: item.icon } : { label: 'داشبورد', icon: LayoutDashboard };
 }

@@ -14,6 +14,8 @@ import {
 } from '../lib/member-credentials';
 import { AccessError, isAdmin, mergeScopedWrite, resolveMember, scopeWorkspace } from './access';
 import { weekStartOf } from './dashboard';
+import { applyApprovedCorrectionToWorkDay, nowTehranIsoSeconds } from './hr-domain';
+import type { AttendanceCorrectionRequest, LeaveRequest, WorkDay } from './hr-domain';
 import { getTodayIsoTehran } from './jalali';
 import { createProjectId } from './project-domain';
 import { nextProjectOrder } from './project-order';
@@ -23,7 +25,7 @@ import { normalizeWorkspacePayload } from './workspace-config';
 import { ActionSchema, validateWorkspace } from './workspace-schema';
 import type { ValidationIssue } from './workspace-schema';
 
-export type EntityKind = 'projects' | 'actions' | 'members' | 'customers' | 'pulses';
+export type EntityKind = 'projects' | 'actions' | 'members' | 'customers' | 'pulses' | 'workDays' | 'leaveRequests' | 'attendanceCorrections';
 export type EntityMethod = 'create' | 'update' | 'delete';
 
 export interface EntityOp {
@@ -66,6 +68,15 @@ function cleanCustomer(raw: unknown): CustomerRecord | null {
 }
 function cleanPulse(raw: unknown): WeeklyPulse | null {
   return normalizeWorkspacePayload({ pulses: [raw] }).pulses[0] ?? null;
+}
+function cleanWorkDay(raw: unknown): WorkDay | null {
+  return normalizeWorkspacePayload({ workDays: [raw] }).workDays[0] ?? null;
+}
+function cleanLeave(raw: unknown): LeaveRequest | null {
+  return normalizeWorkspacePayload({ leaveRequests: [raw] }).leaveRequests[0] ?? null;
+}
+function cleanCorrection(raw: unknown): AttendanceCorrectionRequest | null {
+  return normalizeWorkspacePayload({ attendanceCorrections: [raw] }).attendanceCorrections[0] ?? null;
 }
 function cleanAction(raw: Record<string, unknown>): ProjectAction {
   const parsed = ActionSchema.safeParse({
@@ -312,6 +323,176 @@ export function applyEntityOp(current: WorkspacePayload, user: AuthUser, op: Ent
       }
       break;
     }
+    case 'workDays': {
+      const me = resolveMember(user, current.members);
+      view.workDays ??= [];
+      if (op.method === 'create') {
+        const memberId = admin && str(data.memberId) ? str(data.memberId) : me?.id ?? '';
+        if (!memberId) throw new EntityError(403, 'برای ثبت حضور باید عضو متناظر داشته باشید.');
+        if (!admin && me && memberId !== me.id) adminOnly('تردد دیگران را ثبت کند');
+        const id = str(data.id) || createProjectId();
+        if (current.workDays.some((x) => x.id === id)) throw new EntityError(409, 'روز کاری با این شناسه وجود دارد.');
+        const status = str(data.status) || 'open';
+        const eodReport = str(data.eodReport);
+        if (status === 'closed' && !eodReport) throw new EntityError(422, 'بستن روز کاری بدون گزارش پایان روز مجاز نیست.');
+        const workDay = cleanWorkDay({ ...data, id, memberId, status, eodReport });
+        if (!workDay) invalid('روز کاری');
+        view.workDays.push(workDay);
+        entity = workDay;
+      } else {
+        const i = view.workDays.findIndex((x) => x.id === op.id);
+        if (i < 0) throw notFound('روز کاری');
+        const cur = view.workDays[i]!;
+        if (!admin && (!me || cur.memberId !== me.id)) adminOnly('تردد دیگران را تغییر دهد');
+        if (op.method === 'delete') {
+          entity = cur;
+          view.workDays.splice(i, 1);
+        } else {
+          const status = data.status === undefined ? cur.status : str(data.status) || cur.status;
+          const eodReport = data.eodReport === undefined ? cur.eodReport : str(data.eodReport);
+          if (status === 'closed' && !eodReport.trim()) throw new EntityError(422, 'بستن روز کاری بدون گزارش پایان روز مجاز نیست.');
+          const workDay = cleanWorkDay({ ...cur, ...data, id: cur.id, memberId: admin && data.memberId !== undefined ? str(data.memberId) : cur.memberId, status, eodReport });
+          if (!workDay) invalid('روز کاری');
+          view.workDays[i] = workDay;
+          entity = workDay;
+        }
+      }
+      break;
+    }
+    case 'leaveRequests': {
+      const me = resolveMember(user, current.members);
+      view.leaveRequests ??= [];
+      if (op.method === 'create') {
+        const memberId = admin && str(data.memberId) ? str(data.memberId) : me?.id ?? '';
+        if (!memberId) throw new EntityError(403, 'برای ثبت مرخصی باید عضو متناظر داشته باشید.');
+        if (!admin && me && memberId !== me.id) adminOnly('مرخصی دیگران را ثبت کند');
+        const status = str(data.status) || 'pending';
+        if (!admin && status !== 'draft' && status !== 'pending') throw new EntityError(422, 'وضعیت اولیهٔ مرخصی نامعتبر است.');
+        const id = str(data.id) || createProjectId();
+        if (current.leaveRequests.some((x) => x.id === id)) throw new EntityError(409, 'مرخصی با این شناسه وجود دارد.');
+        const leave = cleanLeave({
+          ...data,
+          id,
+          memberId,
+          status,
+          managerNote: '',
+          reviewerId: '',
+          reviewedAt: '',
+          createdAt: now,
+          updatedAt: now,
+        });
+        if (!leave) invalid('مرخصی');
+        view.leaveRequests.push(leave);
+        entity = leave;
+      } else {
+        const i = view.leaveRequests.findIndex((x) => x.id === op.id);
+        if (i < 0) throw notFound('مرخصی');
+        const cur = view.leaveRequests[i]!;
+        if (!admin && (!me || cur.memberId !== me.id)) adminOnly('مرخصی دیگران را تغییر دهد');
+        if (op.method === 'delete') {
+          if (!admin && cur.status !== 'draft') throw new EntityError(403, 'فقط پیش‌نویس مرخصی قابل حذف است.');
+          entity = cur;
+          view.leaveRequests.splice(i, 1);
+        } else {
+          const nextStatus = data.status === undefined ? cur.status : str(data.status) || cur.status;
+          if (!admin) {
+            const ok =
+              (cur.status === nextStatus) ||
+              (cur.status === 'draft' && (nextStatus === 'pending' || nextStatus === 'cancelled')) ||
+              (cur.status === 'pending' && nextStatus === 'cancelled');
+            if (!ok) throw new EntityError(403, 'تغییر این وضعیت مرخصی برای شما مجاز نیست.');
+          } else if (nextStatus === 'rejected' && !str(data.managerNote ?? cur.managerNote)) {
+            throw new EntityError(422, 'برای رد درخواست، نوشتن توضیح مدیریت الزامی است.');
+          }
+          const leave = cleanLeave({
+            ...cur,
+            ...data,
+            id: cur.id,
+            memberId: admin && data.memberId !== undefined ? str(data.memberId) : cur.memberId,
+            status: nextStatus,
+            reviewerId: nextStatus === 'approved' || nextStatus === 'rejected' ? me?.id ?? user.username : cur.reviewerId,
+            reviewedAt: nextStatus === 'approved' || nextStatus === 'rejected' ? nowTehranIsoSeconds() : cur.reviewedAt,
+            updatedAt: now,
+            createdAt: cur.createdAt,
+          });
+          if (!leave) invalid('مرخصی');
+          view.leaveRequests[i] = leave;
+          entity = leave;
+        }
+      }
+      break;
+    }
+    case 'attendanceCorrections': {
+      const me = resolveMember(user, current.members);
+      view.attendanceCorrections ??= [];
+      view.workDays ??= [];
+      if (op.method === 'create') {
+        const memberId = admin && str(data.memberId) ? str(data.memberId) : me?.id ?? '';
+        if (!memberId) throw new EntityError(403, 'برای ثبت اصلاح تردد باید عضو متناظر داشته باشید.');
+        if (!admin && me && memberId !== me.id) adminOnly('اصلاح تردد دیگران را ثبت کند');
+        if (!str(data.description)) throw new EntityError(422, 'توضیح اصلاح تردد الزامی است.');
+        const id = str(data.id) || createProjectId();
+        if (current.attendanceCorrections.some((x) => x.id === id)) throw new EntityError(409, 'درخواست اصلاح با این شناسه وجود دارد.');
+        const corr = cleanCorrection({
+          ...data,
+          id,
+          memberId,
+          status: 'pending',
+          managerNote: '',
+          reviewerId: '',
+          reviewedAt: '',
+          createdAt: now,
+          updatedAt: now,
+        });
+        if (!corr) invalid('اصلاح تردد');
+        view.attendanceCorrections.push(corr);
+        entity = corr;
+      } else {
+        const i = view.attendanceCorrections.findIndex((x) => x.id === op.id);
+        if (i < 0) throw notFound('اصلاح تردد');
+        const cur = view.attendanceCorrections[i]!;
+        if (!admin && (!me || cur.memberId !== me.id)) adminOnly('اصلاح تردد دیگران را تغییر دهد');
+        if (op.method === 'delete') {
+          if (!admin && cur.status !== 'pending') throw new EntityError(403, 'فقط درخواست در انتظار قابل حذف است.');
+          entity = cur;
+          view.attendanceCorrections.splice(i, 1);
+        } else {
+          const nextStatus = data.status === undefined ? cur.status : str(data.status) || cur.status;
+          if (!admin && nextStatus !== cur.status) throw new EntityError(403, 'تأیید/رد اصلاح تردد فقط برای مدیر است.');
+          if (admin && nextStatus === 'rejected' && !str(data.managerNote ?? cur.managerNote)) {
+            throw new EntityError(422, 'برای رد درخواست، نوشتن توضیح مدیریت الزامی است.');
+          }
+          const corr = cleanCorrection({
+            ...cur,
+            ...data,
+            id: cur.id,
+            memberId: cur.memberId,
+            status: nextStatus,
+            reviewerId: nextStatus === 'approved' || nextStatus === 'rejected' ? me?.id ?? user.username : cur.reviewerId,
+            reviewedAt: nextStatus === 'approved' || nextStatus === 'rejected' ? nowTehranIsoSeconds() : cur.reviewedAt,
+            updatedAt: now,
+            createdAt: cur.createdAt,
+          });
+          if (!corr) invalid('اصلاح تردد');
+          view.attendanceCorrections[i] = corr;
+          if (admin && nextStatus === 'approved' && cur.status !== 'approved') {
+            const wdIdx = view.workDays.findIndex(
+              (w) => (corr.workDayId && w.id === corr.workDayId) || (w.memberId === corr.memberId && w.date === corr.date),
+            );
+            const nextWd = applyApprovedCorrectionToWorkDay(
+              wdIdx >= 0 ? view.workDays[wdIdx] : undefined,
+              corr,
+              nowTehranIsoSeconds(),
+              createProjectId,
+            );
+            if (wdIdx >= 0) view.workDays[wdIdx] = nextWd;
+            else view.workDays.push(nextWd);
+          }
+          entity = corr;
+        }
+      }
+      break;
+    }
     default:
       throw new EntityError(400, 'نوع موجودیت نامعتبر است.');
   }
@@ -345,6 +526,12 @@ export function listEntities(workspace: WorkspacePayload, user: AuthUser, kind: 
       if (!p) throw notFound('پروژه');
       return p.actions;
     }
+    case 'workDays':
+      return ws.workDays ?? [];
+    case 'leaveRequests':
+      return ws.leaveRequests ?? [];
+    case 'attendanceCorrections':
+      return ws.attendanceCorrections ?? [];
     default:
       return [];
   }

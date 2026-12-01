@@ -64,3 +64,22 @@ curl -b cookies.txt -X PATCH -H 'content-type: application/json' \
   -d '{"status":"done","completedAt":"2026-11-27"}' \
   https://team.dibino.tech/api/projects/DB-1405-0024/actions/DB-1405-0024-action-1
 ```
+
+## API منابع انسانی (HR)
+
+همهٔ مسیرهای منابع انسانی از همان الگوی اتمیک موجودیت‌ها (`repo.update` + `scopeWorkspace` + `mergeScopedWrite`) پیروی می‌کنند:
+
+| موجودیت | فهرست / ساخت | خواندن / ویرایش / حذف |
+| --- | --- | --- |
+| روز کاری و حضور و غیاب | `GET`/`POST /api/hr/attendance` | `GET`/`PATCH`/`DELETE /api/hr/attendance/{id}` |
+| درخواست اصلاح تردد | `GET`/`POST /api/hr/corrections` | `GET`/`PATCH`/`DELETE /api/hr/corrections/{id}` |
+| درخواست مرخصی | `GET`/`POST /api/hr/leaves` | `GET`/`PATCH`/`DELETE /api/hr/leaves/{id}` |
+
+قواعد کلیدی:
+- کاربر عادی (`editor`/`viewer`) فقط روزهای کاری، درخواست‌های اصلاح تردد و مرخصی‌های خودش را می‌بیند.
+- بستن روز کاری (`status: "closed"`) بدون `eodReport` با خطای `422` رد می‌شود.
+- تأیید/رد مرخصی و اصلاح تردد فقط برای `admin` مجاز است و هنگام رد، `managerNote` اجباری است (`422`).
+- با تأیید درخواست اصلاح تردد (`status: "approved"`)، زمان‌های پیشنهادی به‌صورت اتمیک روی `workDays` همان همکار اعمال می‌شود.
+- تنظیمات منابع انسانی (`hrSettings`) در سند workspace نگهداری می‌شود و تغییر آن فقط برای `admin` مجاز است.
+- کاربرانی که در پروندهٔ منابع انسانی در وضعیت «معلق» یا «خاتمه‌یافته» (یا `active: false`) باشند در ورود و مسیرهای API با کد `403` مسدود می‌شوند.
+- درخواست مرخصی می‌تواند ابتدا با وضعیت `draft` (پیش‌نویس) ذخیره، ویرایش و سپس به `pending` ارسال شود.

@@ -1,4 +1,11 @@
 import type {
+  AttendanceCorrectionRequest,
+  HrSettings,
+  LeaveRequest,
+  WeeklyWorkDay,
+  WorkDay,
+} from './hr-domain';
+import type {
   ProjectAction,
   ProjectAddress,
   ProjectHistoryEvent,
@@ -48,6 +55,13 @@ export interface WorkspaceMember {
   passwordHash?: string;
   /** فقط هنگام ارسال برای تعیین/تغییر رمز؛ هرگز ذخیره نمی‌شود. */
   password?: string;
+  /** فیلدهای منابع انسانی؛ سند قدیمی بدون آن‌ها با مقدار پیش‌فرض نرمال می‌شود. */
+  department: string;
+  cooperationType: string;
+  employmentStatus: string;
+  startDate: string;
+  notes: string;
+  weeklySchedule: WeeklyWorkDay[];
 }
 
 /** سلامت دستی پروژه؛ خالی یعنی «محاسبهٔ خودکار». */
@@ -144,6 +158,14 @@ export interface WorkspacePayload {
   members: WorkspaceMember[];
   /** پالس‌های هفتگی. دادهٔ قدیمی بدون این فیلد با آرایهٔ خالی خوانده می‌شود. */
   pulses: WeeklyPulse[];
+  /** روزهای کاری و تردد. دادهٔ قدیمی بدون این فیلد با آرایهٔ خالی خوانده می‌شود. */
+  workDays: WorkDay[];
+  /** درخواست‌های مرخصی. */
+  leaveRequests: LeaveRequest[];
+  /** درخواست‌های اصلاح تردد. */
+  attendanceCorrections: AttendanceCorrectionRequest[];
+  /** فهرست‌های قابل تنظیم منابع انسانی. */
+  hrSettings: HrSettings;
   labels: WorkspaceLabel[];
   tabColors: TabColors;
   settings: WorkspaceSettings;

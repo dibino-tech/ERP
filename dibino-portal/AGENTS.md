@@ -10,9 +10,13 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # راهنمای پروژه برای توسعه‌دهنده‌ها و ایجنت‌ها
 
+## ریشهٔ مخزن
+
+- کل اپ داخل `dibino-portal/` است. ویژگی جدید (مثل HR) را همین‌جا ادغام کنید؛ پوشهٔ موازی در ریشهٔ مخزن (`dibino-portal-hr-complete/` و مشابه) نسازید و کپی کامل اپ را commit نکنید.
+
 ## معماری
 
-- رابط React است و هر بخش مسیر واقعی Next دارد: `app/(portal)/*` زیر `app/(portal)/layout.tsx` که `WorkspaceProvider` (بارگذاری، ذخیرهٔ debounce‌شده با revision، ادغام سه‌طرفه هنگام 409) و `AppShell` (نوار بالای شیشه‌ای شناور، سایدبار، تب‌بار موبایل) را می‌پیچد.
+- رابط React است و هر بخش مسیر واقعی Next دارد: `app/(portal)/*` تحت `app/(portal)/layout.tsx` که `WorkspaceProvider` (بارگذاری، ذخیرهٔ debounce‌شده با revision، ادغام سه‌طرفه هنگام 409) و `AppShell` (نوار بالای شیشه‌ای شناور، سایدبار، تب‌بار موبایل) را می‌پیچد.
 - سرور: `app/api/workspace` (GET/PUT با revision و 409، برای ورود انبوه)، API موجودیت‌ها (`/api/projects`، `/api/projects/[id]/actions`، `/api/members`، `/api/customers`، `/api/pulses` — منطق خالص در `src/entity-ops.ts`، اجرا داخل `repo.update` با قفل؛ مستندات در `docs/api.md`)، `app/api/dashboard`، `app/api/auth/*`. منطق مشترک در `lib/`.
 - دسترسی: `src/access.ts` (scope خواندن و ادغام امن نوشتن برای غیرمدیر). هر API تازه که داده برمی‌گرداند باید از `scopeWorkspace` رد شود.
 - داده: `src/types.ts`، `src/workspace-config.ts` (normalize/repair/merge)، `src/workspace-schema.ts` (zod + محدودیت‌ها)، `src/dashboard.ts`.

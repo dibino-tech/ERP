@@ -20,6 +20,12 @@ const base = (over: Partial<WorkspaceMember> = {}): WorkspaceMember => ({
   email: 'ali@example.com',
   phone: '',
   accessLevel: 'editor',
+  department: '',
+  cooperationType: '',
+  employmentStatus: 'فعال',
+  startDate: '',
+  notes: '',
+  weeklySchedule: [],
   ...over,
 });
 
