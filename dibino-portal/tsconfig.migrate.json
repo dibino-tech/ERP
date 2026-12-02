@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "lib": ["ES2022"],
+    "outDir": ".migrate-dist",
+    "rootDir": ".",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": false
+  },
+  "include": [
+    "src/**/*.ts",
+    "lib/data-dir.ts",
+    "lib/mongo-client.ts",
+    "lib/mongo-storage.ts",
+    "lib/mongo-migration.ts",
+    "lib/workspace-repository.ts",
+    "scripts/migrate-file-to-mongo.ts"
+  ],
+  "exclude": [
+    "src/ui/**",
+    "src/api-client.ts"
+  ]
+}

@@ -4,6 +4,7 @@ out/
 dist/
 data/
 .test-dist/
+.migrate-dist/
 .env
 .env.*
 !.env.local.example

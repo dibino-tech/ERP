@@ -3,28 +3,15 @@ import path from 'node:path';
 import type { WorkspacePayload } from '../src/types';
 import { createEmptyWorkspace, normalizeWorkspacePayload } from '../src/workspace-config';
 import { getDataDir } from './data-dir';
+import { MongoWorkspaceRepository } from './mongo-storage';
+import {
+  WorkspaceConflictError,
+  resolveStorageMode,
+  type WorkspaceRepository,
+} from './workspace-repository';
 
-/** نسخهٔ سرور با نسخه‌ای که کاربر رویش کار می‌کرد یکی نیست. */
-export class WorkspaceConflictError extends Error {
-  constructor(readonly current: WorkspacePayload) {
-    super('WORKSPACE_CONFLICT');
-  }
-}
-
-export interface WorkspaceRepository {
-  readonly mode: 'file' | 'remote-api';
-  read(): Promise<WorkspacePayload>;
-  /**
-   * فقط وقتی می‌نویسد که revision فعلی برابر expectedRevision باشد؛
-   * در غیر این صورت WorkspaceConflictError می‌دهد. revision ذخیره‌شده یکی بالا می‌رود.
-   */
-  write(payload: WorkspacePayload, expectedRevision: number): Promise<WorkspacePayload>;
-  /**
-   * تغییر اتمیک: آخرین نسخه را می‌خواند، mutator را رویش اجرا می‌کند و با revision همان نسخه می‌نویسد.
-   * چون تغییر روی آخرین نسخه اعمال می‌شود، ویرایش هم‌زمان دو موجودیت متفاوت به 409 نمی‌خورد.
-   */
-  update<R>(mutator: (current: WorkspacePayload) => { next: WorkspacePayload; result: R }): Promise<{ saved: WorkspacePayload; result: R }>;
-}
+export { WorkspaceConflictError, resolveStorageMode };
+export type { WorkspaceRepository, StorageMode } from './workspace-repository';
 
 /** قفل درون‌فرایندی تا «خواندن، مقایسه، نوشتن» اتمیک باشد. */
 let fileLock: Promise<unknown> = Promise.resolve();
@@ -148,11 +135,17 @@ class RemoteApiWorkspaceRepository implements WorkspaceRepository {
 }
 
 export function getWorkspaceRepository(): WorkspaceRepository {
-  const mode = process.env.STORAGE_MODE?.trim();
-  const remoteUrl = process.env.WORKSPACE_API_URL?.trim();
+  const mode = resolveStorageMode();
   if (mode === 'remote-api') {
+    const remoteUrl = process.env.WORKSPACE_API_URL?.trim();
     if (!remoteUrl) throw new Error('STORAGE_MODE=remote-api requires WORKSPACE_API_URL.');
     return new RemoteApiWorkspaceRepository(remoteUrl, process.env.WORKSPACE_API_TOKEN?.trim() || '');
+  }
+  if (mode === 'mongo') {
+    if (!process.env.MONGODB_URI?.trim()) {
+      throw new Error('STORAGE_MODE=mongo requires MONGODB_URI.');
+    }
+    return new MongoWorkspaceRepository();
   }
   return new FileWorkspaceRepository();
 }

@@ -5,7 +5,14 @@ const config = [
   ...nextCoreWebVitals,
   ...nextTypescript,
   {
-    ignores: ['.next/**', '.test-dist/**', 'data/**', 'node_modules/**', 'scripts/**'],
+    ignores: [
+      '.next/**',
+      '.migrate-dist/**',
+      '.test-dist/**',
+      'data/**',
+      'node_modules/**',
+      'scripts/**',
+    ],
   },
   {
     rules: {

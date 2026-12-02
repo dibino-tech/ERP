@@ -36,7 +36,9 @@ npm run dev                           # http://127.0.0.1:3000
 | `AUTH_SESSION_SECRET` | الزامی در production؛ حداقل ۱۶ و ترجیحاً ۳۲+ کاراکتر تصادفی. |
 | `PORTAL_USERS_JSON` | آرایهٔ کاربران: `[{"username":"ali","displayName":"علی","role":"admin","passwordHash":"scrypt:..."}]`. نقش‌ها: `admin`، `editor`، `viewer`. فیلد `password` (متن ساده) هنوز پشتیبانی می‌شود ولی هشدار می‌دهد. فیلد اختیاری `memberId` کاربر را به عضو تیم (`members[].id`) وصل می‌کند؛ بدون آن، تطبیق با نام کاربری یا نام نمایشی عضو انجام می‌شود. |
 | `AUTH_DEV_FALLBACK` | فقط برای توسعهٔ محلی: با `1` و بدون `PORTAL_USERS_JSON` یک کاربر admin موقت ساخته می‌شود. در production هیچ‌وقت فعال نمی‌شود. |
-| `STORAGE_MODE` | `file` (پیش‌فرض) یا `remote-api`. |
+| `STORAGE_MODE` | `file` (پیش‌فرض)، `mongo` یا `remote-api`. |
+| `STORAGE_DRIVER` | مستعار برای `file` / `mongo` اگر `STORAGE_MODE` خالی باشد (`STORAGE_MODE` اولویت دارد). |
+| `MONGODB_URI` / `MONGODB_DB` | برای `STORAGE_MODE=mongo`؛ پیش‌فرض نام پایگاه: `dibino_portal`. |
 | `DATA_DIR` | پوشهٔ داده در حالت file (پیش‌فرض `./data`). در Docker روی volume بگذارید. |
 | `WORKSPACE_API_URL` / `WORKSPACE_API_TOKEN` | برای حالت `remote-api`. |
 | `WORKSPACE_MAX_BYTES` | سقف حجم بدنهٔ PUT (پیش‌فرض ۵ مگابایت). |
@@ -60,6 +62,13 @@ npm run dev                           # http://127.0.0.1:3000
 - `PUT /api/workspace` با بدنهٔ `{ workspace, baseRevision }`. اگر `baseRevision` با نسخهٔ فعلی سرور برابر نباشد، پاسخ `409` با `{ code: "conflict", workspace }` برمی‌گردد. کلاینت تغییرات خودش را با نسخهٔ سرور ادغام می‌کند (سه‌طرفه، در سطح هر پروژه/مشتری/برچسب) و دوباره ذخیره می‌کند.
 - داده قبل از ذخیره با schema (zod) اعتبارسنجی می‌شود؛ دادهٔ نامعتبر `422` می‌گیرد. محدودیت تعداد آیتم‌ها در `src/workspace-schema.ts` (`WORKSPACE_LIMITS`) است.
 - حالت file با قفل و نوشتن اتمی (فایل موقت + rename) کار می‌کند و نشست‌های خارج‌شده را در `DATA_DIR/revoked-sessions.json` نگه می‌دارد.
+
+### MongoDB (`mongo`)
+
+- Workspace در collection `workspaces` با `_id` پیش‌فرض `default` و revision خوش‌بینانه (CAS اتمیک روی یک سند).
+- اسکریپت انتقال از فایل: `npm run migrate:mongo` (اختیاری: `--dry-run`، `--force`). نیاز به `MONGODB_URI` و فایل `DATA_DIR/workspace.json`.
+- **replica set:** ثبت migration داخل transaction است؛ برای `migrate:mongo` به MongoDB با replica set (حتی تک‌گره) نیاز است، مثلاً `mongodb://localhost:27017/?replicaSet=rs0`.
+- اجرای دوباره با همان فایل منبع no-op است؛ اگر revision Mongo جدیدتر از فایل باشد، بدون `--force` متوقف می‌شود.
 
 ### قرارداد `remote-api`
 
