@@ -1,12 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { NextRequest } from 'next/server';
+import { setupMongoTestEnv, stopMongoTestReplSet, teardownMongoTestEnv } from './mongo-test-helper';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-entity-'));
-process.env.DATA_DIR = tmp;
 process.env.AUTH_SESSION_SECRET = 'entity-test-secret-0123456789abcdef-0123456789';
 process.env.PORTAL_USERS_JSON = JSON.stringify([
   { username: 'ad', password: 'ad-pass-1', role: 'admin' },
@@ -24,6 +20,15 @@ const actions = require('../app/api/projects/[id]/actions/route') as typeof impo
 const action = require('../app/api/projects/[id]/actions/[actionId]/route') as typeof import('../app/api/projects/[id]/actions/[actionId]/route');
 const members = require('../app/api/members/route') as typeof import('../app/api/members/route');
 const customers = require('../app/api/customers/route') as typeof import('../app/api/customers/route');
+
+test.before(async () => {
+  await setupMongoTestEnv('portal_entity');
+});
+
+test.after(async () => {
+  await teardownMongoTestEnv();
+  await stopMongoTestReplSet();
+});
 
 const BASE = 'http://portal.test';
 const req = (url: string, init: { method?: string; body?: unknown; cookie?: string; headers?: Record<string, string> } = {}) =>

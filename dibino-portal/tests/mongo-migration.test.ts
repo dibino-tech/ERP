@@ -13,6 +13,7 @@ import {
 } from '../lib/mongo-migration';
 import {
   MIGRATIONS_COLLECTION,
+  REVOKED_SESSIONS_COLLECTION,
   WORKSPACES_COLLECTION,
   type WorkspaceDocument,
 } from '../lib/mongo-storage';
@@ -148,5 +149,26 @@ test('migration: --force overwrites conflicting workspace', async () => {
     assert.equal(forced.status, 'migrated');
     const doc = await db.collection<WorkspaceDocument>(WORKSPACES_COLLECTION).findOne({ _id: workspaceId });
     assert.equal(doc?.payload.projects[0]?.id, 'm1');
+  });
+});
+
+test('migration: imports unexpired revoked-sessions.json idempotently', async () => {
+  await withMongo(async ({ dataDir, workspaceId }) => {
+    const now = Math.floor(Date.now() / 1000);
+    const revoked = {
+      'sid-live': now + 3600,
+      'sid-dead': now - 10,
+    };
+    fs.writeFileSync(path.join(dataDir, 'revoked-sessions.json'), JSON.stringify(revoked), 'utf8');
+    const first = await migrateFileToMongo({ dataDir, workspaceId });
+    assert.equal(first.status, 'migrated');
+    const { getMongoClient, getMongoDbName } = await import('../lib/mongo-client');
+    const db = (await getMongoClient()).db(getMongoDbName());
+    const revokedCol = db.collection<{ _id: string }>(REVOKED_SESSIONS_COLLECTION);
+    assert.equal(await revokedCol.countDocuments({ _id: 'sid-live' }), 1);
+    assert.equal(await revokedCol.countDocuments({ _id: 'sid-dead' }), 0);
+    const second = await migrateFileToMongo({ dataDir, workspaceId });
+    assert.equal(second.status, 'noop');
+    assert.equal(await revokedCol.countDocuments({ _id: 'sid-live' }), 1);
   });
 });

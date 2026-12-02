@@ -3,10 +3,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { WorkspacePayload } from '../src/types';
 import { normalizeWorkspacePayload } from '../src/workspace-config';
-import { getDataDir } from './data-dir';
 import { getMongoClient, getMongoDbName } from './mongo-client';
 import {
   MIGRATIONS_COLLECTION,
+  REVOKED_SESSIONS_COLLECTION,
   WORKSPACES_COLLECTION,
   type WorkspaceDocument,
   ensureMongoIndexes,
@@ -22,25 +22,71 @@ export type MigrationRecord = {
   migratedAt: string;
 };
 
+export function resolveMigrateDataDir(dataDir?: string): string {
+  const configured = dataDir?.trim() || process.env.MIGRATE_DATA_DIR?.trim() || './data';
+  return path.resolve(configured);
+}
+
 export function workspacePayloadHash(payload: WorkspacePayload): string {
   return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 
 export async function readWorkspaceFile(dataDir?: string): Promise<WorkspacePayload> {
-  const file = path.join(dataDir ?? getDataDir(), 'workspace.json');
+  const file = path.join(resolveMigrateDataDir(dataDir), 'workspace.json');
   const content = await fs.readFile(file, 'utf8');
   return normalizeWorkspacePayload(JSON.parse(content));
 }
 
+type RevokedSessionsFile = Record<string, number>;
+
+export async function readRevokedSessionsFile(dataDir?: string): Promise<RevokedSessionsFile> {
+  const file = path.join(resolveMigrateDataDir(dataDir), 'revoked-sessions.json');
+  try {
+    const content = await fs.readFile(file, 'utf8');
+    const parsed = JSON.parse(content) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: RevokedSessionsFile = {};
+    const now = Math.floor(Date.now() / 1000);
+    for (const [sid, exp] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof sid === 'string' && typeof exp === 'number' && exp > now) out[sid] = exp;
+    }
+    return out;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw error;
+  }
+}
+
 export type MigrateFileToMongoResult =
-  | { status: 'dry-run'; source: WorkspacePayload }
+  | { status: 'dry-run'; source: WorkspacePayload; revokedSessions: number }
   | { status: 'noop'; reason: string }
-  | { status: 'migrated'; sourceRevision: number; sourceHash: string }
+  | { status: 'migrated'; sourceRevision: number; sourceHash: string; revokedSessions: number }
   | { status: 'refused'; reason: string };
 
+async function upsertRevokedSessions(
+  dataDir: string | undefined,
+  session: import('mongodb').ClientSession,
+): Promise<number> {
+  const entries = await readRevokedSessionsFile(dataDir);
+  const client = await getMongoClient();
+  const db = client.db(getMongoDbName());
+  const col = db.collection<{ _id: string; exp: number; expiresAt: Date }>(REVOKED_SESSIONS_COLLECTION);
+  const sids = Object.keys(entries);
+  if (!sids.length) return 0;
+  for (const sid of sids) {
+    const exp = entries[sid] as number;
+    await col.updateOne(
+      { _id: sid },
+      { $set: { _id: sid, exp, expiresAt: new Date(exp * 1000) } },
+      { upsert: true, session },
+    );
+  }
+  return sids.length;
+}
+
 /**
- * انتقال idempotent از workspace.json به MongoDB.
- * بخش ثبت migration و upsert workspace داخل transaction است؛ transaction در MongoDB
+ * انتقال idempotent از workspace.json (و اختیاری revoked-sessions.json) به MongoDB.
+ * بخش ثبت migration، upsert workspace و نشست‌های باطل‌شده داخل transaction است؛ transaction در MongoDB
  * به replica set نیاز دارد (حتی تک‌گره با replSet).
  */
 export async function migrateFileToMongo(options: {
@@ -52,9 +98,11 @@ export async function migrateFileToMongo(options: {
   const workspaceId = options.workspaceId?.trim() || process.env.WORKSPACE_ID?.trim() || 'default';
   const source = await readWorkspaceFile(options.dataDir);
   const sourceHash = workspacePayloadHash(source);
+  const revokedEntries = await readRevokedSessionsFile(options.dataDir);
+  const revokedCount = Object.keys(revokedEntries).length;
 
   if (options.dryRun) {
-    return { status: 'dry-run', source };
+    return { status: 'dry-run', source, revokedSessions: revokedCount };
   }
 
   const client = await getMongoClient();
@@ -68,6 +116,14 @@ export async function migrateFileToMongo(options: {
     && existingMigration.sourceHash === sourceHash
     && existingMigration.sourceRevision === source.revision
   ) {
+    const session = client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await upsertRevokedSessions(options.dataDir, session);
+      });
+    } finally {
+      await session.endSession();
+    }
     return { status: 'noop', reason: 'migration already recorded for this source revision and hash' };
   }
 
@@ -105,6 +161,7 @@ export async function migrateFileToMongo(options: {
             },
             { upsert: true, session },
           );
+          await upsertRevokedSessions(options.dataDir, session);
         });
       } finally {
         await session.endSession();
@@ -122,6 +179,7 @@ export async function migrateFileToMongo(options: {
   };
 
   const session = client.startSession();
+  let importedRevoked = 0;
   try {
     await session.withTransaction(async () => {
       await workspaces.replaceOne({ _id: workspaceId }, nextDoc, { upsert: true, session });
@@ -137,10 +195,11 @@ export async function migrateFileToMongo(options: {
         },
         { upsert: true, session },
       );
+      importedRevoked = await upsertRevokedSessions(options.dataDir, session);
     });
   } finally {
     await session.endSession();
   }
 
-  return { status: 'migrated', sourceRevision: source.revision, sourceHash };
+  return { status: 'migrated', sourceRevision: source.revision, sourceHash, revokedSessions: importedRevoked };
 }

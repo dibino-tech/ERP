@@ -9,7 +9,7 @@ import {
   WORKSPACES_COLLECTION,
   ensureMongoIndexes,
 } from '../lib/mongo-storage';
-import { getWorkspaceRepository, resolveStorageMode, WorkspaceConflictError } from '../lib/storage';
+import { getWorkspaceRepository, resetWorkspaceRepositoryForTests, WorkspaceConflictError } from '../lib/storage';
 
 let replSet: MongoMemoryReplSet;
 
@@ -30,8 +30,7 @@ async function withMongo(fn: () => Promise<void>): Promise<void> {
   const uri = replSet.getUri();
   process.env.MONGODB_URI = uri;
   process.env.MONGODB_DB = `test_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-  delete process.env.STORAGE_MODE;
-  delete process.env.STORAGE_DRIVER;
+  resetWorkspaceRepositoryForTests();
   resetMongoClientForTests();
   const { MongoClient } = await import('mongodb');
   setMongoClientForTests(new MongoClient(uri));
@@ -132,31 +131,14 @@ test('mongo storage: ensureMongoIndexes is idempotent', async () => {
   });
 });
 
-test('storage switch: STORAGE_MODE and STORAGE_DRIVER aliases', async () => {
-  const savedMode = process.env.STORAGE_MODE;
-  const savedDriver = process.env.STORAGE_DRIVER;
-  try {
-    delete process.env.STORAGE_MODE;
-    delete process.env.STORAGE_DRIVER;
-    assert.equal(resolveStorageMode(), 'file');
-    assert.equal(getWorkspaceRepository().mode, 'file');
-
-    process.env.STORAGE_DRIVER = 'mongo';
-    assert.equal(resolveStorageMode(), 'mongo');
-
-    process.env.STORAGE_MODE = 'file';
-    assert.equal(resolveStorageMode(), 'file');
-
-    process.env.STORAGE_MODE = 'mongo';
-    process.env.STORAGE_DRIVER = 'file';
-    assert.equal(resolveStorageMode(), 'mongo');
-
+test('getWorkspaceRepository is always mongo and requires MONGODB_URI', async () => {
+  await withMongo(async () => {
+    assert.equal(getWorkspaceRepository().mode, 'mongo');
+    const saved = process.env.MONGODB_URI;
     delete process.env.MONGODB_URI;
-    assert.throws(() => getWorkspaceRepository(), /MONGODB_URI/);
-  } finally {
-    if (savedMode === undefined) delete process.env.STORAGE_MODE;
-    else process.env.STORAGE_MODE = savedMode;
-    if (savedDriver === undefined) delete process.env.STORAGE_DRIVER;
-    else process.env.STORAGE_DRIVER = savedDriver;
-  }
+    resetWorkspaceRepositoryForTests();
+    assert.throws(() => getWorkspaceRepository(), /MONGODB_URI is required/);
+    process.env.MONGODB_URI = saved;
+    resetWorkspaceRepositoryForTests();
+  });
 });

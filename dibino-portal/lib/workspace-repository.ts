@@ -7,7 +7,7 @@ export class WorkspaceConflictError extends Error {
   }
 }
 
-export type StorageMode = 'file' | 'remote-api' | 'mongo';
+export type StorageMode = 'mongo';
 
 export interface WorkspaceRepository {
   readonly mode: StorageMode;
@@ -21,13 +21,4 @@ export interface WorkspaceRepository {
    * تغییر اتمیک: آخرین نسخه را می‌خواند، mutator را رویش اجرا می‌کند و با revision همان نسخه می‌نویسد.
    */
   update<R>(mutator: (current: WorkspacePayload) => { next: WorkspacePayload; result: R }): Promise<{ saved: WorkspacePayload; result: R }>;
-}
-
-export function resolveStorageMode(): StorageMode {
-  const mode = process.env.STORAGE_MODE?.trim();
-  if (mode === 'remote-api' || mode === 'mongo' || mode === 'file') return mode;
-  const driver = process.env.STORAGE_DRIVER?.trim();
-  if (driver === 'mongo') return 'mongo';
-  if (driver === 'file') return 'file';
-  return 'file';
 }

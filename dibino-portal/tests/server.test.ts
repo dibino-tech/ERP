@@ -1,8 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { hashPassword, isPasswordHash, verifyPasswordHash } from '../lib/passwords';
 import { LoginRateLimiter } from '../lib/rate-limit';
 import {
@@ -13,14 +10,25 @@ import {
   verifyCredentials,
   verifySessionToken,
 } from '../lib/auth';
-import { getWorkspaceRepository, WorkspaceConflictError } from '../lib/storage';
+import { getMongoClient, getMongoDbName } from '../lib/mongo-client';
+import { REVOKED_SESSIONS_COLLECTION, ensureMongoIndexes } from '../lib/mongo-storage';
+import { getWorkspaceRepository, resetWorkspaceRepositoryForTests, WorkspaceConflictError } from '../lib/storage';
+import { resetSessionStoreCacheForTests } from '../lib/session-store';
 import { createEmptyWorkspace, mergeWorkspaces, needsAttention, normalizeWorkspacePayload, stageToStatus } from '../src/workspace-config';
 import { validateWorkspace } from '../src/workspace-schema';
 import type { PortalProject, WorkspacePayload } from '../src/types';
+import { setupMongoTestEnv, stopMongoTestReplSet, teardownMongoTestEnv } from './mongo-test-helper';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-test-'));
-process.env.DATA_DIR = tmp;
 process.env.AUTH_SESSION_SECRET = 'unit-test-secret-0123456789abcdef-0123456789';
+
+test.before(async () => {
+  await setupMongoTestEnv('portal_server');
+});
+
+test.after(async () => {
+  await teardownMongoTestEnv();
+  await stopMongoTestReplSet();
+});
 
 function project(id: string, name: string, extra: Partial<PortalProject> = {}): PortalProject {
   return normalizeWorkspacePayload({ projects: [{ id, name, stage: 'in-progress', ...extra }] }).projects[0] as PortalProject;
@@ -64,14 +72,25 @@ test('no default admin without explicit AUTH_DEV_FALLBACK', () => {
   process.env.PORTAL_USERS_JSON = saved;
 });
 
-test('logout revokes the session server-side', () => {
+test('logout revokes the session server-side in Mongo', async () => {
   const token = createSessionToken({ username: 'boss', displayName: 'مدیر', role: 'admin', roleLabel: 'مدیر سامانه' });
-  assert.equal(verifySessionToken(token)?.username, 'boss');
-  revokeSessionToken(token);
-  assert.equal(verifySessionToken(token), null);
+  const parsed = await verifySessionToken(token);
+  assert.equal(parsed?.username, 'boss');
+  await revokeSessionToken(token);
+  assert.equal(await verifySessionToken(token), null);
   const other = createSessionToken({ username: 'boss', displayName: 'مدیر', role: 'admin', roleLabel: 'مدیر سامانه' });
-  assert.equal(verifySessionToken(other)?.username, 'boss');
-  assert.ok(fs.existsSync(path.join(tmp, 'revoked-sessions.json')));
+  assert.equal((await verifySessionToken(other))?.username, 'boss');
+  const client = await getMongoClient();
+  const db = client.db(getMongoDbName());
+  const docs = await db.collection(REVOKED_SESSIONS_COLLECTION).countDocuments();
+  assert.ok(docs >= 1);
+});
+
+test('revoked session stays rejected after in-process cache reset', async () => {
+  const token = createSessionToken({ username: 'boss', displayName: 'مدیر', role: 'admin', roleLabel: 'مدیر سامانه' });
+  await revokeSessionToken(token);
+  resetSessionStoreCacheForTests();
+  assert.equal(await verifySessionToken(token), null);
 });
 
 test('login rate limiter locks per IP+username and per IP', () => {
@@ -87,7 +106,7 @@ test('login rate limiter locks per IP+username and per IP', () => {
   assert.equal(rl.retryAfter('1.1.1.1', 'boss', t + 61000), 0, 'lock expires');
 });
 
-test('file storage: optimistic concurrency rejects stale writes (no silent overwrite)', async () => {
+test('mongo storage: optimistic concurrency rejects stale writes (no silent overwrite)', async () => {
   const repo = getWorkspaceRepository();
   const start = await repo.read();
   assert.equal(start.revision, 0);
@@ -113,6 +132,24 @@ test('parallel writes with the same base: exactly one wins', async () => {
     }),
   );
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+});
+
+test('getWorkspaceRepository requires MONGODB_URI', () => {
+  const saved = process.env.MONGODB_URI;
+  delete process.env.MONGODB_URI;
+  resetWorkspaceRepositoryForTests();
+  assert.throws(() => getWorkspaceRepository(), /MONGODB_URI is required/);
+  process.env.MONGODB_URI = saved;
+  resetWorkspaceRepositoryForTests();
+});
+
+test('revoked_sessions TTL index exists', async () => {
+  const client = await getMongoClient();
+  const db = client.db(getMongoDbName());
+  await ensureMongoIndexes(db);
+  const indexes = await db.collection(REVOKED_SESSIONS_COLLECTION).indexes();
+  const ttl = indexes.find((idx) => idx.key && 'expiresAt' in idx.key && idx.expireAfterSeconds === 0);
+  assert.ok(ttl);
 });
 
 test('three-way merge keeps both users\' new projects and reports real conflicts', () => {
@@ -187,7 +224,7 @@ test('paused is its own status and does not count as attention', () => {
   assert.equal(needsAttention(late, '2026-11-27'), true);
 });
 
-test('memberId is optional, carried in session; legacy workspace without members still loads', () => {
+test('memberId is optional, carried in session; legacy workspace without members still loads', async () => {
   process.env.PORTAL_USERS_JSON = JSON.stringify([
     { username: 'kamyar', password: 'k-pass', role: 'admin' },
     { username: 'ali', password: 'a-pass', role: 'editor', memberId: 'm-ali' },
@@ -197,7 +234,7 @@ test('memberId is optional, carried in session; legacy workspace without members
   assert.equal(k?.memberId, undefined);
   const a = verifyCredentials('ali', 'a-pass');
   assert.equal(a?.memberId, 'm-ali');
-  assert.equal(verifySessionToken(createSessionToken(a!))?.memberId, 'm-ali');
+  assert.equal((await verifySessionToken(createSessionToken(a!)))?.memberId, 'm-ali');
   const legacy = normalizeWorkspacePayload({ projects: [{ id: 'p', name: 'قدیمی', team: 'داخلی' }] });
   assert.deepEqual(legacy.members, []);
   assert.equal(legacy.projects[0]?.team, 'داخلی');

@@ -1,12 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { NextRequest } from 'next/server';
+import { setupMongoTestEnv, stopMongoTestReplSet, teardownMongoTestEnv } from './mongo-test-helper';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-api-'));
-process.env.DATA_DIR = tmp;
 process.env.AUTH_SESSION_SECRET = 'api-test-secret-0123456789abcdef-0123456789';
 process.env.PORTAL_USERS_JSON = JSON.stringify([
   { username: 'ed', password: 'ed-pass-1', role: 'editor' },
@@ -20,6 +16,16 @@ const login = require('../app/api/auth/login/route') as typeof import('../app/ap
 const logout = require('../app/api/auth/logout/route') as typeof import('../app/api/auth/logout/route');
 const ws = require('../app/api/workspace/route') as typeof import('../app/api/workspace/route');
 const dash = require('../app/api/dashboard/route') as typeof import('../app/api/dashboard/route');
+const health = require('../app/api/health/route') as typeof import('../app/api/health/route');
+
+test.before(async () => {
+  await setupMongoTestEnv('portal_api');
+});
+
+test.after(async () => {
+  await teardownMongoTestEnv();
+  await stopMongoTestReplSet();
+});
 
 const BASE = 'http://portal.test';
 const req = (url: string, init: { method?: string; body?: string; headers?: Record<string, string> } = {}) =>
@@ -227,4 +233,13 @@ test('dashboard API: developer gets a personal dashboard without hidden projects
   assert.equal(adminBody.dashboard.kpis.openActions, 4);
   const filtered = (await (await dash.GET(req('/api/dashboard?stage=prd', { headers: { cookie: admin } }))).json()) as { dashboard: { projects: Array<{ id: string }> } };
   assert.deepEqual(filtered.dashboard.projects.map((p) => p.id), ['p-hidden']);
+});
+
+test('health: reports mongo ok when connected', async () => {
+  const res = await health.GET();
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { ok: boolean; mongo: string; storageMode: string };
+  assert.equal(body.ok, true);
+  assert.equal(body.mongo, 'ok');
+  assert.equal(body.storageMode, 'mongo');
 });

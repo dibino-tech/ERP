@@ -6,6 +6,7 @@ import { getMongoClient, getMongoDbName } from './mongo-client';
 
 export const WORKSPACES_COLLECTION = 'workspaces';
 export const MIGRATIONS_COLLECTION = 'migrations';
+export const REVOKED_SESSIONS_COLLECTION = 'revoked_sessions';
 
 export type WorkspaceDocument = {
   _id: string;
@@ -19,6 +20,9 @@ const indexesEnsured = new Map<string, Promise<void>>();
 export async function ensureMongoIndexes(db: Db): Promise<void> {
   await db.collection(WORKSPACES_COLLECTION).createIndex({ updatedAt: 1 });
   await db.collection(MIGRATIONS_COLLECTION).createIndex({ name: 1 }, { unique: true });
+  await db
+    .collection(REVOKED_SESSIONS_COLLECTION)
+    .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 }
 
 async function ensureIndexesOnce(db: Db): Promise<void> {

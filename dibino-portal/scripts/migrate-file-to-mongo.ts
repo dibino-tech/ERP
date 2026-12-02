@@ -1,8 +1,36 @@
 import { closeMongoClient } from '../lib/mongo-client';
-import { migrateFileToMongo } from '../lib/mongo-migration';
+import { migrateFileToMongo, resolveMigrateDataDir } from '../lib/mongo-migration';
 
 function usage(): void {
-  console.error('Usage: migrate-file-to-mongo [--dry-run] [--force]');
+  console.error(`Usage: migrate-file-to-mongo [options]
+
+Options:
+  --dry-run           Print what would be migrated without writing
+  --force             Overwrite Mongo workspace when content conflicts
+  --data-dir <path>   Legacy data directory (default: MIGRATE_DATA_DIR or ./data)
+  -h, --help          Show this help`);
+}
+
+function parseArgs(argv: string[]): { dryRun: boolean; force: boolean; dataDir?: string } {
+  let dryRun = false;
+  let force = false;
+  let dataDir: string | undefined;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--dry-run') dryRun = true;
+    else if (arg === '--force') force = true;
+    else if (arg === '--data-dir') {
+      dataDir = argv[i + 1];
+      if (!dataDir) throw new Error('--data-dir requires a path');
+      i += 1;
+    } else if (arg === '-h' || arg === '--help') {
+      usage();
+      process.exit(0);
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+  return { dryRun, force, dataDir };
 }
 
 async function main(): Promise<void> {
@@ -13,9 +41,9 @@ async function main(): Promise<void> {
       usage();
       return;
     }
-    const dryRun = args.includes('--dry-run');
-    const force = args.includes('--force');
-    const result = await migrateFileToMongo({ dryRun, force });
+    const { dryRun, force, dataDir } = parseArgs(args);
+    const resolvedDir = resolveMigrateDataDir(dataDir);
+    const result = await migrateFileToMongo({ dryRun, force, dataDir: resolvedDir });
     console.log(JSON.stringify(result, null, 2));
     if (result.status === 'refused') exitCode = 1;
   } catch (error: unknown) {

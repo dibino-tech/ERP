@@ -61,7 +61,7 @@ export async function getMongoClient(options?: MongoClientOptions): Promise<Mong
   if (!state.connectPromise) {
     const uri = process.env.MONGODB_URI?.trim();
     if (!uri) {
-      throw new Error('MONGODB_URI is required when STORAGE_MODE=mongo (URI is not logged for security).');
+      throw new Error('MONGODB_URI is required.');
     }
     const client = new MongoClient(uri, options);
     state.connectPromise = client.connect().then(() => {

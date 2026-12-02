@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getRequestUser } from './auth';
+import { SessionStoreError, getRequestUser } from './auth';
 import { BodyError, isSameOrigin, jsonError, readJsonBody } from './http';
 import { redactMemberSecrets } from './member-credentials';
 import { getWorkspaceRepository } from './storage';
@@ -16,7 +16,13 @@ const noStore = { 'Cache-Control': 'no-store' };
 export type Ctx<T extends Record<string, string>> = { params: Promise<T> };
 
 export async function entityList(request: NextRequest, kind: EntityKind, projectId?: string): Promise<NextResponse> {
-  const sessionUser = getRequestUser(request);
+  let sessionUser;
+  try {
+    sessionUser = await getRequestUser(request);
+  } catch (error) {
+    if (error instanceof SessionStoreError) return jsonError(503, 'بررسی نشست موقتاً در دسترس نیست.');
+    throw error;
+  }
   if (!sessionUser) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
   try {
     const repo = getWorkspaceRepository();
@@ -38,7 +44,13 @@ export async function entityList(request: NextRequest, kind: EntityKind, project
 }
 
 export async function entityGet(request: NextRequest, kind: EntityKind, id: string, projectId?: string): Promise<NextResponse> {
-  const sessionUser = getRequestUser(request);
+  let sessionUser;
+  try {
+    sessionUser = await getRequestUser(request);
+  } catch (error) {
+    if (error instanceof SessionStoreError) return jsonError(503, 'بررسی نشست موقتاً در دسترس نیست.');
+    throw error;
+  }
   if (!sessionUser) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
   try {
     const ws = await getWorkspaceRepository().read();
@@ -63,7 +75,13 @@ export async function entityGet(request: NextRequest, kind: EntityKind, id: stri
  * پس دو نفر که هم‌زمان دو موجودیت متفاوت را تغییر می‌دهند به 409 نمی‌خورند.
  */
 export async function entityWrite(request: NextRequest, op: Omit<EntityOp, 'data'>): Promise<NextResponse> {
-  const user = getRequestUser(request);
+  let user;
+  try {
+    user = await getRequestUser(request);
+  } catch (error) {
+    if (error instanceof SessionStoreError) return jsonError(503, 'بررسی نشست موقتاً در دسترس نیست.');
+    throw error;
+  }
   if (!user) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
   if (!isSameOrigin(request)) return jsonError(403, 'درخواست از مبدأ نامعتبر است.');
   // نقش مؤثر (با سطح دسترسی فرم اعضا) داخل قفل روی آخرین نسخه بررسی می‌شود؛ applyEntityOp بیننده را رد می‌کند.

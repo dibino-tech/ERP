@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { canEdit, getRequestUser } from '../../../lib/auth';
+import { SessionStoreError, canEdit, getRequestUser } from '../../../lib/auth';
 import { BodyError, isSameOrigin, jsonError, readJsonBody } from '../../../lib/http';
 import {
   applyMemberCredentials,
@@ -21,7 +21,13 @@ const maxBytes = (): number => {
 };
 
 export async function GET(request: NextRequest) {
-  const sessionUser = getRequestUser(request);
+  let sessionUser;
+  try {
+    sessionUser = await getRequestUser(request);
+  } catch (error) {
+    if (error instanceof SessionStoreError) return jsonError(503, 'بررسی نشست موقتاً در دسترس نیست.');
+    throw error;
+  }
   if (!sessionUser) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
   try {
     const repo = getWorkspaceRepository();
@@ -48,7 +54,13 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  const sessionUser = getRequestUser(request);
+  let sessionUser;
+  try {
+    sessionUser = await getRequestUser(request);
+  } catch (error) {
+    if (error instanceof SessionStoreError) return jsonError(503, 'بررسی نشست موقتاً در دسترس نیست.');
+    throw error;
+  }
   if (!sessionUser) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
   if (!isSameOrigin(request)) return jsonError(403, 'درخواست از مبدأ نامعتبر است.');
   const repo = getWorkspaceRepository();
