@@ -55,6 +55,11 @@ export async function closeMongoClient(): Promise<void> {
   }
 }
 
+const DEFAULT_CONNECT_OPTIONS: MongoClientOptions = {
+  serverSelectionTimeoutMS: 5000,
+  connectTimeoutMS: 5000,
+};
+
 export async function getMongoClient(options?: MongoClientOptions): Promise<MongoClient> {
   const state = mongoGlobal();
   if (state.client) return state.client;
@@ -63,11 +68,20 @@ export async function getMongoClient(options?: MongoClientOptions): Promise<Mong
     if (!uri) {
       throw new Error('MONGODB_URI is required.');
     }
-    const client = new MongoClient(uri, options);
-    state.connectPromise = client.connect().then(() => {
-      state.client = client;
-      return client;
-    });
+    const clientOptions: MongoClientOptions = { ...DEFAULT_CONNECT_OPTIONS, ...options };
+    const client = new MongoClient(uri, clientOptions);
+    state.connectPromise = client
+      .connect()
+      .then(() => {
+        state.client = client;
+        return client;
+      })
+      .catch((err: unknown) => {
+        delete state.connectPromise;
+        delete state.client;
+        void client.close().catch(() => undefined);
+        throw err;
+      });
   }
   return state.connectPromise;
 }
