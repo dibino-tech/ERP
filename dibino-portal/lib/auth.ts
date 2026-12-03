@@ -2,7 +2,9 @@ import crypto from 'node:crypto';
 import type { NextRequest } from 'next/server';
 import type { AuthUser, UserRole } from '../src/types';
 import { isPasswordHash, safeEqual, verifyPasswordHash } from './passwords';
-import { isSessionRevoked, revokeSession } from './session-store';
+import { SessionStoreError, isSessionRevoked, revokeSession } from './session-store';
+
+export { SessionStoreError };
 
 export const SESSION_COOKIE_NAME = 'portal_session';
 export const SESSION_TTL_SECONDS = 60 * 60 * 12;
@@ -228,9 +230,10 @@ function decodeToken(token: string | undefined): TokenPayload | null {
   }
 }
 
-export function verifySessionToken(token: string | undefined): AuthUser | null {
+export async function verifySessionToken(token: string | undefined): Promise<AuthUser | null> {
   const parsed = decodeToken(token);
-  if (!parsed || isSessionRevoked(parsed.sid)) return null;
+  if (!parsed) return null;
+  if (await isSessionRevoked(parsed.sid)) return null;
   const role = resolveRole(parsed.role, parsed.username);
   return publicUser({
     username: parsed.username,
@@ -242,12 +245,12 @@ export function verifySessionToken(token: string | undefined): AuthUser | null {
 }
 
 /** ابطال سمت سرور برای خروج. */
-export function revokeSessionToken(token: string | undefined): void {
+export async function revokeSessionToken(token: string | undefined): Promise<void> {
   const parsed = decodeToken(token);
-  if (parsed) revokeSession(parsed.sid, parsed.exp);
+  if (parsed) await revokeSession(parsed.sid, parsed.exp);
 }
 
-export function getRequestUser(request: NextRequest): AuthUser | null {
+export async function getRequestUser(request: NextRequest): Promise<AuthUser | null> {
   return verifySessionToken(request.cookies.get(SESSION_COOKIE_NAME)?.value);
 }
 

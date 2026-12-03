@@ -60,10 +60,9 @@ function titleFor(pathname: string): { label: string; icon: Icon } {
 }
 
 function SyncChip() {
-  const { storageMode } = useWorkspace();
   const sync = useSyncState();
   const map = {
-    synced: { icon: Cloud, text: storageMode === 'remote-api' ? 'متصل به API' : 'ذخیره شد', cls: 'text-ok' },
+    synced: { icon: Cloud, text: 'ذخیره شد', cls: 'text-ok' },
     saving: { icon: LoaderCircle, text: 'در حال ذخیره…', cls: 'text-muted [&>svg]:animate-spin' },
     error: { icon: CloudAlert, text: 'خطای همگام‌سازی', cls: 'text-danger' },
   }[sync];

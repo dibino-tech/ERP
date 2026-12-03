@@ -9,7 +9,7 @@ export interface SessionState {
 
 export interface WorkspaceResponse {
   workspace: WorkspacePayload;
-  storageMode: 'file' | 'remote-api';
+  storageMode: 'mongo';
   access: AccessInfo;
   user?: AuthUser;
 }

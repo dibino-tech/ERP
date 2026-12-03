@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getRequestUser } from '../../../lib/auth';
+import { SessionStoreError, getRequestUser } from '../../../lib/auth';
 import { jsonError } from '../../../lib/http';
 import { getWorkspaceRepository } from '../../../lib/storage';
 import { effectiveUser, identityKeys, isAdmin, refersTo, scopeWorkspace } from '../../../src/access';
@@ -16,7 +16,13 @@ const FILTER_KEYS: Array<keyof DashboardFilters> = ['customerId', 'department', 
  * (پروژه‌هایی که مالک/مدیر فنی است + اقدام‌هایی که مسئولش است). مدیر با ?view=mine نمای شخصی می‌گیرد.
  */
 export async function GET(request: NextRequest) {
-  const sessionUser = getRequestUser(request);
+  let sessionUser;
+  try {
+    sessionUser = await getRequestUser(request);
+  } catch (error) {
+    if (error instanceof SessionStoreError) return jsonError(503, 'بررسی نشست موقتاً در دسترس نیست.');
+    throw error;
+  }
   if (!sessionUser) return jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.');
   try {
     const repo = getWorkspaceRepository();

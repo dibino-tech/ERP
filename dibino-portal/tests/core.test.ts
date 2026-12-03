@@ -21,6 +21,7 @@ import {
 } from '../src/project-domain';
 import { createEmptyWorkspace, normalizeWorkspacePayload } from '../src/workspace-config';
 import { createSessionToken, verifySessionToken } from '../lib/auth';
+import { setupMongoTestEnv, stopMongoTestReplSet, teardownMongoTestEnv } from './mongo-test-helper';
 
 test('XSS escaping neutralizes scripts, tags, and attribute breakouts', () => {
   const payload = `"><img src=x onerror=alert(1)><script>evil()</script>`;
@@ -96,11 +97,18 @@ test('Empty workspace contains zero hardcoded labels, clients, or projects', () 
   assert.equal(normalized.labels[0]?.color, 'orange');
 });
 
-test('Session token verifies valid user and rejects tampered tokens', () => {
-  const token = createSessionToken({ username: 'admin', displayName: 'مدیر پروژه', role: 'admin', roleLabel: 'مدیر سامانه' });
-  const verified = verifySessionToken(token);
-  assert.equal(verified?.username, 'admin');
-  assert.equal(verified?.displayName, 'مدیر پروژه');
-  assert.equal(verifySessionToken(`${token}x`), null);
-  assert.equal(verifySessionToken('invalid'), null);
+test('Session token verifies valid user and rejects tampered tokens', async () => {
+  process.env.AUTH_SESSION_SECRET = 'core-test-secret-0123456789abcdef-0123456789';
+  await setupMongoTestEnv('portal_core');
+  try {
+    const token = createSessionToken({ username: 'admin', displayName: 'مدیر پروژه', role: 'admin', roleLabel: 'مدیر سامانه' });
+    const verified = await verifySessionToken(token);
+    assert.equal(verified?.username, 'admin');
+    assert.equal(verified?.displayName, 'مدیر پروژه');
+    assert.equal(await verifySessionToken(`${token}x`), null);
+    assert.equal(await verifySessionToken('invalid'), null);
+  } finally {
+    await teardownMongoTestEnv();
+    await stopMongoTestReplSet();
+  }
 });

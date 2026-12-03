@@ -1,12 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { NextRequest } from 'next/server';
+import { setupMongoTestEnv, stopMongoTestReplSet, teardownMongoTestEnv } from './mongo-test-helper';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-round4-'));
-process.env.DATA_DIR = tmp;
 process.env.AUTH_SESSION_SECRET = 'round4-test-secret-0123456789abcdef-0123456789';
 process.env.PORTAL_USERS_JSON = JSON.stringify([
   { username: 'ad', password: 'ad-pass-1', role: 'admin' },
@@ -19,6 +15,15 @@ const login = require('../app/api/auth/login/route') as typeof import('../app/ap
 const ws = require('../app/api/workspace/route') as typeof import('../app/api/workspace/route');
 const projects = require('../app/api/projects/route') as typeof import('../app/api/projects/route');
 const member = require('../app/api/members/[id]/route') as typeof import('../app/api/members/[id]/route');
+
+test.before(async () => {
+  await setupMongoTestEnv('portal_round4');
+});
+
+test.after(async () => {
+  await teardownMongoTestEnv();
+  await stopMongoTestReplSet();
+});
 
 const BASE = 'http://portal.test';
 const req = (url: string, init: { method?: string; body?: unknown; cookie?: string; headers?: Record<string, string> } = {}) =>

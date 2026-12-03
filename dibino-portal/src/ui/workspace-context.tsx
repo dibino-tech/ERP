@@ -16,7 +16,7 @@ interface WorkspaceContextValue {
   user: AuthUser;
   access: AccessInfo;
   workspace: WorkspacePayload;
-  storageMode: 'file' | 'remote-api';
+  storageMode: 'mongo';
   isAdmin: boolean;
   canEdit: boolean;
   /** شناسهٔ عضو متناظر با کاربر فعلی (یا null). */
@@ -52,7 +52,7 @@ export function WorkspaceProvider({ children, fallback }: { children: ReactNode;
   const [user, setUser] = useState<AuthUser | null>(null);
   const [access, setAccess] = useState<AccessInfo | null>(null);
   const [workspace, setWorkspace] = useState<WorkspacePayload>(createEmptyWorkspace);
-  const [storageMode, setStorageMode] = useState<'file' | 'remote-api'>('file');
+  const [storageMode, setStorageMode] = useState<'mongo'>('mongo');
   const [sync, setSync] = useState<SyncState>('synced');
 
   const current = useRef<WorkspacePayload>(workspace);

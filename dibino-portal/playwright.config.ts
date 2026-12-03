@@ -1,9 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
-import path from 'node:path';
 import { USERS } from './e2e/fixture';
 
 const PORT = 3210;
-export const E2E_DATA_DIR = path.join(process.cwd(), 'e2e', '.data');
 
 export default defineConfig({
   testDir: './e2e',
@@ -28,8 +26,8 @@ export default defineConfig({
     timeout: 120_000,
     env: {
       NODE_ENV: 'production',
-      DATA_DIR: E2E_DATA_DIR,
-      STORAGE_MODE: 'file',
+      MONGODB_URI: process.env.MONGODB_URI ?? '',
+      MONGODB_DB: process.env.MONGODB_DB ?? 'dibino_portal_e2e',
       AUTH_SESSION_SECRET: 'e2e-only-session-secret-0123456789-abcdefghij',
       AUTH_COOKIE_INSECURE: '1',
       PORTAL_USERS_JSON: JSON.stringify(USERS),
