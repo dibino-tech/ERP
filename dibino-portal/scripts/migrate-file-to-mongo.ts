@@ -7,18 +7,26 @@ function usage(): void {
 Options:
   --dry-run           Print what would be migrated without writing
   --force             Overwrite Mongo workspace when content conflicts
+  --no-transaction    Run writes sequentially (no MongoDB transaction); also set MONGO_TRANSACTIONS=false
   --data-dir <path>   Legacy data directory (default: MIGRATE_DATA_DIR or ./data)
   -h, --help          Show this help`);
 }
 
-function parseArgs(argv: string[]): { dryRun: boolean; force: boolean; dataDir?: string } {
+function parseArgs(argv: string[]): {
+  dryRun: boolean;
+  force: boolean;
+  noTransaction: boolean;
+  dataDir?: string;
+} {
   let dryRun = false;
   let force = false;
+  let noTransaction = false;
   let dataDir: string | undefined;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--dry-run') dryRun = true;
     else if (arg === '--force') force = true;
+    else if (arg === '--no-transaction') noTransaction = true;
     else if (arg === '--data-dir') {
       dataDir = argv[i + 1];
       if (!dataDir) throw new Error('--data-dir requires a path');
@@ -30,7 +38,7 @@ function parseArgs(argv: string[]): { dryRun: boolean; force: boolean; dataDir?:
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
-  return { dryRun, force, dataDir };
+  return { dryRun, force, noTransaction, dataDir };
 }
 
 async function main(): Promise<void> {
@@ -41,9 +49,14 @@ async function main(): Promise<void> {
       usage();
       return;
     }
-    const { dryRun, force, dataDir } = parseArgs(args);
+    const { dryRun, force, noTransaction, dataDir } = parseArgs(args);
     const resolvedDir = resolveMigrateDataDir(dataDir);
-    const result = await migrateFileToMongo({ dryRun, force, dataDir: resolvedDir });
+    const result = await migrateFileToMongo({
+      dryRun,
+      force,
+      noTransaction,
+      dataDir: resolvedDir,
+    });
     console.log(JSON.stringify(result, null, 2));
     if (result.status === 'refused') exitCode = 1;
   } catch (error: unknown) {

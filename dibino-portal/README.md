@@ -6,7 +6,7 @@
 
 - Node.js نسخهٔ ۲۰.۹ یا بالاتر (توسعه با Node 22 توصیه می‌شود)
 - npm
-- MongoDB با **replica set** (حتی تک‌گره) برای transactionهای migration
+- MongoDB (standalone یا replica set؛ برای اجرای برنامه replica set لازم نیست)
 
 ## راه‌اندازی
 
@@ -43,6 +43,7 @@ npm run dev                           # http://127.0.0.1:3000
 | `MONGODB_DB` | نام پایگاه (پیش‌فرض `dibino_portal`). |
 | `WORKSPACE_ID` | شناسهٔ سند workspace در collection `workspaces` (پیش‌فرض `default`). |
 | `MIGRATE_DATA_DIR` | فقط اسکript `migrate:mongo`: پوشهٔ legacy (پیش‌فرض `./data`؛ یا `--data-dir`). |
+| `MONGO_TRANSACTIONS` | فقط migration: `false`، `0` یا `no` = بدون transaction (standalone). در غیر این صورت transaction امتحان می‌شود. |
 | `WORKSPACE_MAX_BYTES` | سقف حجم بدنهٔ PUT (پیش‌فرض ۵ مگابایت). |
 | `LOGIN_RATE_WINDOW_MINUTES`، `LOGIN_MAX_FAILURES_PER_USER`، `LOGIN_MAX_FAILURES_PER_IP` | محدودیت تلاش ورود (پیش‌فرض ۱۵ دقیقه، ۵ و ۳۰). |
 | `TRUSTED_PROXY_HOPS` | تعداد پراکسی معتمد جلوی برنامه برای خواندن IP از `X-Forwarded-For` (پیش‌فرض ۱). |
@@ -75,12 +76,13 @@ npm run dev                           # http://127.0.0.1:3000
 برای انتقال از نصب قدیمی مبتنی بر فایل:
 
 ```bash
-npm run migrate:mongo -- [--dry-run] [--force] [--data-dir <path>]
+npm run migrate:mongo -- [--dry-run] [--force] [--no-transaction] [--data-dir <path>]
 ```
 
 - منبع: `workspace.json` (الزامی) و اختیاری `revoked-sessions.json` (فقط sidهای منقضی‌نشده).
 - `--data-dir` یا `MIGRATE_DATA_DIR`؛ پیش‌فرض `./data`.
-- نیاز به `MONGODB_URI` و **replica set** (transaction).
+- نیاز به `MONGODB_URI`. روی **mongod standalone** (بدون replica set) از `MONGO_TRANSACTIONS=false` یا `--no-transaction` استفاده کنید؛ در غیر این صورت اسکریپت یک‌بار transaction را امتحان می‌کند و در صورت خطای standalone به نوشتن sequential (workspace → sessions → ثبت migration) برمی‌گردد.
+- **برنامهٔ در حال اجرا** (API، نشست، health، ایندکس‌ها) هیچ‌وقت transaction MongoDB شروع نمی‌کند؛ فقط اسکریپت migration در صورت امکان از transaction استفاده می‌کند.
 - اجرای دوباره با همان منبع idempotent است؛ اگر revision Mongo جدیدتر از فایل باشد، بدون `--force` متوقف می‌شود.
 
 ## ساختار
@@ -113,7 +115,7 @@ e2e/                 تست‌های Playwright با دادهٔ نمونه
 نیاز به MongoDB محلی (`MONGODB_URI` و اختیاری `MONGODB_DB` در محیط). `global-setup` fixture را در همان پایگاه seed می‌کند.
 
 ```bash
-export MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0'
+export MONGODB_URI='mongodb://127.0.0.1:27017'
 export MONGODB_DB=dibino_portal_e2e
 npm run build
 PLAYWRIGHT_CHROME_PATH=/usr/bin/google-chrome npm run e2e      # یا: npx playwright install chromium
