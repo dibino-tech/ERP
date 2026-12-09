@@ -1,0 +1,15 @@
+node_modules/
+.next/
+out/
+dist/
+data/
+.test-dist/
+.migrate-dist/
+.env
+.env.*
+!.env.local.example
+npm-debug.log*
+*.tsbuildinfo
+e2e/.data/
+test-results/
+playwright-report/
