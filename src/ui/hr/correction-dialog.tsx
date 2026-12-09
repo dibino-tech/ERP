@@ -1,8 +1,9 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { PencilLine } from 'lucide-react';
-import { ENTRY_TYPE_LABELS, formatTimeShort, nowTehranIsoSeconds, TIME_RE } from '../../hr-domain';
+import { PencilLine, Trash2 } from 'lucide-react';
+import { CORRECTION_KIND_LABELS, ENTRY_TYPE_LABELS, formatTimeShort, normalizeTimeInput, nowTehranIsoSeconds, TIME_RE } from '../../hr-domain';
+import type { CorrectionKind } from '../../hr-domain';
 import { getTodayIsoTehran } from '../../jalali';
 import { createProjectId } from '../../project-domain';
 import { Combobox } from '../combobox';
@@ -28,6 +29,8 @@ export function CorrectionDialog({
   initialDate?: string;
 }) {
   const { workspace, update } = useWorkspace();
+  const [kind, setKind] = useState<CorrectionKind>('correction');
+  const isCancel = kind === 'cancellation';
   const [date, setDate] = useState(initialDate || getTodayIsoTehran());
   const [entryId, setEntryId] = useState('');
   const [proposedCheckIn, setProposedCheckIn] = useState('');
@@ -47,13 +50,13 @@ export function CorrectionDialog({
 
   const entryOptions = useMemo(
     () => [
-      { value: '', label: 'اصلاح کلی روز / افزودن رکورد جدید' },
+      ...(kind === 'cancellation' ? [] : [{ value: '', label: 'اصلاح کلی روز / افزودن رکورد جدید' }]),
       ...sortedEntries.map((e, idx) => ({
         value: e.id,
         label: `ردیف ${idx + 1}: ${ENTRY_TYPE_LABELS[e.type]} ساعت ${formatTimeShort(e.at)}`,
       })),
     ],
-    [sortedEntries],
+    [sortedEntries, kind],
   );
 
   const selectedEntry = useMemo(() => sortedEntries.find((e) => e.id === entryId) ?? null, [sortedEntries, entryId]);
@@ -75,14 +78,54 @@ export function CorrectionDialog({
 
   const submit = () => {
     const errs: Record<string, string> = {};
+    if (isCancel) {
+      if (!date) errs.date = 'انتخاب تاریخ الزامی است.';
+      if (!selectedEntry) errs.entryId = 'رکورد تردد مورد نظر برای ابطال را انتخاب کنید.';
+      if (!description.trim()) errs.description = 'نوشتن علت ابطال الزامی است.';
+      if (Object.keys(errs).length > 0) {
+        setErrors(errs);
+        return;
+      }
+      const nowC = nowTehranIsoSeconds();
+      update((ws) => {
+        ws.attendanceCorrections ??= [];
+        ws.attendanceCorrections.unshift({
+          id: createProjectId(),
+          memberId: targetMemberId,
+          date,
+          workDayId: existingDay?.id ?? '',
+          entryId: selectedEntry!.id,
+          kind: 'cancellation',
+          targetEntryType: selectedEntry!.type,
+          targetEntryAt: selectedEntry!.at,
+          description: description.trim(),
+          proposedCheckIn: '',
+          proposedCheckOut: '',
+          status: 'pending',
+          reviewerId: '',
+          reviewedAt: '',
+          managerNote: '',
+          createdAt: nowC,
+          updatedAt: nowC,
+        });
+      });
+      setErrors({});
+      setEntryId('');
+      setDescription('');
+      onClose();
+      return;
+    }
+    // اعداد فارسی/عربی مجازند و پیش از اعتبارسنجی و ذخیره به قالب استاندارد HH:mm تبدیل می‌شوند.
+    const checkIn = normalizeTimeInput(proposedCheckIn);
+    const checkOut = normalizeTimeInput(proposedCheckOut);
     if (!date) errs.date = 'انتخاب تاریخ الزامی است.';
-    if (proposedCheckIn && !TIME_RE.test(proposedCheckIn)) errs.proposedCheckIn = 'ساعت ورود معتبر نیست.';
-    if (proposedCheckOut && !TIME_RE.test(proposedCheckOut)) errs.proposedCheckOut = 'ساعت خروج معتبر نیست.';
-    if (selectedEntry?.type === 'check-in' && !proposedCheckIn) {
+    if (checkIn && !TIME_RE.test(checkIn)) errs.proposedCheckIn = 'ساعت ورود معتبر نیست.';
+    if (checkOut && !TIME_RE.test(checkOut)) errs.proposedCheckOut = 'ساعت خروج معتبر نیست.';
+    if (selectedEntry?.type === 'check-in' && !checkIn) {
       errs.proposedCheckIn = 'برای رکورد ورود انتخاب‌شده، زمان پیشنهادی ورود را وارد کنید.';
-    } else if (selectedEntry?.type === 'check-out' && !proposedCheckOut) {
+    } else if (selectedEntry?.type === 'check-out' && !checkOut) {
       errs.proposedCheckOut = 'برای رکورد خروج انتخاب‌شده، زمان پیشنهادی خروج را وارد کنید.';
-    } else if (!proposedCheckIn && !proposedCheckOut) {
+    } else if (!checkIn && !checkOut) {
       errs.proposedCheckIn = 'حداقل یکی از زمان‌های پیشنهادی ورود یا خروج را وارد کنید.';
     }
     if (!description.trim()) errs.description = 'نوشتن شرح اصلاح درخواستی الزامی است.';
@@ -100,9 +143,10 @@ export function CorrectionDialog({
         date,
         workDayId: existingDay?.id ?? '',
         entryId: selectedEntry?.id ?? '',
+        kind: 'correction',
         description: description.trim(),
-        proposedCheckIn: proposedCheckIn.trim(),
-        proposedCheckOut: proposedCheckOut.trim(),
+        proposedCheckIn: checkIn,
+        proposedCheckOut: checkOut,
         status: 'pending',
         reviewerId: '',
         reviewedAt: '',
@@ -122,14 +166,14 @@ export function CorrectionDialog({
   return (
     <Dialog
       open={open}
-      title="درخواست اصلاح تردد"
+      title="درخواست اصلاح / ابطال تردد"
       onClose={onClose}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
             انصراف
           </Button>
-          <Button variant="primary" icon={PencilLine} onClick={submit}>
+          <Button variant={isCancel ? 'danger' : 'primary'} icon={isCancel ? Trash2 : PencilLine} onClick={submit}>
             ارسال برای تأیید مدیریت
           </Button>
         </>
@@ -144,9 +188,30 @@ export function CorrectionDialog({
         }}
       >
         <p className="text-xs text-muted">
-          تا زمان تأیید مدیریت، رکورد تردد قبلی تغییر نمی‌کند. پس از تأیید، زمان پیشنهادی روی همان رکورد یا روز کاری اعمال
-          می‌شود.
+          {isCancel
+            ? 'تا زمان تأیید مدیریت، رکورد تردد بدون تغییر می‌ماند. پس از تأیید، فقط همان رکورد توسط سیستم حذف می‌شود؛ گزارش پایان روز و مرخصی‌ها تغییری نمی‌کنند.'
+            : 'تا زمان تأیید مدیریت، رکورد تردد قبلی تغییر نمی‌کند. پس از تأیید، زمان پیشنهادی روی همان رکورد یا روز کاری اعمال می‌شود.'}
         </p>
+
+        <Field label="نوع درخواست *" htmlFor="corr-kind">
+          <Combobox
+            id="corr-kind"
+            name="kind"
+            label="نوع درخواست"
+            value={kind}
+            options={[
+              { value: 'correction', label: CORRECTION_KIND_LABELS.correction },
+              { value: 'cancellation', label: CORRECTION_KIND_LABELS.cancellation },
+            ]}
+            onChange={(v) => {
+              setKind(v === 'cancellation' ? 'cancellation' : 'correction');
+              setEntryId('');
+              setProposedCheckIn('');
+              setProposedCheckOut('');
+              setErrors({});
+            }}
+          />
+        </Field>
 
         <Field label="تاریخ روز کاری *" htmlFor="corr-date" error={errors.date}>
           <JalaliInput
@@ -178,11 +243,12 @@ export function CorrectionDialog({
           )}
         </div>
 
-        {sortedEntries.length > 0 ? (
+        {sortedEntries.length > 0 || isCancel ? (
           <Field
-            label="رکورد تردد مورد نظر برای اصلاح (اختیاری)"
+            label={isCancel ? 'رکورد هدف برای ابطال *' : 'رکورد تردد مورد نظر برای اصلاح (اختیاری)'}
             htmlFor="corr-entry-id"
-            hint="اگر رکورد خاصی را انتخاب کنید، پس از تأیید دقیقاً همان رکورد اصلاح می‌شود."
+            error={errors.entryId}
+            hint={isCancel ? 'پس از تأیید مدیریت، دقیقاً همین رکورد حذف می‌شود.' : 'اگر رکورد خاصی را انتخاب کنید، پس از تأیید دقیقاً همان رکورد اصلاح می‌شود.'}
           >
             <Combobox
               id="corr-entry-id"
@@ -190,11 +256,15 @@ export function CorrectionDialog({
               label="رکورد تردد مورد نظر"
               value={entryId}
               options={entryOptions}
-              onChange={handleEntryChange}
+              onChange={(v) => {
+                handleEntryChange(v);
+                setErrors((prev) => (prev.entryId ? { ...prev, entryId: '' } : prev));
+              }}
             />
           </Field>
         ) : null}
 
+        {isCancel ? null : (
         <div className="grid grid-cols-2 gap-3">
           <Field
             label={selectedEntry?.type === 'check-in' ? 'زمان پیشنهادی ورود *' : 'زمان پیشنهادی ورود (اختیاری)'}
@@ -210,7 +280,7 @@ export function CorrectionDialog({
               className="field"
               value={proposedCheckIn}
               onChange={(e) => {
-                setProposedCheckIn(e.target.value);
+                setProposedCheckIn(normalizeTimeInput(e.target.value));
                 setErrors((prev) => ({ ...prev, proposedCheckIn: '' }));
               }}
             />
@@ -229,25 +299,28 @@ export function CorrectionDialog({
               className="field"
               value={proposedCheckOut}
               onChange={(e) => {
-                setProposedCheckOut(e.target.value);
+                setProposedCheckOut(normalizeTimeInput(e.target.value));
                 setErrors((prev) => ({ ...prev, proposedCheckOut: '' }));
               }}
             />
           </Field>
         </div>
+        )}
 
-        <Field label="شرح اصلاح درخواستی *" htmlFor="corr-desc" error={errors.description}>
+        <Field label={isCancel ? 'توضیحات و علت ابطال *' : 'شرح اصلاح درخواستی *'} htmlFor="corr-desc" error={errors.description}>
           <textarea
             id="corr-desc"
             name="description"
             rows={3}
             className="field resize-y"
             aria-invalid={Boolean(errors.description) || undefined}
-            placeholder="مثلاً: ورود را ۰۹:۱۵ ثبت کنید؛ فراموش کردم دکمهٔ ورود را بزنم."
+            placeholder={isCancel ? 'مثلاً: به‌اشتباه ورود زدم؛ این رکورد باید باطل شود.' : 'مثلاً: ورود را ۰۹:۱۵ ثبت کنید؛ فراموش کردم دکمهٔ ورود را بزنم.'}
             value={description}
             onChange={(e) => {
-              setDescription(e.target.value);
-              setErrors((prev) => ({ ...prev, description: '' }));
+              const next = e.target.value;
+              setDescription(next);
+              // به‌محض وارد شدن متن واقعی، پیام «خالی بودن» برداشته می‌شود (فقط فاصله کافی نیست).
+              if (next.trim()) setErrors((prev) => (prev.description ? { ...prev, description: '' } : prev));
             }}
           />
         </Field>

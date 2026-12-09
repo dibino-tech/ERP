@@ -245,7 +245,7 @@ export function AttendanceCard({
 
             {onRequestCorrection ? (
               <Button variant="ghost" size="sm" icon={PencilLine} onClick={() => onRequestCorrection(todayIso)}>
-                اصلاح تردد
+                اصلاح / ابطال تردد
               </Button>
             ) : null}
           </div>

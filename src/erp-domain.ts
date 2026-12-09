@@ -449,7 +449,7 @@ export function buildUnifiedCalendarEvents(
       id: `corr:${c.id}`,
       date: c.date.slice(0, 10),
       kind: 'pending-correction',
-      title: `در انتظار اصلاح تردد · ${memberName(c.memberId)}`,
+      title: `در انتظار ${c.kind === 'cancellation' ? 'ابطال' : 'اصلاح'} تردد · ${memberName(c.memberId)}`,
       subtitle: c.description.slice(0, 80),
       timeLabel: [
         c.proposedCheckIn && `ورود ${formatTimeShort(c.proposedCheckIn)}`,

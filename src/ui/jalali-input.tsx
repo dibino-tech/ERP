@@ -21,7 +21,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
 
 /**
  * ورودی تاریخ شمسی. مقدار بیرونی ISO میلادی (YYYY-MM-DD) است.
- * متن نامعتبر نگه داشته می‌شود و با aria-invalid نشان داده می‌شود؛ onChange فقط مقدار معتبر یا خالی می‌گیرد.
+ * ورود دستی غیرفعال است (readOnly)؛ مقدار فقط با انتخاب از تقویم (Date Picker) یا «امروز / پاک کردن» تعیین می‌شود.
  */
 export function JalaliInput({
   value,
@@ -97,12 +97,26 @@ export function JalaliInput({
           aria-invalid={invalid || bad || undefined}
           inputMode="numeric"
           dir="rtl"
+          readOnly
           disabled={disabled}
           autoComplete="off"
+          aria-haspopup="dialog"
+          aria-expanded={open}
           placeholder={placeholder ?? 'سال/ماه/روز'}
-          className={cx('min-w-0 flex-1 bg-transparent outline-none', variant === 'field' ? 'h-10' : 'grid-cell !pe-1 !ps-2')}
+          className={cx('min-w-0 flex-1 cursor-pointer bg-transparent outline-none', variant === 'field' ? 'h-10' : 'grid-cell !pe-1 !ps-2')}
           value={text}
-          onChange={(e) => commit(e.target.value)}
+          onClick={() => (open ? setOpen(false) : openPicker())}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') {
+              e.preventDefault();
+              if (!open) openPicker();
+            } else if (e.key === 'Escape') {
+              setOpen(false);
+            } else if (e.key === 'Backspace' || e.key === 'Delete') {
+              e.preventDefault(); // پاک کردن فقط با دکمهٔ «پاک کردن» تقویم
+            }
+          }}
+          onChange={() => undefined}
         />
         <button
           type="button"

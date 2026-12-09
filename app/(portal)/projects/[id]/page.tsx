@@ -346,6 +346,26 @@ function Overview({ project }: { project: PortalProject }) {
   );
 }
 
+const ACTIONS_TABLE_ID = 'project-actions-table';
+
+/** تب «اقدام‌ها» را فعال می‌کند و صفحه را تا جدول اقدام‌ها اسکرول می‌دهد (حتی اگر تب هنوز رندر نشده باشد). */
+function scrollToActionsTable() {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  if (url.searchParams.get('tab') !== 'actions') window.history.replaceState(null, '', '?tab=actions');
+  let tries = 0;
+  const go = () => {
+    const el = document.getElementById(ACTIONS_TABLE_ID);
+    if (el) {
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    } else if (tries++ < 20) {
+      window.setTimeout(go, 50);
+    }
+  };
+  window.requestAnimationFrame(go);
+}
+
 /** خلاصهٔ فقط‌خواندنی بالای صفحه: اقدام‌ها، سلامت و ریسک، موعد بعدی، آخرین پالس. */
 function ProjectSummary({ project }: { project: PortalProject }) {
   const { workspace, memberName } = useWorkspace();
@@ -369,7 +389,7 @@ function ProjectSummary({ project }: { project: PortalProject }) {
           href={`/projects/${encodeURIComponent(project.id)}?tab=actions`}
           onClick={(e) => {
             e.preventDefault();
-            window.history.replaceState(null, '', '?tab=actions');
+            scrollToActionsTable();
           }}
           className={cx(card, 'hover:border-accent')}
         >
@@ -494,6 +514,8 @@ function Actions({ project }: { project: PortalProject }) {
 
   return (
     <Section
+      id={ACTIONS_TABLE_ID}
+      className="scroll-mt-24"
       title="اقدام‌ها"
       icon={ListTodo}
       count={
@@ -549,7 +571,7 @@ function Actions({ project }: { project: PortalProject }) {
           { key: 'deadline', label: 'ددلاین', type: 'date', fitWidth: '7.25rem' },
           { key: 'status', label: 'وضعیت', type: 'select', options: toOptions(ACTION_STATUS_LABELS), fitWidth: '6.75rem' },
           { key: 'completedAt', label: 'تکمیل', type: 'date', fitWidth: '7.25rem' },
-          { key: 'description', label: 'توضیح', fitWidth: '14%' },
+          { key: 'description', label: 'توضیحات', fitWidth: '20%', clamp: true },
         ]}
         onChange={(rows) => {
           const stamped = rows.map((r) => (r.status === 'done' && !r.completedAt ? { ...r, completedAt: today } : r));

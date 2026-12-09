@@ -10,7 +10,7 @@ import { AccessError, isAdmin, mergeScopedWrite, preserveVaultSecrets, resolveMe
 import { appendPreviousCodeNote } from './erp-domain';
 import type { ErpMeeting, VaultAccessGrant, VaultCredential } from './erp-domain';
 import { weekStartOf } from './dashboard';
-import { applyApprovedCorrectionToWorkDay, timeToMinutes } from './hr-domain';
+import { applyApprovedCancellationToWorkDay, applyApprovedCorrectionToWorkDay, correctionKindOf, timeToMinutes } from './hr-domain';
 import type { AttendanceCorrectionRequest, LeaveRequest, WorkDay } from './hr-domain';
 import { getTodayIsoTehran } from './jalali';
 import { createProjectId } from './project-domain';
@@ -389,6 +389,21 @@ export function applyEntityOp(
           updatedAt: now,
         });
         if (!corr) throw new EntityError(422, 'تاریخ و شرح اصلاح تردد الزامی است.');
+        if (correctionKindOf(corr) === 'cancellation') {
+          // ابطال: رکورد هدف باید از ترددهای فعالِ همان همکار و همان روز باشد؛ ساعت پیشنهادی بی‌معناست.
+          const day = (view.workDays ?? []).find((w) => w.memberId === corr.memberId && w.date === corr.date);
+          const target = day?.entries.find((e) => e.id === corr.entryId);
+          if (!corr.entryId || !day || !target) {
+            throw new EntityError(422, 'برای ابطال تردد، انتخاب یک رکورد تردد موجود در همان روز الزامی است.');
+          }
+          corr.workDayId = day.id;
+          corr.proposedCheckIn = '';
+          corr.proposedCheckOut = '';
+          corr.targetEntryType = target.type;
+          corr.targetEntryAt = target.at;
+        } else {
+          corr.kind = 'correction';
+        }
         view.attendanceCorrections.push(corr);
         entity = corr;
       } else {
@@ -419,6 +434,11 @@ export function applyEntityOp(
             updatedAt: now,
           });
           if (!corr) invalid('درخواست اصلاح تردد');
+          // نوع درخواست و رکورد هدف پس از ثبت قابل تغییر نیستند؛ مدیر فقط وضعیت/توضیح را تعیین می‌کند.
+          corr.kind = cur.kind;
+          corr.entryId = cur.entryId;
+          corr.targetEntryType = cur.targetEntryType;
+          corr.targetEntryAt = cur.targetEntryAt;
           view.attendanceCorrections[i] = corr;
           // با تأیید مدیریت، تردد طبق درخواست روی روز کاری اعمال می‌شود (بخش ۵.۵ PRD).
           if (cur.status !== 'approved' && corr.status === 'approved') {
@@ -426,14 +446,24 @@ export function applyEntityOp(
             const wdIdx = view.workDays.findIndex(
               (w) => (corr.workDayId && w.id === corr.workDayId) || (w.memberId === corr.memberId && w.date === corr.date),
             );
-            const updatedWd = applyApprovedCorrectionToWorkDay(
-              wdIdx >= 0 ? view.workDays[wdIdx] : undefined,
-              corr,
-              now,
-              createProjectId,
-            );
-            if (wdIdx >= 0) view.workDays[wdIdx] = updatedWd;
-            else view.workDays.push(updatedWd);
+            if (correctionKindOf(corr) === 'cancellation') {
+              const existingWd = wdIdx >= 0 ? view.workDays[wdIdx] : undefined;
+              if (!existingWd?.entries.some((e) => e.id === corr.entryId)) {
+                throw new EntityError(422, 'رکورد تردد مورد نظر برای ابطال دیگر وجود ندارد.');
+              }
+              const updatedWd = applyApprovedCancellationToWorkDay(existingWd, corr, now);
+              if (updatedWd) view.workDays[wdIdx] = updatedWd;
+              else view.workDays.splice(wdIdx, 1);
+            } else {
+              const updatedWd = applyApprovedCorrectionToWorkDay(
+                wdIdx >= 0 ? view.workDays[wdIdx] : undefined,
+                corr,
+                now,
+                createProjectId,
+              );
+              if (wdIdx >= 0) view.workDays[wdIdx] = updatedWd;
+              else view.workDays.push(updatedWd);
+            }
           }
           entity = corr;
         }

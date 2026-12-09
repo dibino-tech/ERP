@@ -1,4 +1,4 @@
-import { formatJalaliHuman, getTodayIsoTehran, toPersianDigits } from './jalali';
+import { formatJalaliHuman, getTodayIsoTehran, toLatinDigits, toPersianDigits } from './jalali';
 import type { Option } from './labels';
 
 /** روزهای هفته به ترتیب تقویم ایران: ۰ = شنبه تا ۶ = جمعه */
@@ -65,6 +65,13 @@ export interface WorkDay {
 }
 
 export type CorrectionStatus = 'pending' | 'approved' | 'rejected';
+/** نوع درخواست: اصلاح ساعت تردد یا ابطال (حذف پس از تأیید مدیریت) یک رکورد تردد ثبت‌شده به‌اشتباه. */
+export type CorrectionKind = 'correction' | 'cancellation';
+
+export const CORRECTION_KIND_LABELS: Record<CorrectionKind, string> = {
+  correction: 'اصلاح تردد',
+  cancellation: 'ابطال تردد',
+};
 
 /** درخواست اصلاح تردد (بخش ۵.۴ PRD). */
 export interface AttendanceCorrectionRequest {
@@ -74,6 +81,12 @@ export interface AttendanceCorrectionRequest {
   date: string;
   workDayId: string;
   entryId: string;
+  /** نوع درخواست؛ دادهٔ قدیمی بدون این فیلد «اصلاح» است. */
+  kind?: CorrectionKind;
+  /** نوع رکورد هدف هنگام ثبت درخواست (برای نگهداری سابقه پس از حذف رکورد). */
+  targetEntryType?: AttendanceEntryType | '';
+  /** زمان رکورد هدف هنگام ثبت درخواست (YYYY-MM-DDTHH:mm:ss) برای نگهداری سابقه پس از حذف رکورد. */
+  targetEntryAt?: string;
   description: string;
   /** ساعت پیشنهادی ورود (HH:mm یا خالی) */
   proposedCheckIn: string;
@@ -225,8 +238,20 @@ export function createEmptyWeeklySchedule(): WeeklyWorkDay[] {
 
 export const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
+/**
+ * یکسان‌سازی ساعت واردشده: اعداد فارسی/عربی به لاتین، جداکنندهٔ «:» یا «٫» یا «.» به «:» و صفر پیشرو
+ * (مثلاً «۹:۵» → «09:05»). اگر قالب ساعت نباشد، همان متن (تمیزشده) برگردانده می‌شود تا اعتبارسنجی خطا بدهد.
+ */
+export function normalizeTimeInput(value: string): string {
+  const latin = toLatinDigits(String(value ?? ''))
+    .replace(/[\u200c\u200f\u200e\s]/g, '')
+    .replace(/[：٫.]/g, ':');
+  const m = latin.match(/^(\d{1,2}):(\d{1,2})$/);
+  return m ? `${m[1]!.padStart(2, '0')}:${m[2]!.padStart(2, '0')}` : latin;
+}
+
 export function timeToMinutes(hhmm: string): number | null {
-  const m = hhmm.trim().match(TIME_RE);
+  const m = normalizeTimeInput(hhmm).match(TIME_RE);
   if (!m) return null;
   return Number(m[1]) * 60 + Number(m[2]);
 }
@@ -300,7 +325,8 @@ export function computeWorkDayDurationSeconds(day: WorkDay, nowIso?: string): nu
     const sec = parseLocalTimestampSeconds(entry.at);
     if (sec === null) continue;
     if (entry.type === 'check-in') {
-      if (openStart === null) openStart = sec;
+      // ورودِ بدون خروجِ قبلی (مثلاً پس از ابطال یک خروج) ناقص است و در مدت حضور لحاظ نمی‌شود؛ بازهٔ بعدی از ورود جدید شروع می‌شود.
+      openStart = sec;
     } else if (entry.type === 'check-out') {
       if (openStart !== null) {
         if (sec > openStart) total += sec - openStart;
@@ -427,8 +453,8 @@ export function applyApprovedCorrectionToWorkDay(
       };
 
   const sorted = [...base.entries].sort((a, b) => a.at.localeCompare(b.at));
-  const checkInTime = correction.proposedCheckIn.trim();
-  const checkOutTime = correction.proposedCheckOut.trim();
+  const checkInTime = normalizeTimeInput(correction.proposedCheckIn);
+  const checkOutTime = normalizeTimeInput(correction.proposedCheckOut);
   const note = `اصلاح تأییدشده: ${correction.description.slice(0, 120)}`;
 
   if (checkInTime && TIME_RE.test(checkInTime)) {
@@ -476,6 +502,32 @@ export function applyApprovedCorrectionToWorkDay(
   base.updatedAt = nowIso;
   if (base.eodReport.trim() && !getOpenCheckIn(base)) {
     base.status = 'closed';
+  }
+  return base;
+}
+
+export function correctionKindOf(c: Pick<AttendanceCorrectionRequest, 'kind'>): CorrectionKind {
+  return c.kind === 'cancellation' ? 'cancellation' : 'correction';
+}
+
+/**
+ * اعمال ابطال تردد تأییدشده: فقط رکورد هدف از ترددهای فعال حذف می‌شود.
+ * گزارش پایان روز، مرخصی و سایر داده‌ها دست نمی‌خورند. مدت حضور و وضعیت روز از ترددهای معتبر باقی‌مانده محاسبه می‌شود
+ * (ورود/خروجِ بی‌جفت در محاسبه لحاظ نمی‌شود). اگر روز پس از حذف نه تردد دارد و نه گزارش پایان روز، `null` برمی‌گردد.
+ */
+export function applyApprovedCancellationToWorkDay(
+  existing: WorkDay | undefined,
+  correction: AttendanceCorrectionRequest,
+  nowIso: string,
+): WorkDay | null {
+  if (!existing) return null;
+  const base: WorkDay = structuredClone(existing);
+  base.entries = base.entries.filter((e) => e.id !== correction.entryId);
+  base.updatedAt = nowIso;
+  if (base.entries.length === 0 && !base.eodReport.trim()) return null;
+  if (base.status === 'closed' && (getOpenCheckIn(base) || !base.eodReport.trim())) {
+    // پس از حذف، روزِ بسته‌شده دیگر کامل نیست: برای بررسی مدیریت «ناقص» می‌شود.
+    base.status = 'incomplete';
   }
   return base;
 }

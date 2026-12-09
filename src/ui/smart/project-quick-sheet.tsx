@@ -120,9 +120,6 @@ export function ProjectQuickSheet({
           <Badge tone={project.orderStatus ? 'info' : 'neutral'} icon={Receipt}>
             {tarazLabel(project.orderStatus)}
           </Badge>
-          {insight.score !== null ? (
-            <Badge tone="neutral">امتیاز اولویت: {toPersianDigits(insight.score)}</Badge>
-          ) : null}
         </div>
 
         <dl className="grid grid-cols-2 gap-3 rounded-2xl border border-line bg-surface-2/50 p-3.5 text-xs">

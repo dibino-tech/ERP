@@ -220,7 +220,7 @@ export function AttendanceCalendar({
             ) : null}
             {onSelectCorrectionDate ? (
               <Button size="sm" variant="secondary" icon={PencilLine} onClick={() => onSelectCorrectionDate(selectedDate)}>
-                درخواست اصلاح تردد این روز
+                درخواست اصلاح / ابطال تردد این روز
               </Button>
             ) : null}
           </div>

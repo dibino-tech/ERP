@@ -23,6 +23,7 @@ import {
   defaultHrOptionLabel,
   getPersianWeekdayIndex,
   hrGroupOptions,
+  normalizeTimeInput,
   nowTehranIsoSeconds,
   TIME_RE,
   WEEKDAY_LABELS,
@@ -175,8 +176,8 @@ export function MeetingDialog({
     if (kind === 'project' && !projectId) errs.projectId = 'برای جلسهٔ پروژه، انتخاب پروژه الزامی است.';
     if (kind === 'team' && !isAdmin) errs.kind = 'ساخت جلسهٔ تیمی فقط برای مدیر سامانه مجاز است.';
     if (!date) errs.date = 'تاریخ جلسه الزامی است.';
-    if (!TIME_RE.test(startTime.trim())) errs.startTime = 'ساعت شروع معتبر نیست (HH:mm).';
-    if (endTime.trim() && !TIME_RE.test(endTime.trim())) errs.endTime = 'ساعت پایان معتبر نیست (HH:mm).';
+    if (!TIME_RE.test(normalizeTimeInput(startTime))) errs.startTime = 'ساعت شروع معتبر نیست (HH:mm).';
+    if (endTime.trim() && !TIME_RE.test(normalizeTimeInput(endTime))) errs.endTime = 'ساعت پایان معتبر نیست (HH:mm).';
     if (deliveryMode === 'online') {
       if (!onlineUrl.trim()) errs.onlineUrl = 'برای جلسهٔ آنلاین ثبت لینک جلسه الزامی است.';
       else if (!isHttpUrl(onlineUrl.trim())) errs.onlineUrl = 'لینک جلسه باید با http یا https شروع شود.';
@@ -208,8 +209,8 @@ export function MeetingDialog({
         target.kind = kind;
         target.projectId = kind === 'project' ? projectId : projectId || '';
         target.date = date;
-        target.startTime = startTime.trim();
-        target.endTime = endTime.trim();
+        target.startTime = normalizeTimeInput(startTime);
+        target.endTime = normalizeTimeInput(endTime);
         target.deliveryMode = deliveryMode;
         target.onlineUrl = deliveryMode === 'online' ? onlineUrl.trim() : '';
         target.location = deliveryMode === 'in-person' ? location.trim() : '';
@@ -246,8 +247,8 @@ export function MeetingDialog({
           seriesId,
           seriesStopped: false,
           date: occDate,
-          startTime: startTime.trim(),
-          endTime: endTime.trim(),
+          startTime: normalizeTimeInput(startTime),
+          endTime: normalizeTimeInput(endTime),
           deliveryMode,
           onlineUrl: deliveryMode === 'online' ? onlineUrl.trim() : '',
           location: deliveryMode === 'in-person' ? location.trim() : '',

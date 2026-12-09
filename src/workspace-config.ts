@@ -3,6 +3,7 @@ import { createDefaultModuleSettings } from './erp-domain';
 import type { ErpMeeting, ModuleSettings, VaultAccessGrant, VaultCredential } from './erp-domain';
 import {
   createDefaultHrSettings,
+  normalizeTimeInput,
   TIME_RE,
   WEEKDAY_ORDER,
 } from './hr-domain';
@@ -133,7 +134,7 @@ const dt = (v: unknown): string => {
   return DATE_RE.test(value) ? value : '';
 };
 const tm = (v: unknown): string => {
-  const value = typeof v === 'string' ? v.trim() : '';
+  const value = typeof v === 'string' ? normalizeTimeInput(v) : '';
   return TIME_RE.test(value) ? value : '';
 };
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T =>
@@ -346,6 +347,9 @@ function normalizeAttendanceCorrections(value: unknown): AttendanceCorrectionReq
     date: dt(r.date).slice(0, 10),
     workDayId: txt(r.workDayId, 100),
     entryId: txt(r.entryId, 100),
+    kind: oneOf(r.kind, ['correction', 'cancellation'] as const, 'correction'),
+    targetEntryType: oneOf(r.targetEntryType, ['check-in', 'check-out', ''] as const, ''),
+    targetEntryAt: dt(r.targetEntryAt),
     description: txt(r.description, 2000),
     proposedCheckIn: tm(r.proposedCheckIn),
     proposedCheckOut: tm(r.proposedCheckOut),

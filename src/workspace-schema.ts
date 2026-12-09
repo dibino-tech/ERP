@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { normalizeTimeInput } from './hr-domain';
 
 /**
  * Single source of truth for the shape and limits of the workspace document.
@@ -44,7 +45,7 @@ const dateLike = z
 const hhmm = z
   .string()
   .max(10)
-  .refine((v) => v === '' || /^([01]\d|2[0-3]):([0-5]\d)$/.test(v), {
+  .refine((v) => v === '' || /^([01]\d|2[0-3]):([0-5]\d)$/.test(normalizeTimeInput(v)), {
     message: 'قالب ساعت باید HH:mm باشد.',
   });
 const httpUrl = z
@@ -245,6 +246,9 @@ export const AttendanceCorrectionSchema = z.object({
   date: dateLike.refine((v) => v !== '', { message: 'تاریخ مورد نظر الزامی است.' }),
   workDayId: str(100),
   entryId: str(100),
+  kind: z.enum(['correction', 'cancellation']).optional(),
+  targetEntryType: z.enum(['check-in', 'check-out', '']).optional(),
+  targetEntryAt: dateLike.optional(),
   description: z.string().trim().min(1, { message: 'شرح اصلاح الزامی است.' }).max(2000),
   proposedCheckIn: hhmm,
   proposedCheckOut: hhmm,

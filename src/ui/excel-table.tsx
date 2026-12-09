@@ -26,6 +26,8 @@ export interface GridColumn<T> {
   fitWidth?: string;
   /** جهت متن خانه (مثلاً 'ltr' برای ایمیل و تلفن). */
   dir?: 'ltr' | 'rtl';
+  /** متن بلند در یک خط تا حد جا با سه‌نقطه (…) بریده می‌شود و با Hover متن کامل (tooltip) نشان داده می‌شود. */
+  clamp?: boolean;
 }
 
 type Row = { id: string } & Record<string, unknown>;
@@ -197,9 +199,9 @@ export function ExcelTable<T extends { id: string }>({
         name={fieldName}
         aria-label={label}
         aria-invalid={invalid || undefined}
-        className={inputClass}
+        className={cx(inputClass, c.clamp && variant === 'cell' && 'truncate')}
         dir={c.dir ?? (c.type === 'url' ? 'ltr' : undefined)}
-        title={c.dir === 'ltr' && v ? String(v) : undefined}
+        title={(c.dir === 'ltr' || c.clamp) && v ? String(v) : undefined}
         inputMode={c.type === 'number' ? 'numeric' : c.type === 'url' ? 'url' : undefined}
         placeholder={isDraft && c === editable[0] ? c.placeholder ?? 'برای افزودن ردیف تایپ کنید…' : c.placeholder}
         value={String(v ?? '')}
@@ -213,6 +215,7 @@ export function ExcelTable<T extends { id: string }>({
     const v = (r as unknown as Row)[c.key];
     const shown = c.options ? c.options.find((o) => o.value === v)?.label ?? String(v ?? '') : Array.isArray(v) ? v.join('، ') : String(v ?? '');
     if (c.type === 'date') return <JalaliInput value={String(v ?? '')} onChange={() => undefined} label={`${c.label} ردیف ${toPersianDigits(index + 1)}`} variant="cell" disabled />;
+    if (shown && c.clamp) return <span className="block truncate" title={shown}>{shown}</span>;
     return shown || <span className="text-muted">—</span>;
   };
 

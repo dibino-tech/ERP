@@ -31,7 +31,10 @@ import {
 } from 'lucide-react';
 import { identityKeys, refersTo } from '../../../src/access';
 import {
+  applyApprovedCancellationToWorkDay,
   applyApprovedCorrectionToWorkDay,
+  CORRECTION_KIND_LABELS,
+  correctionKindOf,
   buildHrTodayOverview,
   computeWorkDayDurationSeconds,
   CORRECTION_STATUS_LABELS,
@@ -339,6 +342,15 @@ export default function HrPage() {
       const wdIdx = ws.workDays.findIndex(
         (w) => (target.workDayId && w.id === target.workDayId) || (w.memberId === target.memberId && w.date === target.date),
       );
+      if (correctionKindOf(target) === 'cancellation') {
+        // ابطال: فقط رکورد هدف حذف می‌شود؛ گزارش پایان روز، مرخصی و سایر داده‌ها دست‌نخورده می‌مانند.
+        const nextWd = applyApprovedCancellationToWorkDay(wdIdx >= 0 ? ws.workDays[wdIdx] : undefined, target, now);
+        if (wdIdx >= 0) {
+          if (nextWd) ws.workDays[wdIdx] = nextWd;
+          else ws.workDays.splice(wdIdx, 1);
+        }
+        return;
+      }
       const nextWd = applyApprovedCorrectionToWorkDay(
         wdIdx >= 0 ? ws.workDays[wdIdx] : undefined,
         target,
@@ -418,8 +430,12 @@ export default function HrPage() {
       (d) => (c.workDayId && d.id === c.workDayId) || (d.memberId === c.memberId && d.date === c.date),
     );
     const entry = day?.entries.find((e) => e.id === c.entryId);
-    if (!entry) return null;
-    return `رکورد هدف: ${ENTRY_TYPE_LABELS[entry.type]} ${formatTimeShort(entry.at)}`;
+    if (entry) return `رکورد هدف: ${ENTRY_TYPE_LABELS[entry.type]} ${formatTimeShort(entry.at)}`;
+    // رکورد پس از ابطال حذف شده؛ سابقه از نسخهٔ ثبت‌شده در درخواست خوانده می‌شود.
+    if (c.targetEntryType && c.targetEntryAt) {
+      return `رکورد هدف: ${ENTRY_TYPE_LABELS[c.targetEntryType]} ${formatTimeShort(c.targetEntryAt)}`;
+    }
+    return null;
   };
 
   const tabOptions: Array<{ value: HrTab; label: string; icon: typeof Clock; count?: string }> = [
@@ -432,7 +448,7 @@ export default function HrPage() {
     },
     {
       value: 'corrections',
-      label: 'اصلاح تردد',
+      label: 'اصلاح / ابطال تردد',
       icon: PencilLine,
       count: toPersianDigits(corrections.filter((c) => c.status === 'pending').length || corrections.length),
     },
@@ -471,7 +487,7 @@ export default function HrPage() {
             {canEdit && me ? (
               <>
                 <Button variant="secondary" icon={PencilLine} onClick={() => openCorrectionForDate(todayIso)}>
-                  اصلاح تردد
+                  اصلاح / ابطال تردد
                 </Button>
                 <Button variant="primary" icon={CalendarPlus} onClick={openNewLeave}>
                   ثبت مرخصی
@@ -974,13 +990,13 @@ export default function HrPage() {
       {/* تب ۳: درخواست‌های اصلاح تردد (بخش ۵.۴ PRD) */}
       {tab === 'corrections' ? (
         <Section
-          title={isAdmin ? 'همهٔ درخواست‌های اصلاح تردد' : 'درخواست‌های اصلاح تردد من'}
+          title={isAdmin ? 'همهٔ درخواست‌های اصلاح / ابطال تردد' : 'درخواست‌های اصلاح / ابطال تردد من'}
           icon={PencilLine}
           count={toPersianDigits(sortedCorrections.length)}
           actions={
             canEdit && me ? (
               <Button variant="primary" size="sm" icon={PencilLine} onClick={() => openCorrectionForDate(todayIso)}>
-                درخواست اصلاح جدید
+                درخواست اصلاح / ابطال جدید
               </Button>
             ) : null
           }
@@ -988,8 +1004,8 @@ export default function HrPage() {
           {sortedCorrections.length === 0 ? (
             <EmptyState
               art="alerts"
-              title="درخواست اصلاح ترددی ثبت نشده است"
-              text="اگر زمان ورود یا خروج اشتباه ثبت شده، از دکمهٔ «درخواست اصلاح جدید» اقدام کنید."
+              title="درخواست اصلاح یا ابطال ترددی ثبت نشده است"
+              text="اگر زمان ورود یا خروج اشتباه ثبت شده، یا ترددی به‌اشتباه ثبت شده، از دکمهٔ «درخواست اصلاح / ابطال جدید» اقدام کنید."
             />
           ) : (
             <ul className="flex flex-col gap-3">
@@ -1002,6 +1018,7 @@ export default function HrPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <b className="text-sm">{memberName(c.memberId)}</b>
                           <Badge tone="neutral">{formatJalaliHuman(c.date)}</Badge>
+                          <Badge tone={correctionKindOf(c) === 'cancellation' ? 'danger' : 'info'}>{CORRECTION_KIND_LABELS[correctionKindOf(c)]}</Badge>
                           {targetEntryLabel ? <Badge tone="accent">{targetEntryLabel}</Badge> : null}
                           {c.proposedCheckIn ? <Badge tone="ok">ورود پیشنهادی: {formatTimeShort(c.proposedCheckIn)}</Badge> : null}
                           {c.proposedCheckOut ? <Badge tone="info">خروج پیشنهادی: {formatTimeShort(c.proposedCheckOut)}</Badge> : null}
@@ -1016,7 +1033,7 @@ export default function HrPage() {
                         {isAdmin && c.status === 'pending' ? (
                           <>
                             <Button size="sm" variant="primary" icon={Check} onClick={() => approveCorrection(c)}>
-                              تأیید و اعمال
+                              {correctionKindOf(c) === 'cancellation' ? 'تأیید و ابطال' : 'تأیید و اعمال'}
                             </Button>
                             <Button
                               size="sm"
@@ -1026,7 +1043,7 @@ export default function HrPage() {
                                 setRejectTarget({
                                   kind: 'correction',
                                   id: c.id,
-                                  title: `رد اصلاح تردد ${memberName(c.memberId)}`,
+                                  title: `رد ${CORRECTION_KIND_LABELS[correctionKindOf(c)]} ${memberName(c.memberId)}`,
                                 });
                                 setRejectNote('');
                                 setRejectError('');
@@ -1154,9 +1171,9 @@ export default function HrPage() {
               )}
             </Section>
 
-            <Section title="اصلاح ترددهای در انتظار تأیید" icon={PencilLine} count={toPersianDigits(pendingCorrections.length)}>
+            <Section title="اصلاح / ابطال ترددهای در انتظار تأیید" icon={PencilLine} count={toPersianDigits(pendingCorrections.length)}>
               {pendingCorrections.length === 0 ? (
-                <EmptyState art="alerts" title="درخواست اصلاح تردد منتظری نیست" />
+                <EmptyState art="alerts" title="درخواست اصلاح یا ابطال تردد منتظری نیست" />
               ) : (
                 <ul className="flex flex-col gap-2.5">
                   {pendingCorrections.map((c) => {
@@ -1168,6 +1185,7 @@ export default function HrPage() {
                           <Badge tone="neutral">{formatJalaliHuman(c.date)}</Badge>
                         </div>
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          <Badge tone={correctionKindOf(c) === 'cancellation' ? 'danger' : 'info'}>{CORRECTION_KIND_LABELS[correctionKindOf(c)]}</Badge>
                           {targetEntryLabel ? <Badge tone="accent">{targetEntryLabel}</Badge> : null}
                           {c.proposedCheckIn ? <Badge tone="ok">ورود: {formatTimeShort(c.proposedCheckIn)}</Badge> : null}
                           {c.proposedCheckOut ? <Badge tone="info">خروج: {formatTimeShort(c.proposedCheckOut)}</Badge> : null}
@@ -1175,14 +1193,14 @@ export default function HrPage() {
                         <p className="mt-1.5 text-xs">{c.description}</p>
                         <div className="mt-3 flex gap-2">
                           <Button size="sm" variant="primary" icon={Check} onClick={() => approveCorrection(c)}>
-                            تأیید و اعمال روی تردد
+                            {correctionKindOf(c) === 'cancellation' ? 'تأیید و ابطال تردد' : 'تأیید و اعمال روی تردد'}
                           </Button>
                           <Button
                             size="sm"
                             variant="danger"
                             icon={X}
                             onClick={() => {
-                              setRejectTarget({ kind: 'correction', id: c.id, title: `رد اصلاح تردد ${memberName(c.memberId)}` });
+                              setRejectTarget({ kind: 'correction', id: c.id, title: `رد ${CORRECTION_KIND_LABELS[correctionKindOf(c)]} ${memberName(c.memberId)}` });
                               setRejectNote('');
                               setRejectError('');
                             }}

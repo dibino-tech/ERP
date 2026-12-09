@@ -8,6 +8,7 @@ import {
   findLeaveAttendanceOverlaps,
   hrGroupOptions,
   leaveDurationLabel,
+  normalizeTimeInput,
   nowTehranIsoSeconds,
   timeToMinutes,
 } from '../../hr-domain';
@@ -88,8 +89,8 @@ export function LeaveDialog({
           target.fromDate = fromDate;
           target.toDate = toDate;
           target.fullDay = fullDay;
-          target.fromTime = fullDay ? '' : fromTime;
-          target.toTime = fullDay ? '' : toTime;
+          target.fromTime = fullDay ? '' : normalizeTimeInput(fromTime);
+          target.toTime = fullDay ? '' : normalizeTimeInput(toTime);
           target.memberNote = memberNote.trim();
           target.status = targetStatus;
           target.updatedAt = now;
@@ -102,8 +103,8 @@ export function LeaveDialog({
           fromDate,
           toDate,
           fullDay,
-          fromTime: fullDay ? '' : fromTime,
-          toTime: fullDay ? '' : toTime,
+          fromTime: fullDay ? '' : normalizeTimeInput(fromTime),
+          toTime: fullDay ? '' : normalizeTimeInput(toTime),
           memberNote: memberNote.trim(),
           status: targetStatus,
           reviewerId: '',

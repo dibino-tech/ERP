@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { CheckCircle2, Plus, Save, ShieldCheck, Trash2 } from 'lucide-react';
 import {
   getPersianWeekdayIndex,
+  normalizeTimeInput,
   nowTehranIsoSeconds,
   TIME_RE,
   WORK_DAY_STATUS_LABELS,
@@ -143,7 +144,7 @@ export function ManagerAttendanceDialog({
     const errs: Record<string, string> = {};
     if (!date) errs.date = 'انتخاب تاریخ الزامی است.';
     for (let i = 0; i < entries.length; i += 1) {
-      if (!TIME_RE.test(entries[i]!.time.trim())) {
+      if (!TIME_RE.test(normalizeTimeInput(entries[i]!.time))) {
         errs.entries = `زمان ردیف ${i + 1} معتبر نیست (HH:mm).`;
         break;
       }
@@ -164,7 +165,7 @@ export function ManagerAttendanceDialog({
     const mapped = sortedEntries.map((e) => ({
       id: e.id,
       type: e.type,
-      at: `${date}T${e.time.trim()}:00`,
+      at: `${date}T${normalizeTimeInput(e.time)}:00`,
       source: e.source,
       note: e.note.trim(),
     }));

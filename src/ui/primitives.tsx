@@ -142,6 +142,7 @@ export function PageHeader({
 }
 
 export function Section({
+  id,
   title,
   icon: IconCmp,
   count,
@@ -149,6 +150,7 @@ export function Section({
   children,
   className,
 }: {
+  id?: string;
   title: string;
   icon?: Icon;
   count?: ReactNode;
@@ -157,7 +159,7 @@ export function Section({
   className?: string;
 }) {
   return (
-    <section className={cx('card p-4 sm:p-5', className)}>
+    <section id={id} className={cx('card p-4 sm:p-5', className)}>
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-base font-bold">
           {IconCmp ? <IconCmp className="size-[18px] text-accent" aria-hidden /> : null}
