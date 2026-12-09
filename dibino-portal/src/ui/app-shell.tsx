@@ -165,6 +165,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-dvh">
+      {/* زیر نوار وضعیت گوشی در حالت نصب‌شده (iOS: black-translucent) محتوا پشت ساعت/ناچ دیده نشود؛ در مرورگر ارتفاعش صفر است. */}
+      <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[env(safe-area-inset-top)] bg-bg" />
       {/* سایدبار معلق دسکتاپ با چیدمان سه‌بخشی (سربرگ ثابت، ناوبری اسکرول‌پذیر، پروفایل پین‌شده داخل کادر) */}
       <aside
         className="glass fixed inset-y-3 right-3 z-40 hidden w-64 flex-col overflow-hidden rounded-[28px] p-3 lg:flex"
@@ -307,7 +309,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="lg:pr-[17.5rem]">
         {/* نوار بالای معلق و شیشه‌ای */}
-        <header className="glass sticky top-3 z-30 mx-3 mt-3 flex h-14 items-center gap-2 rounded-[22px] px-2 sm:px-3 lg:mx-4" data-testid="floating-topbar">
+        <header className="glass sticky top-[calc(0.75rem+env(safe-area-inset-top))] z-30 mx-3 mt-[calc(0.75rem+env(safe-area-inset-top))] flex h-14 items-center gap-2 rounded-[22px] px-2 sm:px-3 lg:mx-4" data-testid="floating-topbar">
           <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft text-accent">
             <TitleIcon className="size-[18px]" aria-hidden />
           </span>
@@ -340,14 +342,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           <IconButton icon={LogOut} label="خروج" onClick={() => void logout()} className="lg:hidden" />
         </header>
 
-        <main className="mx-auto w-full max-w-[1400px] px-4 pb-32 pt-6 sm:px-6 lg:pb-10">{children}</main>
+        <main className="mx-auto w-full max-w-[1400px] px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-6 sm:px-6 lg:pb-10">{children}</main>
       </div>
 
       {/* تب‌بار معلق و شیشه‌ای موبایل */}
       {moreOpen ? (
         <>
           <button type="button" aria-label="بستن منو" className="fixed inset-0 z-30 bg-black/20 lg:hidden" onClick={() => setMoreOpen(false)} />
-          <nav id="mobile-more" className="glass fixed inset-x-3 bottom-[5.25rem] z-40 grid grid-cols-2 gap-1 rounded-[22px] p-2 lg:hidden" aria-label="صفحه‌های بیشتر" data-testid="mobile-more">
+          <nav id="mobile-more" className="glass fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 grid grid-cols-2 gap-1 rounded-[22px] p-2 lg:hidden" aria-label="صفحه‌های بیشتر" data-testid="mobile-more">
             {[...NAV.filter((n) => !n.tab), { href: '/settings', label: 'تنظیمات', short: 'تنظیمات', icon: Settings }].map((item) => {
               const active = pathname.startsWith(item.href);
               const IconCmp = item.icon;
@@ -361,7 +363,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
         </>
       ) : null}
-      <nav className="glass fixed inset-x-3 bottom-3 z-40 flex h-16 items-stretch justify-around rounded-[26px] px-1 pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="ناوبری موبایل" data-testid="mobile-tabbar">
+      <nav className="glass fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 flex h-16 items-stretch justify-around rounded-[26px] px-1 lg:hidden" aria-label="ناوبری موبایل" data-testid="mobile-tabbar">
         {NAV.filter((n) => n.tab).map((item) => {
           const active = pathname.startsWith(item.href);
           const IconCmp = item.icon;

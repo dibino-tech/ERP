@@ -53,7 +53,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         role="status"
         aria-live="polite"
         data-testid="smart-toast"
-        className={`glass fixed inset-x-4 bottom-28 z-[85] mx-auto flex max-w-md items-center gap-2.5 rounded-2xl px-4 py-3 text-sm transition-all duration-200 lg:bottom-6 ${
+        className={`glass fixed inset-x-4 bottom-[calc(7rem+env(safe-area-inset-bottom))] z-[85] mx-auto flex max-w-md items-center gap-2.5 rounded-2xl px-4 py-3 text-sm transition-all duration-200 lg:bottom-6 ${
           state ? 'pointer-events-auto translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'
         }`}
       >

@@ -20,6 +20,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - رابط React است و هر بخش مسیر واقعی Next دارد: `app/(portal)/*` تحت `app/(portal)/layout.tsx` که `WorkspaceProvider` (بارگذاری، ذخیرهٔ debounce‌شده با revision، ادغام سه‌طرفه هنگام 409) و `AppShell` (نوار بالای شیشه‌ای شناور، سایدبار، تب‌بار موبایل) را می‌پیچد.
 - سرور: `app/api/workspace` (GET/PUT با revision و 409، برای ورود انبوه)، API موجودیت‌ها (`/api/projects`، `/api/projects/[id]/actions`، `/api/members`، `/api/customers`، `/api/pulses`، `/api/hr/*`، `/api/meetings`، `/api/vault` — منطق خالص در `src/entity-ops.ts`، اجرا داخل `repo.update` با revision خوش‌بینانه؛ مستندات در `docs/api.md`)، `app/api/dashboard`، `app/api/auth/*`. منطق مشترک در `lib/`.
 - گاوصندوق: رمزها فقط سمت سرور با `lib/vault-crypto.ts` (AES-256-GCM و کلید `VAULT_ENCRYPTION_KEY`) رمزنگاری می‌شوند؛ کلید پیش‌فرض یا جایگزین ممنوع است و متن رمزشده هرگز از ورودی کلاینت پذیرفته نمی‌شود.
+- PWA «Loop»: `app/manifest.ts` و `public/sw.js`. scope اپ `/` است؛ ناوبری داخلی فقط با `next/link`/`router` (نه `<a>` ساده، `window.location` یا `target="_blank"`) تا در پنجرهٔ نصب‌شده نوار مرورگر ظاهر نشود. عنصر ثابت تازه در پایین/بالای صفحه باید `env(safe-area-inset-*)` را رعایت کند. سرویس‌ورکر API یا داده را کش نمی‌کند.
+- اعلان Push: رویداد تازه را در `src/notifications.ts` (خالص و تست‌شده) اضافه کنید، نه داخل route. ارسال و dedupe در `lib/push/`؛ کلیدهای VAPID فقط در env و هرگز در کد یا مخزن.
 - دسترسی: `src/access.ts` (scope خواندن و ادغام امن نوشتن برای غیرمدیر). هر API تازه که داده برمی‌گرداند باید از `scopeWorkspace` رد شود.
 - داده: `src/types.ts`، `src/workspace-config.ts` (normalize/repair/merge)، `src/workspace-schema.ts` (zod + محدودیت‌ها)، `src/dashboard.ts`.
 

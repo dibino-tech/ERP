@@ -7,7 +7,8 @@ import { effectiveUser, resolveMember } from '../src/access';
 import { isMemberEmploymentActive } from '../src/hr-domain';
 import { applyEntityOp, EntityError, listEntities } from '../src/entity-ops';
 import type { EntityKind, EntityOp } from '../src/entity-ops';
-import type { WorkspaceMember } from '../src/types';
+import type { WorkspaceMember, WorkspacePayload } from '../src/types';
+import { notifyWorkspaceChange } from './push/service';
 
 const MAX_ENTITY_BYTES = 512 * 1024;
 const noStore = { 'Cache-Control': 'no-store' };
@@ -99,7 +100,9 @@ export async function entityWrite(request: NextRequest, op: Omit<EntityOp, 'data
 
   try {
     const repo = getWorkspaceRepository();
+    let before = null as WorkspacePayload | null;
     const { saved, result } = await repo.update((current) => {
+      before = current;
       const member = resolveMember(user, current.members);
       if (user.role !== 'admin' && member && !isMemberEmploymentActive(member)) {
         throw new EntityError(403, 'حساب همکاری شما غیرفعال است.');
@@ -107,6 +110,7 @@ export async function entityWrite(request: NextRequest, op: Omit<EntityOp, 'data
       const { next, entity } = applyEntityOp(current, effectiveUser(user, current.members), { ...op, data });
       return { next, result: entity };
     });
+    if (before) notifyWorkspaceChange(before, saved, user);
     return NextResponse.json(
       { item: result, revision: saved.revision },
       { status: op.method === 'create' ? 201 : 200, headers: { ...noStore, ETag: `"${saved.revision}"` } },

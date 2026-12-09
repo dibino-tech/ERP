@@ -2,19 +2,21 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, FolderKanban, KeyRound, Lock, Save, Settings, Tags, UserCheck, UsersRound, Video } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import { ArrowLeft, Bell, FolderKanban, KeyRound, Lock, Save, Settings, Tags, UserCheck, UsersRound, Video } from 'lucide-react';
 import { LABEL_COLOR_NAMES } from '../../../src/labels';
 import type { WorkspaceLabel, WorkspaceSettings } from '../../../src/types';
 import { createProjectId } from '../../../src/project-domain';
-import { EmptyState } from '../../../src/ui/empty-state';
 import { ExcelTable } from '../../../src/ui/excel-table';
 import { HrSettingsPanel } from '../../../src/ui/hr/hr-settings-panel';
 import { Button, Field, PageHeader, Section, Segmented } from '../../../src/ui/primitives';
 import { ModuleSettingsPanel } from '../../../src/ui/settings/module-settings-panel';
+import { NotificationSettingsPanel } from '../../../src/ui/settings/notification-settings-panel';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
 type LabelRow = WorkspaceLabel & { id: string };
-type SettingsTab = 'general' | 'projects' | 'hr' | 'meetings' | 'vault';
+type SettingsTab = 'general' | 'projects' | 'hr' | 'meetings' | 'vault' | 'notifications';
+const SETTINGS_TABS: SettingsTab[] = ['general', 'projects', 'hr', 'meetings', 'vault', 'notifications'];
 
 const SETTING_FIELDS: Array<{ key: keyof WorkspaceSettings; label: string; ltr?: boolean }> = [
   { key: 'workspaceName', label: 'نام فضای کاری' },
@@ -27,15 +29,19 @@ const SETTING_FIELDS: Array<{ key: keyof WorkspaceSettings; label: string; ltr?:
 
 export default function SettingsPage() {
   const { workspace, update, isAdmin } = useWorkspace();
-  const [tab, setTab] = useState<SettingsTab>('general');
+  const search = useSearchParams();
+  const requestedTab = search.get('tab') as SettingsTab | null;
+  const [tab, setTab] = useState<SettingsTab>(requestedTab && SETTINGS_TABS.includes(requestedTab) ? requestedTab : 'general');
   const [settings, setSettings] = useState(workspace.settings);
   const [error, setError] = useState('');
 
   if (!isAdmin) {
+    // همکاران فقط تنظیمات شخصی اعلان‌ها را می‌بینند؛ بقیهٔ تنظیمات مخصوص مدیر سامانه است.
     return (
-      <div className="card">
-        <EmptyState art="people" title="تنظیمات فقط برای مدیر سامانه است" text="برای تغییر اعضای تیم یا برچسب‌ها با مدیر سامانه هماهنگ کنید." />
-      </div>
+      <>
+        <PageHeader icon={Bell} title="تنظیمات" subtitle="اعلان‌های شخصی شما · بقیهٔ تنظیمات فقط برای مدیر سامانه است" />
+        <NotificationSettingsPanel />
+      </>
     );
   }
 
@@ -56,6 +62,7 @@ export default function SettingsPage() {
             { value: 'hr', label: 'منابع انسانی', icon: UserCheck },
             { value: 'meetings', label: 'جلسات', icon: Video },
             { value: 'vault', label: 'گاوصندوق', icon: KeyRound },
+            { value: 'notifications', label: 'اعلان‌ها', icon: Bell },
           ]}
         />
       </div>
@@ -145,6 +152,8 @@ export default function SettingsPage() {
       {tab === 'vault' ? (
         <ModuleSettingsPanel title="تنظیمات ماژول گاوصندوق" groups={['vaultCredentialKinds']} />
       ) : null}
+
+      {tab === 'notifications' ? <NotificationSettingsPanel /> : null}
     </>
   );
 }

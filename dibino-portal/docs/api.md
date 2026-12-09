@@ -84,6 +84,19 @@ curl -b cookies.txt -X PATCH -H 'content-type: application/json' \
 - کاربرانی که در پروندهٔ منابع انسانی در وضعیت «معلق» یا «خاتمه‌یافته» (یا `active: false`) باشند در ورود و مسیرهای API با کد `403` مسدود می‌شوند.
 - درخواست مرخصی می‌تواند ابتدا با وضعیت `draft` (پیش‌نویس) ذخیره، ویرایش و سپس به `pending` ارسال شود.
 
+## API اعلان Push
+
+| مسیر | توضیح |
+| --- | --- |
+| `GET /api/push/config` | `{ enabled, publicKey }`؛ کلید عمومی VAPID در زمان اجرا. بدون env، `enabled: false`. |
+| `GET /api/push/subscription?endpoint=` | `{ configured, devices, subscribed }` برای کاربر جاری و این دستگاه. |
+| `POST /api/push/subscription` | بدنه `{ subscription }` (خروجی `PushSubscription.toJSON()`؛ endpoint فقط https). بدون VAPID پاسخ `503`. |
+| `DELETE /api/push/subscription` | بدنه `{ endpoint }`؛ فقط اشتراک خود کاربر حذف می‌شود. |
+| `GET`/`PUT /api/push/preferences` | `{ preferences: { actions, deadlines, projects, meetings, hr, vault } }` (بولین؛ کلید ناشناخته نادیده گرفته می‌شود). |
+| `POST /api/push/test` | اعلان آزمایشی به دستگاه‌های خود کاربر؛ بدون دستگاه فعال `404`. |
+
+اشتراک‌هایی که سرویس Push برایشان `404/410` برمی‌گرداند خودکار حذف می‌شوند. اعلان‌ها پس از هر ذخیرهٔ موفق (`PUT /api/workspace` و API موجودیت‌ها) بدون معطل کردن پاسخ ارسال می‌شوند.
+
 ## API جلسات و گاوصندوق اعتبارنامه‌ها (بخش‌های ۱۲ و ۱۳ PRD)
 
 | موجودیت | فهرست / ساخت | خواندن / ویرایش / حذف / عملیات ویژه |
