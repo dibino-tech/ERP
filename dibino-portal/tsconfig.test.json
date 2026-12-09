@@ -1,0 +1,50 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "lib": [
+      "ES2022",
+      "DOM"
+    ],
+    "outDir": ".test-dist",
+    "rootDir": ".",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": false
+  },
+  "include": [
+    "src/sanitize.ts",
+    "src/jalali.ts",
+    "src/types.ts",
+    "src/access.ts",
+    "src/dashboard.ts",
+    "src/project-domain.ts",
+    "lib/vault-crypto.ts",
+    "src/erp-domain.ts",
+    "src/project-order.ts",
+    "src/workspace-config.ts",
+    "src/workspace-schema.ts",
+    "lib/auth.ts",
+    "lib/member-credentials.ts",
+    "lib/passwords.ts",
+    "lib/rate-limit.ts",
+    "lib/session-store.ts",
+    "lib/storage.ts",
+    "lib/workspace-repository.ts",
+    "lib/mongo-client.ts",
+    "lib/mongo-storage.ts",
+    "lib/mongo-migration.ts",
+    "lib/http.ts",
+    "tests/mongo-test-helper.ts",
+    "src/entity-ops.ts",
+    "src/hr-domain.ts",
+    "src/reports.ts",
+    "src/labels.ts",
+    "src/milestone-grid.ts",
+    "lib/entity-route.ts",
+    "app/api/**/*.ts",
+    "tests/**/*.ts"
+  ]
+}
