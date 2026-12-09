@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
+  Bell,
   ChevronsUpDown,
   Clock,
   KeyRound,
@@ -184,6 +185,14 @@ export function ProfilePopover() {
             >
               <KeyRound className="size-4" aria-hidden />
               دسترسی‌های من (گاوصندوق)
+            </Link>
+            <Link
+              href="/settings?tab=notifications"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-fg transition-colors hover:bg-accent-soft hover:text-accent"
+            >
+              <Bell className="size-4" aria-hidden />
+              اعلان‌های گوشی
             </Link>
             <button
               type="button"

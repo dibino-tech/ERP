@@ -51,6 +51,18 @@ npm run dev                           # http://127.0.0.1:3000
 | `LOGIN_RATE_WINDOW_MINUTES`، `LOGIN_MAX_FAILURES_PER_USER`، `LOGIN_MAX_FAILURES_PER_IP` | محدودیت تلاش ورود (پیش‌فرض ۱۵ دقیقه، ۵ و ۳۰). |
 | `TRUSTED_PROXY_HOPS` | تعداد پراکسی معتمد جلوی برنامه برای خواندن IP از `X-Forwarded-For` (پیش‌فرض ۱). |
 | `AUTH_COOKIE_INSECURE` | فقط برای تست بدون HTTPS؛ در production استفاده نکنید. |
+| `VAPID_PUBLIC_KEY`، `VAPID_PRIVATE_KEY` | کلیدهای Web Push (ساخت: `npx web-push generate-vapid-keys`). اختیاری؛ بدون آن‌ها اعلان‌ها خاموش‌اند و بقیهٔ اپ کار می‌کند. کلید عمومی در زمان اجرا از `/api/push/config` خوانده می‌شود (نیازی به build دوباره نیست). تعویض کلیدها همهٔ اشتراک‌ها را باطل می‌کند. |
+| `VAPID_SUBJECT` | آدرس تماس VAPID (`mailto:` یا `https://`؛ پیش‌فرض `mailto:admin@dibino.tech`). |
+| `PUSH_SCHEDULER` | با `off` زمان‌بند یادآورهای زمانی خاموش می‌شود (پیش‌فرض روشن وقتی VAPID تنظیم است). |
+
+## اپ موبایل (PWA «Loop») و اعلان‌ها
+
+- مانیفست: `app/manifest.ts` (`/manifest.webmanifest`) با `id`/`scope` = `/`، `start_url` = `/dashboard` و `display: standalone`؛ آیکون‌ها (لوگوی دیبینو روی زمینهٔ سفید) در `public/icons/`، `app/icon.png`، `app/apple-icon.png`، `app/favicon.ico` و اسپلش iOS در `public/splash/`.
+- سرویس‌ورکر: `public/sw.js` (فقط push، کلیک روی اعلان و صفحهٔ آفلاین؛ API و داده کش نمی‌شوند). ثبت در `src/ui/pwa/pwa-register.tsx`.
+- همهٔ ناوبری داخلی با `next/link`/`router` است و همه در scope اپ‌اند؛ لینک بیرونی (`target="_blank"`) فقط برای درایو/PRD/جلسهٔ آنلاین.
+- فاصلهٔ امن گوشی (`env(safe-area-inset-*)`) روی نوار بالا، تب‌بار پایین، toast و کشوها اعمال شده؛ ظاهر تب‌بار عوض نشده است.
+- اعلان‌ها: `src/notifications.ts` (منطق خالص: تشخیص رویداد از تغییر سند + یادآورهای زمانی)، `lib/push/*` (ذخیرهٔ اشتراک/تنظیمات در Mongo، ارسال با `web-push`، زمان‌بند)، `instrumentation.ts` (شروع زمان‌بند در همان کانتینر). collectionها: `push_subscriptions`، `notification_prefs`، `notification_log` (dedupe با TTL ۴۵ روز) و `scheduler_locks`.
+- رویدادها: اقدام سپرده‌شده به من، تغییر وضعیت/مهلت اقدام من، انجام اقدام در پروژهٔ من (مالک/مدیر فنی)، مهلت فردا/امروز/عقب‌افتاده (ساعت ۹ تهران)، مهلت مایلستون فردا، تغییر وضعیت/مرحله/ددلاین پروژهٔ فعال، سپرده‌شدن پروژه یا نقش مالک/مدیر فنی، گزارش هفتگی جدید، دعوت/تغییر/لغو جلسه و یادآور ۱۵ دقیقه قبل، درخواست مرخصی/اصلاح/ابطال تردد (برای مدیران) و نتیجهٔ آن (برای همکار)، یادآور گزارش پایان روز در پایان ساعت کاری، و دسترسی تازهٔ گاوصندوق. انجام‌دهنده از کار خودش اعلان نمی‌گیرد. هر کاربر در «تنظیمات ← اعلان‌ها» دسته‌ها را روشن/خاموش می‌کند.
 
 ## نقش‌ها
 

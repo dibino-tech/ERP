@@ -6,6 +6,7 @@ import {
   extractMemberPasswords,
   MemberCredentialError,
 } from '../../../lib/member-credentials';
+import { notifyWorkspaceChange } from '../../../lib/push/service';
 import { getWorkspaceRepository, WorkspaceConflictError } from '../../../lib/storage';
 import { AccessError, effectiveUser, mergeScopedWrite, preserveVaultSecrets, resolveMember, scopeWorkspace } from '../../../src/access';
 import { isMemberEmploymentActive } from '../../../src/hr-domain';
@@ -114,6 +115,7 @@ export async function PUT(request: NextRequest) {
       toWrite = mergeScopedWrite(current, incoming, user);
     }
     const saved = await repo.write(toWrite, baseRevision);
+    notifyWorkspaceChange(current, saved, user);
     const scoped = scopeWorkspace(saved, user);
     return NextResponse.json(
       { workspace: scoped.workspace, access: scoped.access, storageMode: repo.mode },

@@ -17,7 +17,7 @@ export function Dialog({ open, title, onClose, children, footer }: { open: boole
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-[70] grid place-items-end bg-black/40 backdrop-blur-sm sm:place-items-center" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className="card flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-b-none sm:rounded-3xl">
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className="card flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-b-none pb-[env(safe-area-inset-bottom)] sm:rounded-3xl sm:pb-0">
         <div className="flex items-center justify-between border-b border-line px-5 py-3">
           <h2 className="text-lg font-bold">{title}</h2>
           <IconButton icon={X} label="بستن" onClick={onClose} />

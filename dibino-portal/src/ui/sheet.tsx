@@ -48,7 +48,7 @@ export function Sheet({
         aria-modal="true"
         aria-label={title}
         className={cx(
-          'card flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-b-none rounded-t-3xl shadow-2xl sm:h-dvh sm:max-h-dvh sm:rounded-l-none sm:rounded-r-3xl',
+          'card flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-b-none rounded-t-3xl pb-[env(safe-area-inset-bottom)] shadow-2xl sm:h-dvh sm:pb-0 sm:max-h-dvh sm:rounded-l-none sm:rounded-r-3xl',
           width,
         )}
       >
