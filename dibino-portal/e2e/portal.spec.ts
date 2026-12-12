@@ -356,6 +356,10 @@ test('round 4: unified dashboard, no details tab/history/phases, instant tabs, m
   await expect(page.getByTestId('spec-view')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'مشخصات' })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'تاریخچه' })).toHaveCount(0);
+  // تب پیش‌فرض «اقدام‌ها» است؛ مایلستون‌ها همچنان با ?tab=milestones در دسترس‌اند
+  await expect(page.getByRole('tab', { name: 'اقدام‌ها' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab').first()).toHaveText('اقدام‌ها');
+  await page.goto('/projects/p-naranj?tab=milestones');
   await expect(page.getByRole('tab', { name: 'مایلستون‌ها' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('فازها')).toHaveCount(0);
   await expect(page.getByText('طراحی', { exact: true })).toHaveCount(0);
