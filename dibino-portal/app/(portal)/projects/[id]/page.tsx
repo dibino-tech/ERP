@@ -141,11 +141,18 @@ function Pulses({ project }: { project: PortalProject }) {
   );
 }
 
-function SpecValue({ label, children, wide }: { label: string; children: React.ReactNode; wide?: boolean }) {
+function SpecValue({ label, children, wide, full }: { label: string; children: React.ReactNode; wide?: boolean; full?: boolean }) {
+  // دسکتاپ (lg به بالا): برچسب و مقدار کنار هم در یک خط تا ارتفاع کمتر شود؛ موبایل مثل قبل زیر هم.
   return (
-    <div className={cx('flex min-w-0 flex-col gap-0.5', wide && 'sm:col-span-2 xl:col-span-3')}>
-      <dt className="text-xs font-semibold text-muted">{label}</dt>
-      <dd className="min-w-0 break-words text-sm">{children}</dd>
+    <div
+      className={cx(
+        'flex min-w-0 flex-col gap-0.5 lg:flex-row lg:items-baseline lg:gap-2',
+        wide && 'sm:col-span-2 lg:col-span-2',
+        full && 'col-span-full',
+      )}
+    >
+      <dt className="shrink-0 text-xs font-semibold text-muted lg:after:content-[':']">{label}</dt>
+      <dd className="min-w-0 break-words text-sm lg:leading-snug">{children}</dd>
     </div>
   );
 }
@@ -163,8 +170,8 @@ function SpecView({ project }: { project: PortalProject }) {
   const prd = prdState(kd);
   const rating = (v: number | null) => (v === null ? dash : toPersianDigits(v));
   return (
-    <div className="flex flex-col gap-5" data-testid="spec-view">
-      <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
+    <div className="flex flex-col gap-5 lg:gap-2.5" data-testid="spec-view">
+      <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-4 lg:gap-x-5 lg:gap-y-1.5">
         <SpecValue label="مشتری">{customer || dash}</SpecValue>
         <SpecValue label="کد پروژه"><span dir="ltr">{project.code}</span></SpecValue>
         <SpecValue label="مرحله">{stageLabel(project.stage)}</SpecValue>
@@ -173,7 +180,7 @@ function SpecView({ project }: { project: PortalProject }) {
         <SpecValue label="بخش">{project.department || project.team || dash}</SpecValue>
         <SpecValue label="مالک پروژه">{project.owner ? memberName(project.owner) : dash}</SpecValue>
         <SpecValue label="مدیر فنی">{project.technicalManager ? memberName(project.technicalManager) : dash}</SpecValue>
-        <SpecValue label="تاریخ ثبت / ددلاین نهایی">
+        <SpecValue label="تاریخ ثبت / ددلاین نهایی" wide>
           {project.registeredAt ? formatJalaliHuman(project.registeredAt) : '—'}
           {' / '}
           {project.finalDeadline ? formatJalaliHuman(project.finalDeadline) : 'بدون ددلاین'}
@@ -181,23 +188,23 @@ function SpecView({ project }: { project: PortalProject }) {
         <SpecValue label="برچسب‌ها" wide>
           {project.labels.length ? <span className="flex flex-wrap gap-1">{project.labels.map((l) => <Badge key={l}>{l}</Badge>)}</span> : dash}
         </SpecValue>
-        <SpecValue label="توضیح" wide>{project.desc ? <span className="whitespace-pre-line">{project.desc}</span> : dash}</SpecValue>
+        <SpecValue label="توضیح" full>{project.desc ? <span className="whitespace-pre-line">{project.desc}</span> : dash}</SpecValue>
       </dl>
-      <div className="grid gap-4 border-t border-line pt-4 lg:grid-cols-2">
-        <div>
-          <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold"><Star className="size-4 text-accent" aria-hidden />امتیاز اولویت: {score === null ? 'ناقص' : toPersianDigits(score)}</h3>
-          <dl className="grid grid-cols-4 gap-2 text-center">
+      <div className="grid gap-4 border-t border-line pt-4 lg:flex lg:flex-wrap lg:items-center lg:gap-x-8 lg:gap-y-1.5 lg:pt-2">
+        <div className="lg:flex lg:items-center lg:gap-3">
+          <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold lg:mb-0 lg:shrink-0"><Star className="size-4 text-accent" aria-hidden />امتیاز اولویت: {score === null ? 'ناقص' : toPersianDigits(score)}</h3>
+          <dl className="grid grid-cols-4 gap-2 text-center lg:flex lg:gap-1.5">
             {([['urgency', 'فوریت'], ['value', 'ارزش'], ['risk', 'ریسک'], ['dependency', 'وابستگی']] as const).map(([k, label]) => (
-              <div key={k} className="rounded-xl bg-surface-2/60 px-2 py-1.5">
+              <div key={k} className="rounded-xl bg-surface-2/60 px-2 py-1.5 lg:flex lg:items-baseline lg:gap-1.5 lg:rounded-lg lg:px-2.5 lg:py-0.5">
                 <dt className="text-xs text-muted">{label}</dt>
                 <dd className="font-bold">{rating(project.ratings[k])}</dd>
               </div>
             ))}
           </dl>
         </div>
-        <div>
-          <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold"><FileText className="size-4 text-accent" aria-hidden />سندهای کلیدی</h3>
-          <dl className="grid gap-2 text-sm">
+        <div className="lg:flex lg:min-w-0 lg:flex-1 lg:items-center lg:gap-3">
+          <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold lg:mb-0 lg:shrink-0"><FileText className="size-4 text-accent" aria-hidden />سندهای کلیدی</h3>
+          <dl className="grid gap-2 text-sm lg:flex lg:flex-wrap lg:items-center lg:gap-x-5 lg:gap-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <dt className="text-muted">PRD:</dt>
               <dd className="flex flex-wrap items-center gap-2">
@@ -290,6 +297,7 @@ function Overview({ project }: { project: PortalProject }) {
       <Section
         title="مشخصات"
         icon={Info}
+        className="lg:p-4 lg:[&>div:first-child]:mb-2.5"
         actions={canEdit ? <Button icon={Pencil} onClick={() => setEditing(true)} data-testid="edit-project">ویرایش</Button> : null}
       >
         <SpecView project={project} />
@@ -810,8 +818,9 @@ export default function ProjectDetailPage() {
       partial
         ? ([{ value: 'actions', label: 'اقدام‌های من', icon: ListTodo }] as const)
         : ([
-            { value: 'milestones', label: 'مایلستون‌ها', icon: Flag },
+            // «اقدام‌ها» تب اول و پیش‌فرض صفحهٔ پروژه است.
             { value: 'actions', label: 'اقدام‌ها', icon: ListTodo },
+            { value: 'milestones', label: 'مایلستون‌ها', icon: Flag },
             { value: 'meetings', label: 'جلسه‌ها', icon: Users },
             { value: 'pulses', label: 'پالس هفتگی', icon: HeartPulse },
             { value: 'assets', label: 'دارایی‌ها و آدرس‌ها', icon: Link2 },
