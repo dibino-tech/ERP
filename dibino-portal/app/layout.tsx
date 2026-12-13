@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from 'next';
+// وزیرمتن متغیر، میزبانی‌شده روی همین سرور (بدون وابستگی به CDN بیرونی).
+import '@fontsource-variable/vazirmatn/wght.css';
 import './globals.css';
 import { PwaRegister } from '../src/ui/pwa/pwa-register';
 
@@ -49,8 +51,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="fa" dir="rtl" data-theme="dark" suppressHydrationWarning>
       <head>
-        <link rel="preconnect" href="https://cdn.jsdelivr.net" crossOrigin="anonymous" />
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" />
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <script dangerouslySetInnerHTML={{ __html: preloadScript }} />
       </head>

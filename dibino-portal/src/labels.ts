@@ -50,6 +50,9 @@ export function orderStatusOptions(current?: string): Option[] {
   return base;
 }
 
+/** پیشنهادهای ستون «منشأ» اقدام (متن آزاد می‌ماند). «تماس مشتری» برای ثبت نکتهٔ مشتری به‌شکل اقدام است. */
+export const ACTION_ORIGIN_SUGGESTIONS = ['جلسه', 'تماس مشتری', 'پیام مشتری', 'PRD', 'سریع'] as const;
+
 export const ACTION_STATUS_LABELS: Record<ActionStatus, string> = {
   open: 'باز',
   'in-progress': 'در حال انجام',

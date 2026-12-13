@@ -198,7 +198,7 @@ export function AttendanceCard({
               {!compact && shiftMinutes > 0 ? (
                 <div className="mt-2.5 flex items-center gap-2">
                   <div className="h-2 w-48 overflow-hidden rounded-full bg-surface-2">
-                    <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${progressPct}%` }} />
+                    <div data-grow-x className="h-full rounded-full bg-accent bg-brand transition-[width]" style={{ width: `${progressPct}%` }} />
                   </div>
                   <span className="text-xs font-semibold text-muted">{toPersianDigits(progressPct)}٪ شیفت</span>
                 </div>
@@ -209,7 +209,7 @@ export function AttendanceCard({
           <div className="flex flex-wrap items-center gap-2.5">
             {openEntry || totalSeconds > 0 ? (
               <div className="rounded-2xl border border-line bg-surface-2 px-4 py-2 text-center" data-testid="live-timer">
-                <div dir="ltr" className="font-mono text-xl font-extrabold tabular-nums text-fg sm:text-2xl">
+                <div dir="ltr" className="text-2xl font-extrabold tabular-nums tracking-wide text-fg sm:text-3xl">
                   {formatDurationClock(totalSeconds)}
                 </div>
                 <span className="block text-[11px] text-muted">{openEntry ? 'تایمر زنده' : 'جمع حضور امروز'}</span>

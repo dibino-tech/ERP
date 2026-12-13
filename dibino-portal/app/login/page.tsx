@@ -7,6 +7,7 @@ import { ApiError, fetchSession, loginRequest, preloadWorkspace } from '../../sr
 import type { UserRole } from '../../src/types';
 import { ThemeToggleStandalone } from './theme';
 import { Button, Field } from '../../src/ui/primitives';
+import { TypeText } from '../../src/ui/motion';
 
 const defaultLandingForRole = (role?: UserRole): string => (role === 'admin' ? '/dashboard' : '/hr');
 
@@ -63,7 +64,9 @@ function LoginForm() {
         </span>
         <div>
           <h1 className="text-xl font-extrabold">ورود به اتاق کار</h1>
-          <p className="text-xs text-muted">پروژه‌ها، اقدام‌ها و منابع انسانی تیم</p>
+          <p className="text-xs text-muted">
+            <TypeText text="پروژه‌ها، اقدام‌ها و منابع انسانی تیم" />
+          </p>
         </div>
       </div>
       <div className="flex flex-col gap-4">

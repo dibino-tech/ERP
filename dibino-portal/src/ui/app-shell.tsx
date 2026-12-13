@@ -35,6 +35,7 @@ import { getTodayIsoTehran, toPersianDigits } from '../jalali';
 import { CommandPalette } from './command-palette';
 import { ProfilePopover } from './smart/profile-popover';
 import { cx, IconButton } from './primitives';
+import { RouteReveal } from './motion';
 import { useSyncState, useWorkspace } from './workspace-context';
 import { ThemeToggle } from './theme-toggle';
 
@@ -204,7 +205,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   href={item.href}
                   aria-current={active ? 'page' : undefined}
                   className={cx(
-                    'group flex min-h-9 items-center gap-2.5 rounded-2xl px-3 text-sm font-semibold transition-colors',
+                    'press group flex min-h-9 items-center gap-2.5 rounded-2xl px-3 text-sm font-semibold',
                     active ? 'bg-accent bg-brand text-on-accent shadow-sm' : 'text-muted hover:bg-accent-soft hover:text-fg',
                   )}
                 >
@@ -342,7 +343,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           <IconButton icon={LogOut} label="خروج" onClick={() => void logout()} className="lg:hidden" />
         </header>
 
-        <main className="mx-auto w-full max-w-[1400px] px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-6 sm:px-6 lg:pb-10">{children}</main>
+        <main className="mx-auto w-full max-w-[1400px] px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-6 sm:px-page-x sm:pt-[var(--space-page-top)] lg:pb-12">
+          <RouteReveal routeKey={pathname}>{children}</RouteReveal>
+        </main>
       </div>
 
       {/* تب‌بار معلق و شیشه‌ای موبایل */}

@@ -57,6 +57,7 @@ import {
   tarazLabel,
   toOptions,
 } from '../../../../src/labels';
+import { ACTION_ORIGIN_SUGGESTIONS } from '../../../../src/labels';
 import { calculateProjectPriority, createProjectId, getMilestoneWarnings, isHttpUrl } from '../../../../src/project-domain';
 import type {
   ProjectAction,
@@ -573,7 +574,7 @@ function Actions({ project }: { project: PortalProject }) {
         fit
         columns={[
           { key: 'title', label: 'اقدام', required: true },
-          { key: 'origin', label: 'منشأ', placeholder: 'جلسه، تماس…', fitWidth: '8%' },
+          { key: 'origin', label: 'منشأ', placeholder: 'جلسه، تماس مشتری…', fitWidth: '8%', suggestions: ACTION_ORIGIN_SUGGESTIONS },
           { key: 'assigneeId', label: 'مسئول', type: 'select', options: members, fitWidth: '10%' },
           { key: 'createdAt', label: 'ایجاد', type: 'date', fitWidth: '7.25rem' },
           { key: 'deadline', label: 'ددلاین', type: 'date', fitWidth: '7.25rem' },

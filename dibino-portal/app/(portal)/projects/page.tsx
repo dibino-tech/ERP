@@ -252,7 +252,7 @@ export default function ProjectsPage() {
               <span data-testid="project-progress">{ins?.progress === null || ins?.progress === undefined ? '—' : `${toPersianDigits(ins.progress)}٪`}</span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
-              {ins?.progress !== null && ins?.progress !== undefined ? <div className="h-full rounded-full bg-accent bg-brand" style={{ width: `${ins.progress}%` }} /> : null}
+              {ins?.progress !== null && ins?.progress !== undefined ? <div data-grow-x className="h-full rounded-full bg-accent bg-brand" style={{ width: `${ins.progress}%` }} /> : null}
             </div>
           </div>
           <span className="flex items-center gap-1">
