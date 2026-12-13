@@ -51,6 +51,12 @@ function LoginForm() {
 
   return (
     <form noValidate onSubmit={submit} className="glass w-full max-w-sm rounded-[28px] p-6">
+      <div className="mb-6 flex justify-center">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/loop-wordmark-dark.svg" alt="Loop" className="h-14 w-auto light:hidden" />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/loop-wordmark.svg" alt="Loop" className="hidden h-14 w-auto light:block" />
+      </div>
       <div className="mb-6 flex items-center gap-3">
         <span className="grid size-12 place-items-center rounded-2xl bg-accent-soft text-accent">
           <ShieldCheck className="size-6" aria-hidden />

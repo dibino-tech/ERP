@@ -5,21 +5,23 @@
 
 /* توکن‌های رنگ؛ تم روشن پیش‌فرض CSS است و تم تیره با data-theme="dark" فعال می‌شود. */
 :root {
-  --bg: #f6f2ed;
-  --bg-accent: radial-gradient(1200px 600px at 100% -10%, rgba(232, 117, 50, 0.1), transparent 60%),
-    radial-gradient(900px 500px at -10% 110%, rgba(189, 96, 55, 0.08), transparent 60%);
-  --surface: #fffdfa;
-  --surface-2: #f8f3ee;
-  --fg: #2a231e;
-  --muted: #74685f;
-  --line: rgba(81, 60, 42, 0.13);
-  --accent: #d9631f;
-  --accent-strong: #b84f14;
-  --accent-soft: rgba(232, 117, 50, 0.12);
+  --bg: #f6f5fb;
+  --bg-accent: radial-gradient(1200px 600px at 100% -10%, rgba(123, 77, 255, 0.12), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgba(58, 31, 166, 0.08), transparent 60%);
+  --surface: #ffffff;
+  --surface-2: #f1effa;
+  --fg: #17132e;
+  --muted: #5f5a7c;
+  --line: rgba(58, 31, 166, 0.13);
+  /* برند Loop (نسخهٔ C): نیلی تیره → بنفش. متن روی accent سفید است (کنتراست ۱۰٫۹ تا ۴٫۸). */
+  --accent: #3a1fa6;
+  --accent-strong: #7b4dff;
+  --accent-soft: rgba(123, 77, 255, 0.12);
   --on-accent: #ffffff;
-  --glass: rgba(255, 253, 250, 0.72);
-  --glass-line: rgba(255, 255, 255, 0.7);
-  --glass-shadow: 0 10px 34px rgba(60, 40, 20, 0.12), 0 1px 0 rgba(255, 255, 255, 0.6) inset;
+  --brand-gradient: linear-gradient(90deg, #3a1fa6, #7b4dff);
+  --glass: rgba(255, 255, 255, 0.74);
+  --glass-line: rgba(255, 255, 255, 0.75);
+  --glass-shadow: 0 10px 34px rgba(40, 24, 110, 0.12), 0 1px 0 rgba(255, 255, 255, 0.6) inset;
   --ok: #1f8a5b;
   --ok-soft: rgba(31, 138, 91, 0.12);
   --warn: #b26a00;
@@ -39,21 +41,23 @@
 }
 
 [data-theme='dark'] {
-  --bg: #0c0a09;
-  --bg-accent: radial-gradient(1200px 600px at 100% -10%, rgba(232, 117, 50, 0.14), transparent 60%),
-    radial-gradient(900px 500px at -10% 110%, rgba(189, 96, 55, 0.1), transparent 60%);
-  --surface: #161210;
-  --surface-2: #1e1916;
-  --fg: #f6efe8;
-  --muted: #b3a597;
-  --line: rgba(255, 239, 221, 0.11);
-  --accent: #f08442;
-  --accent-strong: #ffa166;
-  --accent-soft: rgba(240, 132, 66, 0.16);
-  --on-accent: #1b0f07;
-  --glass: rgba(28, 23, 20, 0.62);
-  --glass-line: rgba(255, 239, 221, 0.12);
-  --glass-shadow: 0 12px 40px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.06) inset;
+  --bg: #0b0b0f;
+  --bg-accent: radial-gradient(1200px 600px at 100% -10%, rgba(142, 124, 255, 0.14), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgba(123, 97, 255, 0.1), transparent 60%);
+  --surface: #14102b;
+  --surface-2: #1b1740;
+  --fg: #f3f1ff;
+  --muted: #a9a3c7;
+  --line: rgba(211, 201, 255, 0.12);
+  /* در تم تیره هرگز #3a1fa6 استفاده نشود (کنتراست کم)؛ گرادیان روشن‌تر جایگزین است. */
+  --accent: #8e7cff;
+  --accent-strong: #d3c9ff;
+  --accent-soft: rgba(142, 124, 255, 0.18);
+  --on-accent: #14102b;
+  --brand-gradient: linear-gradient(90deg, #8e7cff, #d3c9ff);
+  --glass: rgba(20, 16, 43, 0.62);
+  --glass-line: rgba(211, 201, 255, 0.13);
+  --glass-shadow: 0 12px 40px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.06) inset;
   --ok: #4cc38a;
   --ok-soft: rgba(76, 195, 138, 0.14);
   --warn: #f0b44c;
@@ -123,6 +127,13 @@
 }
 
 @layer components {
+  /* گرادیان برند Loop برای دکمهٔ اصلی، آیتم فعال ناوبری، نشان و نوار پیشرفت */
+  .bg-brand {
+    background-image: var(--brand-gradient);
+  }
+  .bg-brand:hover {
+    filter: brightness(1.08);
+  }
   /* شیشهٔ معلق: نوار بالا، تب‌بار پایین و سایدبار */
   .glass {
     background: var(--glass);

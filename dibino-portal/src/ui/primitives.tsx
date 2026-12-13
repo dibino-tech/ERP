@@ -25,7 +25,7 @@ export function Button({
       className={cx(
         'inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50',
         size === 'sm' ? 'min-h-8 px-3 text-xs' : 'min-h-10 px-4 text-sm',
-        variant === 'primary' && 'bg-accent text-on-accent shadow-sm hover:bg-accent-strong',
+        variant === 'primary' && 'bg-accent bg-brand text-on-accent shadow-sm',
         variant === 'secondary' && 'border border-line bg-surface text-fg hover:border-accent hover:text-accent',
         variant === 'ghost' && 'text-muted hover:bg-accent-soft hover:text-accent',
         variant === 'danger' && 'border border-line bg-surface text-danger hover:bg-danger-soft',

@@ -176,13 +176,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="shrink-0">
           <Link href="/dashboard" className="mb-2 flex items-center gap-2 px-2 py-1.5" aria-label="داشبورد">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/dibino-logo.png" alt="" className="h-8 w-auto light:hidden" />
+            <img src="/loop-wordmark-dark.svg" alt="Loop" className="h-8 w-auto light:hidden" />
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/dibino-logo-light.png" alt="" className="hidden h-8 w-auto light:block" />
+            <img src="/loop-wordmark.svg" alt="Loop" className="hidden h-8 w-auto light:block" />
             <span className="sr-only">{workspace.settings.workspaceName}</span>
           </Link>
           <div className="mb-2.5 flex items-center gap-2 rounded-2xl bg-surface-2 px-2.5 py-2">
-            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-accent text-xs font-extrabold text-on-accent">
+            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-accent bg-brand text-xs font-extrabold text-on-accent">
               {workspace.settings.workspaceBadge || 'پ'}
             </span>
             <span className="min-w-0">
@@ -205,7 +205,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   aria-current={active ? 'page' : undefined}
                   className={cx(
                     'group flex min-h-9 items-center gap-2.5 rounded-2xl px-3 text-sm font-semibold transition-colors',
-                    active ? 'bg-accent text-on-accent shadow-sm' : 'text-muted hover:bg-accent-soft hover:text-fg',
+                    active ? 'bg-accent bg-brand text-on-accent shadow-sm' : 'text-muted hover:bg-accent-soft hover:text-fg',
                   )}
                 >
                   <IconCmp className="size-[17px] shrink-0" aria-hidden />

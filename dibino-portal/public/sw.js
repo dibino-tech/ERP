@@ -1,5 +1,5 @@
 /* Loop service worker — اعلان Push و صفحهٔ آفلاین. نسخه را با هر تغییر این فایل بالا ببرید. */
-const VERSION = 'loop-sw-v1';
+const VERSION = 'loop-sw-v2';
 const OFFLINE_URL = '/offline.html';
 const PRECACHE = [OFFLINE_URL, '/icons/icon-192.png', '/icons/badge-96.png'];
 
