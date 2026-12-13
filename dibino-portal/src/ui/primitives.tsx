@@ -2,6 +2,7 @@
 
 import type { ButtonHTMLAttributes, ComponentType, ReactNode } from 'react';
 import type { LucideProps } from 'lucide-react';
+import { pressRipple } from './motion';
 
 type Icon = ComponentType<LucideProps>;
 
@@ -16,16 +17,21 @@ export function Button({
   children,
   className,
   size = 'md',
+  onPointerDown,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; icon?: Icon; size?: 'sm' | 'md' }) {
   return (
     <button
       type="button"
       {...rest}
+      onPointerDown={(e) => {
+        if (variant === 'primary' && !rest.disabled) pressRipple(e);
+        onPointerDown?.(e);
+      }}
       className={cx(
-        'inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        'press inline-flex items-center justify-center gap-2 rounded-control font-semibold disabled:cursor-not-allowed disabled:opacity-50',
         size === 'sm' ? 'min-h-8 px-3 text-xs' : 'min-h-10 px-4 text-sm',
-        variant === 'primary' && 'bg-accent bg-brand text-on-accent shadow-sm',
+        variant === 'primary' && 'bg-accent bg-brand text-on-accent shadow-sm hover:shadow-md',
         variant === 'secondary' && 'border border-line bg-surface text-fg hover:border-accent hover:text-accent',
         variant === 'ghost' && 'text-muted hover:bg-accent-soft hover:text-accent',
         variant === 'danger' && 'border border-line bg-surface text-danger hover:bg-danger-soft',
@@ -51,7 +57,7 @@ export function IconButton({
       title={label}
       {...rest}
       className={cx(
-        'inline-grid size-10 place-items-center rounded-full text-muted transition-colors hover:bg-accent-soft hover:text-accent disabled:opacity-40',
+        'press inline-grid size-10 place-items-center rounded-full text-muted hover:bg-accent-soft hover:text-accent disabled:opacity-40',
         className,
       )}
     >
@@ -126,14 +132,15 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div className="flex items-center gap-3">
-        <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent">
+    <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex items-center gap-3.5">
+        <span className="grid size-12 shrink-0 place-items-center rounded-tile bg-accent-soft text-accent">
           <IconCmp className="size-6" aria-hidden />
         </span>
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">{title}</h1>
-          {subtitle ? <p className="text-sm text-muted">{subtitle}</p> : null}
+          {/* بدون letter-spacing منفی: اتصال حروف فارسی را خراب می‌کند. */}
+          <h1 className="text-[length:var(--text-display)] font-extrabold leading-tight">{title}</h1>
+          {subtitle ? <p className="mt-1 text-sm text-muted">{subtitle}</p> : null}
         </div>
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
@@ -159,8 +166,8 @@ export function Section({
   className?: string;
 }) {
   return (
-    <section id={id} className={cx('card p-4 sm:p-5', className)}>
-      <div className="mb-4 flex items-center justify-between gap-3">
+    <section id={id} className={cx('card p-card sm:p-[var(--space-card-lg)]', className)}>
+      <div className="mb-5 flex items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-base font-bold">
           {IconCmp ? <IconCmp className="size-[18px] text-accent" aria-hidden /> : null}
           {title}
@@ -197,7 +204,7 @@ export function Segmented<T extends string>({
             aria-selected={active}
             onClick={() => onChange(o.value)}
             className={cx(
-              'inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-sm font-semibold transition-colors',
+              'press inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-sm font-semibold',
               active ? 'bg-surface text-fg shadow-sm' : 'text-muted hover:text-fg',
             )}
           >
@@ -229,7 +236,7 @@ export function Stat({
   compact?: boolean;
 }) {
   return (
-    <div className={cx('card flex h-full flex-col justify-between', compact ? 'min-h-[88px] gap-2 p-3' : 'min-h-[112px] gap-3 p-4')}>
+    <div className={cx('card flex h-full flex-col justify-between', compact ? 'min-h-[92px] gap-2 p-3.5' : 'min-h-[116px] gap-3 p-card')}>
       <div className="flex items-start justify-between gap-2">
         <span className={cx('font-semibold text-muted', compact ? 'text-xs' : 'text-sm')}>{label}</span>
         <span
@@ -248,7 +255,7 @@ export function Stat({
         </span>
       </div>
       <div>
-        <div className={cx('font-extrabold leading-none', compact ? 'text-xl' : 'text-2xl')}>{value}</div>
+        <div className={cx('font-extrabold leading-none tabular-nums', compact ? 'text-xl' : 'text-2xl')}>{value}</div>
         {hint ? <div className={cx('text-muted', compact ? 'mt-1 text-[11px] leading-4' : 'mt-1.5 text-xs')}>{hint}</div> : null}
       </div>
     </div>

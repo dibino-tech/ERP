@@ -28,6 +28,8 @@ export interface GridColumn<T> {
   dir?: 'ltr' | 'rtl';
   /** متن بلند در یک خط تا حد جا با سه‌نقطه (…) بریده می‌شود و با Hover متن کامل (tooltip) نشان داده می‌شود. */
   clamp?: boolean;
+  /** پیشنهادهای تایپ (datalist) برای ستون متنی آزاد؛ مقدار دلخواه هم پذیرفته می‌شود. */
+  suggestions?: readonly string[];
 }
 
 type Row = { id: string } & Record<string, unknown>;
@@ -144,6 +146,7 @@ export function ExcelTable<T extends { id: string }>({
     push(next);
   };
 
+  const suggestBase = useId();
   const adding = !readOnly && allowAdd;
   const all = adding ? [...local, draft] : local;
   // پیش‌فرض‌ها فقط به‌صورت placeholder کم‌رنگ (برچسب گزینهٔ پیش‌فرض) در ردیف خالی دیده می‌شوند و با شروع تایپ اعمال می‌شوند.
@@ -164,6 +167,7 @@ export function ExcelTable<T extends { id: string }>({
 
   /** ویرایشگر یک خانه؛ variant='cell' برای جدول دسکتاپ و 'field' برای کارت موبایل. */
   const editor = (c: GridColumn<T>, r: T, isDraft: boolean, index: number, variant: 'cell' | 'field'): ReactNode => {
+    const suggestId = c.suggestions?.length ? `${suggestBase}-${c.key}-${isDraft ? 'new' : r.id}` : undefined;
     const row = r as unknown as Row;
     const v = row[c.key];
     const label = `${c.label} ردیف ${toPersianDigits(index + 1)}`;
@@ -199,8 +203,10 @@ export function ExcelTable<T extends { id: string }>({
       return <ListCell className={inputClass} label={label} value={Array.isArray(v) ? (v as string[]) : []} placeholder={c.placeholder} onCommit={(nv) => setCell(r.id, c.key, nv)} />;
     }
     return (
+      <>
       <input
         name={fieldName}
+        list={suggestId}
         type={c.type === 'password' ? 'password' : 'text'}
         autoComplete={c.type === 'password' ? 'new-password' : undefined}
         aria-label={label}
@@ -213,6 +219,14 @@ export function ExcelTable<T extends { id: string }>({
         value={String(v ?? '')}
         onChange={(e) => setCell(r.id, c.key, c.type === 'number' ? e.target.value.replace(/[^\d۰-۹]/g, '') : e.target.value)}
       />
+      {suggestId ? (
+        <datalist id={suggestId}>
+          {c.suggestions!.map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+      ) : null}
+      </>
     );
   };
 

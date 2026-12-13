@@ -21,7 +21,7 @@ function shortHours(minutes: number): string {
 
 const STATE_BAR_CLASS: Record<WeeklyDayState, string> = {
   working: 'bg-ok',
-  closed: 'bg-accent',
+  closed: 'bg-accent bg-brand-vertical',
   incomplete: 'bg-danger',
   'on-leave': 'bg-warn',
   absent: 'bg-surface-2',
@@ -130,9 +130,10 @@ export function WeeklyHoursWidget({
           <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-2">
             <div
               className={cx(
-                'h-full rounded-full transition-all',
+                'h-full rounded-full transition-[width]',
                 summary.deltaToDateMinutes >= 0 ? 'bg-ok' : 'bg-accent',
               )}
+              data-grow-x
               style={{ width: `${Math.min(100, summary.weekProgressPct)}%` }}
             />
           </div>
@@ -174,7 +175,8 @@ export function WeeklyHoursWidget({
                     <div className="h-full w-full bg-warn-soft/80" />
                   ) : workedPct > 0 ? (
                     <div
-                      className={cx('w-full rounded-t-md transition-all', STATE_BAR_CLASS[d.state])}
+                      data-grow-y
+                      className={cx('w-full rounded-t-md transition-[height]', STATE_BAR_CLASS[d.state])}
                       style={{ height: `${workedPct}%` }}
                     />
                   ) : null}

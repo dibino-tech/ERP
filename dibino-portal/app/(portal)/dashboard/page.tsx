@@ -43,6 +43,7 @@ import { ColumnVisibilityMenu, FacetedFilterPopover } from '../../../src/ui/smar
 import { MemberHoverCard, ProjectHoverCard } from '../../../src/ui/smart/entity-hover-cards';
 import { ProjectQuickSheet } from '../../../src/ui/smart/project-quick-sheet';
 import { Badge, cx, PageHeader, Section, Segmented, Stat } from '../../../src/ui/primitives';
+import { CountUp } from '../../../src/ui/motion';
 import type { Tone } from '../../../src/ui/primitives';
 import {
   ProjectSortableHandle,
@@ -297,7 +298,7 @@ export default function DashboardPage() {
         ) : null}
       </div>
 
-      <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4 2xl:grid-cols-8" data-testid="dashboard-kpis">
+      <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-8" data-testid="dashboard-kpis">
         {kpis.map((x) => (
           <div key={x.key} data-testid={`kpi-${x.key}`}>
             <Stat
@@ -305,7 +306,7 @@ export default function DashboardPage() {
               icon={x.icon}
               label={x.label}
               // رقم فارسی «۰» در قلم وزیرمتن یک نقطهٔ کوچک است؛ صفر را درشت‌تر و با «موردی نیست» نشان می‌دهیم تا با نقطه اشتباه نشود.
-              value={x.value === 0 ? <span className="inline-block text-3xl leading-none" data-testid={`kpi-zero-${x.key}`} aria-label="صفر">۰</span> : toPersianDigits(x.value)}
+              value={x.value === 0 ? <span className="inline-block text-3xl leading-none" data-testid={`kpi-zero-${x.key}`} aria-label="صفر">۰</span> : <CountUp value={x.value} format={toPersianDigits} />}
               tone={x.tone}
               hint={x.value === 0 && !x.hint ? 'موردی نیست' : x.hint}
             />
@@ -627,7 +628,7 @@ export default function DashboardPage() {
                           </span>
                         </div>
                         <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
-                          <div className={cx('h-full rounded-full', c.flag === 'overloaded' ? 'bg-danger' : c.flag === 'no-capacity' && anyCapacity ? 'bg-warn' : 'bg-accent bg-brand')} style={{ width: `${width}%` }} />
+                          <div data-grow-x className={cx('h-full rounded-full', c.flag === 'overloaded' ? 'bg-danger' : c.flag === 'no-capacity' && anyCapacity ? 'bg-warn' : 'bg-accent bg-brand')} style={{ width: `${width}%` }} />
                         </div>
                         {c.capacityHours !== null || c.dueThisWeek ? (
                           <div className="flex flex-wrap gap-x-3 text-xs text-muted">

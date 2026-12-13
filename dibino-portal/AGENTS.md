@@ -38,6 +38,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 10. هر فیلد تازه باید با سند ذخیره‌شدهٔ قدیمی سازگار باشد: در schema اختیاری و در `normalizeWorkspacePayload` مقدار پیش‌فرض بگیرد. مرحلهٔ ناموجود هرگز بی‌صدا «در حال توسعه» نمی‌شود.
 8. رنگ‌ها از توکن‌های `app/globals.css` (کلاس‌های `bg-surface`، `text-muted`، `bg-accent-soft` و ...)؛ حداقل اندازهٔ متن 11px؛ هر تغییر ظاهری در هر دو تم و موبایل بررسی شود.
 9. فایل‌های `.env.local` و `data/` هرگز commit نشوند.
+12. سبک بصری Loop (ملاک: ویدیوی معرفی) با توکن‌های `app/globals.css` (گردی rounded-card/rounded-control/rounded-tile/rounded-panel، فاصله p-card/px-page-x، سایه shadow-card/shadow-pop، حرکت --ease-loop) پیاده می‌شود، نه مقدار دستی. انیمیشن فقط از `src/ui/motion.tsx` (GSAP): ورود کارت‌ها خودکار است (RouteReveal در AppShell؛ برای حذف data-no-reveal)، نوار پیشرفت با data-grow-x/data-grow-y، عدد با CountUp، تایپ با TypeText. همه‌چیز با prefers-reduced-motion خاموش می‌شود و فقط transform/opacity انیمیت می‌شود. فونت وزیرمتن از بستهٔ @fontsource-variable/vazirmatn روی همین سرور است (نه CDN).
 
 ## دستورها
 
