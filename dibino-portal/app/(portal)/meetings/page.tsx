@@ -359,7 +359,7 @@ export default function MeetingsPage() {
                           href={m.onlineUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex min-h-8 items-center gap-1.5 rounded-xl bg-accent px-3 text-xs font-semibold text-on-accent hover:bg-accent-strong"
+                          className="inline-flex min-h-8 items-center gap-1.5 rounded-xl bg-accent bg-brand px-3 text-xs font-semibold text-on-accent"
                         >
                           <ExternalLink className="size-3.5" aria-hidden />
                           ورود به جلسه

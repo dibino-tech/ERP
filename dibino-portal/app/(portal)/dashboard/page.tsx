@@ -627,7 +627,7 @@ export default function DashboardPage() {
                           </span>
                         </div>
                         <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
-                          <div className={cx('h-full rounded-full', c.flag === 'overloaded' ? 'bg-danger' : c.flag === 'no-capacity' && anyCapacity ? 'bg-warn' : 'bg-accent')} style={{ width: `${width}%` }} />
+                          <div className={cx('h-full rounded-full', c.flag === 'overloaded' ? 'bg-danger' : c.flag === 'no-capacity' && anyCapacity ? 'bg-warn' : 'bg-accent bg-brand')} style={{ width: `${width}%` }} />
                         </div>
                         {c.capacityHours !== null || c.dueThisWeek ? (
                           <div className="flex flex-wrap gap-x-3 text-xs text-muted">
