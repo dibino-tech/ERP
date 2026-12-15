@@ -446,6 +446,7 @@ function Actions({ project }: { project: PortalProject }) {
         caption="اقدام‌ها"
         className="pd-table"
         highlightNew
+        cardQuery="(max-width: 1279px)"
         rows={filteredActions}
         allowAdd={statusFilter.length === 0}
         readOnly={!canEdit}
@@ -753,7 +754,7 @@ export default function ProjectDetailPage() {
 
   return (
     <>
-      <Link href="/projects" className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-muted hover:text-accent">
+      <Link href="/projects" className="mb-2 inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-muted hover:text-accent">
         <ArrowRight className="size-4" aria-hidden />
         لیست پروژه‌ها
       </Link>

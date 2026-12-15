@@ -441,3 +441,108 @@ input[dir='ltr']:placeholder-shown {
 .pd-table table {
   min-width: 1000px !important;
 }
+
+/* ---------- واکنش‌گرایی صفحهٔ جزئیات پروژه (گوشی و تبلت) ---------- */
+.tabs-scroll {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  scroll-padding-inline: 8px;
+}
+.tabs-scroll::-webkit-scrollbar {
+  display: none;
+}
+@media (max-width: 639px) {
+  /* دکمه‌های سرصفحه در یک ردیف مرتب و تمام‌عرض؛ نشان سلامت اول */
+  .pd-header-actions > button,
+  .pd-header-actions > * > button {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+  .pd-header-actions > [data-testid='project-health'] {
+    flex: 1 0 100%;
+  }
+}
+@media (max-width: 767px) {
+  /* کارت‌های موبایل جدول: ورودی‌ها و دکمه‌ها حداقل ۴۰px و متن ۱۶px (جلوگیری از زوم iOS) */
+  [data-testid='excel-card'] .field,
+  [data-testid='excel-card'] input,
+  [data-testid='excel-card'] textarea {
+    min-height: 44px;
+  }
+  [data-testid='excel-card'] button[aria-label^='تقویم'] {
+    width: 40px;
+    height: 40px;
+  }
+  .pd-table [data-testid='excel-card'] {
+    background: var(--surface-2);
+  }
+  .pd-table [data-testid='excel-card'] dt {
+    font-size: 12.5px;
+  }
+}
+/* فیلتر و انتخاب گروهی جدول اقدام‌ها: هدف لمسی ۴۰px */
+.pd-table ~ * button,
+#project-actions-table button {
+  min-height: 40px;
+}
+/* تبلت و لپ‌تاپ کوچک (۷۶۸ تا ۱۱۸۰): ردیف‌ها و خانه‌های جدول دست‌کم ۴۰px ارتفاع لمسی دارند */
+@media (min-width: 768px) and (max-width: 1180px) {
+  .pd-table tbody td {
+    height: 48px;
+  }
+  .pd-table .grid-cell {
+    min-height: 40px;
+  }
+  .pd-table button[aria-label^='تقویم'] {
+    width: 40px;
+    height: 40px;
+  }
+  .pd-table button[aria-label^='حذف ردیف'] {
+    width: 40px;
+    height: 40px;
+  }
+}
+/* کارت‌های موبایل جدول اقدام‌ها: چیدمان دوستونه تا کارت کوتاه‌تر و خواناتر شود */
+@media (max-width: 767px) {
+  .pd-table [data-testid='excel-card'] dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 8px;
+  }
+  .pd-table [data-testid='excel-card'] dl > div:first-child,
+  .pd-table [data-testid='excel-card'] dl > div:last-child {
+    grid-column: 1 / -1;
+  }
+  .pd-table .pd-card-tags {
+    justify-content: flex-start;
+  }
+}
+@media (min-width: 768px) and (max-width: 1279px) {
+  .pd-table button[aria-label^='حذف ردیف'] {
+    min-width: 40px;
+    flex-shrink: 0;
+  }
+}
+/* جدول اقدام‌ها تا ۱۲۷۹px نمای کارتی دارد (جدول کامل از ۱۲۸۰px جا می‌شود) */
+@media (min-width: 768px) and (max-width: 1279px) {
+  .pd-table [data-testid='excel-card'] {
+    background: var(--surface-2);
+  }
+  .pd-table [data-testid='excel-card'] .field,
+  .pd-table [data-testid='excel-card'] input,
+  .pd-table [data-testid='excel-card'] textarea {
+    min-height: 44px;
+  }
+  .pd-table [data-testid='excel-card'] button[aria-label^='تقویم'],
+  .pd-table [data-testid='excel-card'] button[aria-label^='حذف ردیف'] {
+    width: 40px;
+    height: 40px;
+  }
+  .pd-table [data-testid='excel-card'] dl {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px 10px;
+  }
+  .pd-table [data-testid='excel-card'] dl > div:first-child,
+  .pd-table [data-testid='excel-card'] dl > div:last-child {
+    grid-column: 1 / -1;
+  }
+}

@@ -97,13 +97,14 @@ export function ProjectHeader({
   const reasons = ins.attentionReasons.length ? ins.attentionReasons : ins.reasons;
   const critical = health.health === 'critical';
   return (
-    <section className={cx('card mb-5 p-card sm:p-[var(--space-card-lg)]', critical && 'health-ring')} data-testid="project-header">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
-        <span className="grid size-14 shrink-0 place-items-center rounded-tile bg-accent-soft text-accent">
-          <BriefcaseBusiness className="size-7" aria-hidden />
+    <section className={cx('card mb-5 p-4 sm:p-card lg:p-[var(--space-card-lg)]', critical && 'health-ring')} data-testid="project-header">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 sm:gap-y-4">
+        <div className="flex min-w-0 flex-1 basis-64 items-center gap-3 sm:gap-5">
+        <span className="grid size-11 shrink-0 place-items-center rounded-tile bg-accent-soft text-accent sm:size-14">
+          <BriefcaseBusiness className="size-6 sm:size-7" aria-hidden />
         </span>
-        <div className="min-w-0 flex-1 basis-64">
-          <h1 className="text-[length:var(--text-display)] font-extrabold leading-tight">{project.name}</h1>
+        <div className="min-w-0 flex-1">
+          <h1 className="break-words text-[length:var(--text-display)] font-extrabold leading-tight">{project.name}</h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted">
             <span>کد پروژه: <b dir="ltr" className="font-semibold text-fg">{project.code}</b></span>
             <span>مشتری: <b className="font-semibold text-fg">{project.client || 'بدون مشتری'}</b></span>
@@ -114,7 +115,8 @@ export function ProjectHeader({
             {project.recordStatus === 'archived' ? <Badge>بایگانی</Badge> : null}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        </div>
+        <div className="pd-header-actions flex w-full flex-wrap items-center gap-2 sm:w-auto">
           {!partial ? (
             <span
               title={health.source === 'manual' ? 'سلامت دستی (محاسبه‌شده: ' + HEALTH_LABELS[computed.health] + ')' : computed.reasons.length ? 'محاسبه‌شده: ' + computed.reasons.join('، ') : 'محاسبه‌شده'}
@@ -303,7 +305,7 @@ export function LastPulseCard({ project, onOpenPulses }: { project: PortalProjec
       <h2 className="mb-3 flex items-center gap-2.5 text-lg font-extrabold">
         <Activity className="size-[18px] text-accent" aria-hidden />
         آخرین پالس
-        <button type="button" onClick={onOpenPulses} className="ms-auto text-xs font-semibold text-accent hover:underline">همهٔ پالس‌ها</button>
+        <button type="button" onClick={onOpenPulses} className="ms-auto inline-flex min-h-10 items-center px-1 text-xs font-semibold text-accent hover:underline">همهٔ پالس‌ها</button>
       </h2>
       {pulse ? (
         <div className="text-[15px] text-muted">
@@ -332,9 +334,11 @@ export function CustomerNote({ actions }: { actions: ProjectAction[] }) {
   if (!note) return null;
   return (
     <div className="mt-4 rounded-tile border border-line bg-surface-2 px-4 py-3.5" data-testid="customer-note" data-no-reveal>
-      <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-muted">
-        <MessageSquare className="size-4 text-accent" aria-hidden />
-        {'توضیحات · منشأ: ' + note.origin + (note.createdAt ? ' (' + formatJalaliHuman(note.createdAt) + ')' : '')}
+      <div className="mb-1 flex items-start gap-2 text-sm font-semibold text-muted">
+        <MessageSquare className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
+        <span className="min-w-0 break-words">
+          {'توضیحات · منشأ: ' + note.origin + (note.createdAt ? ' (' + formatJalaliHuman(note.createdAt) + ')' : '')}
+        </span>
       </div>
       <p className="text-base leading-relaxed"><TypeText text={note.description.trim()} speed={45} /></p>
     </div>

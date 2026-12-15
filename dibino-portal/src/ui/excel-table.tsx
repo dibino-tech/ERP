@@ -9,7 +9,7 @@ import type { Option } from '../labels';
 import { Combobox } from './combobox';
 import { JalaliInput } from './jalali-input';
 import { cx } from './primitives';
-import { useIsMobile } from './use-mobile';
+import { MOBILE_QUERY, useIsMobile, useMediaQuery } from './use-mobile';
 
 export interface GridColumn<T> {
   key: keyof T & string;
@@ -69,6 +69,7 @@ export function ExcelTable<T extends { id: string }>({
   allowAdd = true,
   className,
   highlightNew = false,
+  cardQuery,
 }: {
   rows: T[];
   columns: Array<GridColumn<T>>;
@@ -89,8 +90,12 @@ export function ExcelTable<T extends { id: string }>({
   className?: string;
   /** ردیف‌هایی که بعد از اولین نمایش اضافه می‌شوند کوتاه هایلایت می‌شوند. */
   highlightNew?: boolean;
+  /** media query که در آن به‌جای جدول، نمای کارتی نمایش داده می‌شود (پیش‌فرض: موبایل زیر ۷۶۸px). */
+  cardQuery?: string;
 }) {
-  const isMobile = useIsMobile();
+  const mobileDefault = useIsMobile();
+  const cardMatch = useMediaQuery(cardQuery ?? MOBILE_QUERY);
+  const isMobile = cardQuery ? cardMatch : mobileDefault;
   const editable = columns.filter((c) => !c.render && !c.readOnly);
   const isValidRow = (r: T): boolean =>
     columns.every((c) => {
@@ -272,7 +277,7 @@ export function ExcelTable<T extends { id: string }>({
           </button>
         </>
       ) : null}
-      <button type="button" aria-label={`حذف ردیف ${toPersianDigits(index + 1)}`} className="grid size-7 place-items-center rounded-lg text-muted hover:bg-danger-soft hover:text-danger" onClick={() => push(local.filter((x) => x.id !== r.id))}>
+      <button type="button" aria-label={`حذف ردیف ${toPersianDigits(index + 1)}`} className="grid size-7 place-items-center rounded-lg text-muted hover:bg-danger-soft hover:text-danger lg:max-xl:size-10 md:max-lg:size-10 max-md:size-10" onClick={() => push(local.filter((x) => x.id !== r.id))}>
         <Trash2 className="size-3.5" aria-hidden />
       </button>
     </div>
@@ -298,7 +303,7 @@ export function ExcelTable<T extends { id: string }>({
             return (
               <li
                 key={r.id}
-                className={cx('rounded-2xl border p-3', isDraft ? 'excel-draft border-dashed border-line bg-surface-2/30' : 'border-line bg-surface-2/40')}
+                className={cx('rounded-tile border p-3.5', isDraft ? 'excel-draft border-dashed border-line bg-surface-2/30' : 'border-line bg-surface-2/40', newIds.has(r.id) && 'pd-new-row')}
                 data-draft={isDraft || undefined}
                 data-testid="excel-card"
               >
@@ -307,6 +312,13 @@ export function ExcelTable<T extends { id: string }>({
                     {isDraft ? <Plus className="size-3.5" aria-hidden /> : null}
                     {isDraft ? 'ردیف تازه' : `ردیف ${toPersianDigits(index + 1)}`}
                   </span>
+                  {!isDraft && columns.some((c) => c.adorn) ? (
+                    <span className="pd-card-tags flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                      {columns.filter((c) => c.adorn).map((c) => (
+                        <span key={c.key} className="contents">{c.adorn!(r)}</span>
+                      ))}
+                    </span>
+                  ) : null}
                   {!readOnly && !isDraft ? rowActions(r, index) : null}
                   {isDraft ? (
                     <button type="button" className="text-xs font-semibold text-muted hover:text-fg" onClick={() => setDraftOpen(false)} data-testid="excel-add-cancel">
@@ -324,7 +336,9 @@ export function ExcelTable<T extends { id: string }>({
                           {c.label}
                           {c.required && !ro ? <span className="text-danger"> *</span> : null}
                         </dt>
-                        <dd className="min-w-0 break-words text-sm">{c.render ? c.render(r) : ro ? display(c, r, index) : editor(c, r, isDraft, index, 'field')}</dd>
+                        <dd className="min-w-0 break-words text-sm">
+                          {c.render ? c.render(r) : ro ? display(c, r, index) : editor(c, r, isDraft, index, 'field')}
+                        </dd>
                       </div>
                     );
                   })}
