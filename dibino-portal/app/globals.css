@@ -347,3 +347,97 @@ input[dir='ltr']:placeholder-shown {
   background: var(--line);
   border-radius: 999px;
 }
+
+/* صفحهٔ جزئیات پروژه به سبک طرح نگار (صحنهٔ «جزئیات پروژه») */
+@layer components {
+  /* جدول‌های صفحهٔ پروژه: سرستون ساده روی سطح کارت، ردیف‌های جادارتر، بدون قاب داخلی */
+  .pd-table > div:first-child {
+    border: 0;
+    border-radius: 0;
+  }
+  .pd-table thead tr {
+    background: transparent;
+    font-size: 13px;
+  }
+  .pd-table thead th {
+    border-bottom: 1px solid var(--line);
+    padding-top: 7px;
+    padding-bottom: 9px;
+  }
+  .pd-table tbody td {
+    height: 50px;
+  }
+  /* نشان وضعیت اقدام‌ها به شکل pill طرح (فقط نمایش؛ فیلد ویرایش دست نمی‌خورد) */
+  .pd-status {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
+    padding: 1px 12px;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .pd-status-open { background: var(--info-soft); color: var(--info); }
+  .pd-status-in-progress { background: var(--warn-soft); color: var(--warn); }
+  .pd-status-done { background: var(--ok-soft); color: var(--ok); }
+  .pd-status-other { background: var(--surface-2); color: var(--muted); }
+  /* منشأ اقدام */
+  .pd-origin {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+  }
+  .pd-origin-customer { color: var(--accent-strong); font-weight: 600; }
+  /* ردیف تازه‌افزوده: هایلایت ملایم مثل ردیف‌های جدید ویدیو */
+  @keyframes pd-new-row {
+    from { background-color: var(--accent-soft); }
+    to { background-color: transparent; }
+  }
+  .pd-new-row > td,
+  .pd-new-row {
+    animation: pd-new-row 1.6s var(--ease-loop) both;
+  }
+  /* پروژهٔ بحرانی: حلقهٔ قرمز پالس‌دار دور کارت سرصفحه (مثل صحنهٔ پروژهٔ بحرانی ویدیو) */
+  .health-ring::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border: 2px solid var(--danger);
+    border-radius: calc(var(--radius-card) + 3px);
+    pointer-events: none;
+    animation: health-ring-pulse 1.8s ease-in-out 3;
+  }
+  .health-ring {
+    position: relative;
+  }
+}
+@keyframes health-ring-pulse {
+  50% { opacity: 0.3; }
+}
+
+/* نمایش تزئینی خانهٔ ویرایشی (pill وضعیت): تا وقتی خانه فوکوس ندارد دیده می‌شود و کلیک به خود ویرایشگر می‌رسد. */
+.pd-adorn-cell {
+  position: relative;
+}
+.pd-adorn {
+  position: absolute;
+  inset-inline-start: 8px;
+  top: 50%;
+  translate: 0 -50%;
+  pointer-events: none;
+  z-index: 1;
+}
+.pd-adorn-cell:focus-within .pd-adorn {
+  display: none;
+}
+.pd-adorn-cell:not(:focus-within) input {
+  color: transparent;
+}
+.pd-adorn-cell:not(:focus-within) svg {
+  opacity: 0.35;
+}
+/* ستون کناری صفحهٔ پروژه جدول اقدام‌ها را باریک می‌کند؛ جدول به‌جای له‌شدن ستون عنوان، اسکرول افقی می‌گیرد. */
+.pd-table table {
+  min-width: 1000px !important;
+}

@@ -21,6 +21,8 @@ export interface GridColumn<T> {
   readOnly?: boolean;
   /** نمایش فقط‌خواندنی سفارشی (مثلاً ستون هشدار). */
   render?: (row: T) => ReactNode;
+  /** نمایش تزئینی مقدار در حالت ویرایش، تا وقتی خانه فوکوس ندارد (مثلاً pill وضعیت). با فوکوس، ویرایشگر خود خانه دیده می‌شود. */
+  adorn?: (row: T) => ReactNode;
   placeholder?: string;
   /** در حالت fit: پهنای ستون (مثلاً '18%' یا '7rem'). */
   fitWidth?: string;
@@ -65,6 +67,8 @@ export function ExcelTable<T extends { id: string }>({
   defaults,
   fit = false,
   allowAdd = true,
+  className,
+  highlightNew = false,
 }: {
   rows: T[];
   columns: Array<GridColumn<T>>;
@@ -81,6 +85,10 @@ export function ExcelTable<T extends { id: string }>({
   reorderable?: boolean;
   caption: string;
   emptyHint?: string;
+  /** کلاس اضافه روی ریشهٔ جدول. */
+  className?: string;
+  /** ردیف‌هایی که بعد از اولین نمایش اضافه می‌شوند کوتاه هایلایت می‌شوند. */
+  highlightNew?: boolean;
 }) {
   const isMobile = useIsMobile();
   const editable = columns.filter((c) => !c.render && !c.readOnly);
@@ -93,6 +101,19 @@ export function ExcelTable<T extends { id: string }>({
     });
 
   const [local, setLocal] = useState<T[]>(rows);
+  const seenIds = useRef<Set<string> | null>(null);
+  const [newIds, setNewIds] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (!highlightNew) return;
+    const ids = local.map((r) => r.id);
+    if (seenIds.current === null) {
+      seenIds.current = new Set(ids);
+      return;
+    }
+    const fresh = ids.filter((id) => !seenIds.current!.has(id));
+    ids.forEach((id) => seenIds.current!.add(id));
+    if (fresh.length) setNewIds((prev) => new Set([...prev, ...fresh]));
+  }, [local, highlightNew]);
   const [draft, setDraft] = useState<T>(createRow);
   const lastSent = useRef<string>(JSON.stringify(rows));
 
@@ -269,7 +290,7 @@ export function ExcelTable<T extends { id: string }>({
   if (isMobile) {
     // موبایل: هر ردیف یک کارت با همهٔ ستون‌ها (برچسب + مقدار/ویرایشگر)؛ کارت خالی آخر راه افزودن است.
     return (
-      <div>
+      <div className={className}>
         <ul className="flex flex-col gap-2.5" aria-label={caption} data-testid="excel-cards">
           {all.map((r, index) => {
             const isDraft = adding && r.id === draft.id;
@@ -330,7 +351,7 @@ export function ExcelTable<T extends { id: string }>({
   }
 
   return (
-    <div>
+    <div className={className}>
       <div className="relative overflow-x-auto rounded-2xl border border-line">
         <table className={cx('w-full border-collapse text-sm', fit ? 'min-w-[900px] table-fixed xl:min-w-0' : 'min-w-max')}>
           <caption className="sr-only">{caption}</caption>
@@ -350,7 +371,7 @@ export function ExcelTable<T extends { id: string }>({
             {all.map((r, index) => {
               const isDraft = adding && r.id === draft.id;
               return (
-                <tr key={r.id} className={cx('border-t border-line', isDraft ? 'excel-draft border-dashed bg-surface-2/30' : 'hover:bg-accent-soft/40')} data-draft={isDraft || undefined}>
+                <tr key={r.id} className={cx('border-t border-line', isDraft ? 'excel-draft border-dashed bg-surface-2/30' : 'hover:bg-accent-soft/40', newIds.has(r.id) && 'pd-new-row')} data-draft={isDraft || undefined}>
                   <td className="px-2 text-center text-xs text-muted">{isDraft ? <Plus className="mx-auto size-3.5 opacity-60" aria-label="ردیف تازه" /> : toPersianDigits(index + 1)}</td>
                   {columns.map((c) => {
                     if (c.render) {
@@ -368,7 +389,8 @@ export function ExcelTable<T extends { id: string }>({
                       );
                     }
                     return (
-                      <td key={c.key} className="p-0 align-middle">
+                      <td key={c.key} className={cx('p-0 align-middle', c.adorn && !isDraft && 'pd-adorn-cell')}>
+                        {c.adorn && !isDraft ? <span className="pd-adorn" aria-hidden>{c.adorn(r)}</span> : null}
                         {editor(c, r, isDraft, index, 'cell')}
                       </td>
                     );
