@@ -1,0 +1,79 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import type { McpConfig } from './config.js';
+
+/** Per-request Authorization header of the MCP HTTP request. */
+export const authContext = new AsyncLocalStorage<{ authorization?: string }>();
+
+const COOKIE_NAME = 'portal_session';
+const CACHE_MS = 11 * 60 * 60 * 1000; // ERP session TTL is 12h
+const cache = new Map<string, { cookie: string; exp: number }>();
+
+export class AuthError extends Error {}
+
+function safeEq(a: string, b: string): boolean {
+  const ha = createHash('sha256').update(a).digest();
+  const hb = createHash('sha256').update(b).digest();
+  return timingSafeEqual(ha, hb);
+}
+
+type Identity =
+  | { kind: 'password'; username: string; password: string }
+  | { kind: 'session'; token: string };
+
+function identityFromHeader(config: McpConfig, header: string | undefined): Identity {
+  if (!header) {
+    throw new AuthError(
+      'Missing Authorization header. Use "Authorization: Bearer <MCP access key | portal session token>" or "Authorization: Basic base64(username:password)" on the MCP request.',
+    );
+  }
+  const m = /^(Bearer|Basic)\s+(.+)$/i.exec(header.trim());
+  if (!m) throw new AuthError('Unsupported Authorization scheme (use Bearer or Basic).');
+  const scheme = m[1]!.toLowerCase();
+  const value = m[2]!.trim();
+  if (scheme === 'basic') {
+    const decoded = Buffer.from(value, 'base64').toString('utf8');
+    const i = decoded.indexOf(':');
+    if (i < 1) throw new AuthError('Malformed Basic credentials.');
+    return { kind: 'password', username: decoded.slice(0, i), password: decoded.slice(i + 1) };
+  }
+  if (config.accessKey && safeEq(value, config.accessKey)) {
+    return { kind: 'password', username: config.serviceUsername!, password: config.servicePassword! };
+  }
+  return { kind: 'session', token: value };
+}
+
+async function login(config: McpConfig, username: string, password: string): Promise<string> {
+  let res: Response;
+  try {
+    res = await fetch(config.erpBaseUrl + '/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+  } catch (e) {
+    throw new Error('Could not reach ERP at ' + config.erpBaseUrl + ': ' + (e instanceof Error ? e.message : String(e)));
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new AuthError('ERP login failed (' + res.status + '): ' + (body.error ?? res.statusText));
+  }
+  for (const c of res.headers.getSetCookie()) {
+    const m = new RegExp('^' + COOKIE_NAME + '=([^;]+)').exec(c);
+    if (m) return m[1]!;
+  }
+  throw new AuthError('ERP login did not return a session cookie.');
+}
+
+/** Returns the portal_session cookie value for the current MCP request. */
+export async function getSessionToken(config: McpConfig, force = false): Promise<string> {
+  const id = identityFromHeader(config, authContext.getStore()?.authorization);
+  if (id.kind === 'session') return id.token;
+  const key = createHash('sha256').update(id.username + '\0' + id.password).digest('hex');
+  const hit = cache.get(key);
+  if (!force && hit && hit.exp > Date.now()) return hit.cookie;
+  const cookie = await login(config, id.username, id.password);
+  if (cache.size > 200) cache.clear();
+  cache.set(key, { cookie, exp: Date.now() + CACHE_MS });
+  return cookie;
+}
