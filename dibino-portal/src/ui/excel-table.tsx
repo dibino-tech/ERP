@@ -9,7 +9,7 @@ import type { Option } from '../labels';
 import { Combobox } from './combobox';
 import { JalaliInput } from './jalali-input';
 import { cx } from './primitives';
-import { useIsMobile } from './use-mobile';
+import { MOBILE_QUERY, useIsMobile, useMediaQuery } from './use-mobile';
 
 export interface GridColumn<T> {
   key: keyof T & string;
@@ -21,6 +21,8 @@ export interface GridColumn<T> {
   readOnly?: boolean;
   /** نمایش فقط‌خواندنی سفارشی (مثلاً ستون هشدار). */
   render?: (row: T) => ReactNode;
+  /** نمایش تزئینی مقدار در حالت ویرایش، تا وقتی خانه فوکوس ندارد (مثلاً pill وضعیت). با فوکوس، ویرایشگر خود خانه دیده می‌شود. */
+  adorn?: (row: T) => ReactNode;
   placeholder?: string;
   /** در حالت fit: پهنای ستون (مثلاً '18%' یا '7rem'). */
   fitWidth?: string;
@@ -65,6 +67,9 @@ export function ExcelTable<T extends { id: string }>({
   defaults,
   fit = false,
   allowAdd = true,
+  className,
+  highlightNew = false,
+  cardQuery,
 }: {
   rows: T[];
   columns: Array<GridColumn<T>>;
@@ -81,8 +86,16 @@ export function ExcelTable<T extends { id: string }>({
   reorderable?: boolean;
   caption: string;
   emptyHint?: string;
+  /** کلاس اضافه روی ریشهٔ جدول. */
+  className?: string;
+  /** ردیف‌هایی که بعد از اولین نمایش اضافه می‌شوند کوتاه هایلایت می‌شوند. */
+  highlightNew?: boolean;
+  /** media query که در آن به‌جای جدول، نمای کارتی نمایش داده می‌شود (پیش‌فرض: موبایل زیر ۷۶۸px). */
+  cardQuery?: string;
 }) {
-  const isMobile = useIsMobile();
+  const mobileDefault = useIsMobile();
+  const cardMatch = useMediaQuery(cardQuery ?? MOBILE_QUERY);
+  const isMobile = cardQuery ? cardMatch : mobileDefault;
   const editable = columns.filter((c) => !c.render && !c.readOnly);
   const isValidRow = (r: T): boolean =>
     columns.every((c) => {
@@ -93,6 +106,19 @@ export function ExcelTable<T extends { id: string }>({
     });
 
   const [local, setLocal] = useState<T[]>(rows);
+  const seenIds = useRef<Set<string> | null>(null);
+  const [newIds, setNewIds] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (!highlightNew) return;
+    const ids = local.map((r) => r.id);
+    if (seenIds.current === null) {
+      seenIds.current = new Set(ids);
+      return;
+    }
+    const fresh = ids.filter((id) => !seenIds.current!.has(id));
+    ids.forEach((id) => seenIds.current!.add(id));
+    if (fresh.length) setNewIds((prev) => new Set([...prev, ...fresh]));
+  }, [local, highlightNew]);
   const [draft, setDraft] = useState<T>(createRow);
   const lastSent = useRef<string>(JSON.stringify(rows));
 
@@ -251,7 +277,7 @@ export function ExcelTable<T extends { id: string }>({
           </button>
         </>
       ) : null}
-      <button type="button" aria-label={`حذف ردیف ${toPersianDigits(index + 1)}`} className="grid size-7 place-items-center rounded-lg text-muted hover:bg-danger-soft hover:text-danger" onClick={() => push(local.filter((x) => x.id !== r.id))}>
+      <button type="button" aria-label={`حذف ردیف ${toPersianDigits(index + 1)}`} className="grid size-7 place-items-center rounded-lg text-muted hover:bg-danger-soft hover:text-danger lg:max-xl:size-10 md:max-lg:size-10 max-md:size-10" onClick={() => push(local.filter((x) => x.id !== r.id))}>
         <Trash2 className="size-3.5" aria-hidden />
       </button>
     </div>
@@ -269,7 +295,7 @@ export function ExcelTable<T extends { id: string }>({
   if (isMobile) {
     // موبایل: هر ردیف یک کارت با همهٔ ستون‌ها (برچسب + مقدار/ویرایشگر)؛ کارت خالی آخر راه افزودن است.
     return (
-      <div>
+      <div className={className}>
         <ul className="flex flex-col gap-2.5" aria-label={caption} data-testid="excel-cards">
           {all.map((r, index) => {
             const isDraft = adding && r.id === draft.id;
@@ -277,7 +303,7 @@ export function ExcelTable<T extends { id: string }>({
             return (
               <li
                 key={r.id}
-                className={cx('rounded-2xl border p-3', isDraft ? 'excel-draft border-dashed border-line bg-surface-2/30' : 'border-line bg-surface-2/40')}
+                className={cx('rounded-tile border p-3.5', isDraft ? 'excel-draft border-dashed border-line bg-surface-2/30' : 'border-line bg-surface-2/40', newIds.has(r.id) && 'pd-new-row')}
                 data-draft={isDraft || undefined}
                 data-testid="excel-card"
               >
@@ -286,6 +312,13 @@ export function ExcelTable<T extends { id: string }>({
                     {isDraft ? <Plus className="size-3.5" aria-hidden /> : null}
                     {isDraft ? 'ردیف تازه' : `ردیف ${toPersianDigits(index + 1)}`}
                   </span>
+                  {!isDraft && columns.some((c) => c.adorn) ? (
+                    <span className="pd-card-tags flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                      {columns.filter((c) => c.adorn).map((c) => (
+                        <span key={c.key} className="contents">{c.adorn!(r)}</span>
+                      ))}
+                    </span>
+                  ) : null}
                   {!readOnly && !isDraft ? rowActions(r, index) : null}
                   {isDraft ? (
                     <button type="button" className="text-xs font-semibold text-muted hover:text-fg" onClick={() => setDraftOpen(false)} data-testid="excel-add-cancel">
@@ -303,7 +336,9 @@ export function ExcelTable<T extends { id: string }>({
                           {c.label}
                           {c.required && !ro ? <span className="text-danger"> *</span> : null}
                         </dt>
-                        <dd className="min-w-0 break-words text-sm">{c.render ? c.render(r) : ro ? display(c, r, index) : editor(c, r, isDraft, index, 'field')}</dd>
+                        <dd className="min-w-0 break-words text-sm">
+                          {c.render ? c.render(r) : ro ? display(c, r, index) : editor(c, r, isDraft, index, 'field')}
+                        </dd>
                       </div>
                     );
                   })}
@@ -330,7 +365,7 @@ export function ExcelTable<T extends { id: string }>({
   }
 
   return (
-    <div>
+    <div className={className}>
       <div className="relative overflow-x-auto rounded-2xl border border-line">
         <table className={cx('w-full border-collapse text-sm', fit ? 'min-w-[900px] table-fixed xl:min-w-0' : 'min-w-max')}>
           <caption className="sr-only">{caption}</caption>
@@ -350,7 +385,7 @@ export function ExcelTable<T extends { id: string }>({
             {all.map((r, index) => {
               const isDraft = adding && r.id === draft.id;
               return (
-                <tr key={r.id} className={cx('border-t border-line', isDraft ? 'excel-draft border-dashed bg-surface-2/30' : 'hover:bg-accent-soft/40')} data-draft={isDraft || undefined}>
+                <tr key={r.id} className={cx('border-t border-line', isDraft ? 'excel-draft border-dashed bg-surface-2/30' : 'hover:bg-accent-soft/40', newIds.has(r.id) && 'pd-new-row')} data-draft={isDraft || undefined}>
                   <td className="px-2 text-center text-xs text-muted">{isDraft ? <Plus className="mx-auto size-3.5 opacity-60" aria-label="ردیف تازه" /> : toPersianDigits(index + 1)}</td>
                   {columns.map((c) => {
                     if (c.render) {
@@ -368,7 +403,8 @@ export function ExcelTable<T extends { id: string }>({
                       );
                     }
                     return (
-                      <td key={c.key} className="p-0 align-middle">
+                      <td key={c.key} className={cx('p-0 align-middle', c.adorn && !isDraft && 'pd-adorn-cell')}>
+                        {c.adorn && !isDraft ? <span className="pd-adorn" aria-hidden>{c.adorn(r)}</span> : null}
                         {editor(c, r, isDraft, index, 'cell')}
                       </td>
                     );

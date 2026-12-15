@@ -7,13 +7,9 @@ import {
   Archive,
   ArchiveRestore,
   ArrowRight,
-  Calculator,
-  CalendarClock,
-  ExternalLink,
   FileText,
   Flag,
   FolderOpen,
-  Hand,
   HeartPulse,
   Check,
   Info,
@@ -22,28 +18,18 @@ import {
   Plus,
   Video,
   ListTodo,
-  Paperclip,
   Pencil,
-  Receipt,
   Save,
   Star,
   Users,
   X,
 } from 'lucide-react';
 import {
-  AGREEMENT_STATE_LABELS,
-  agreementState,
   computeHealth,
   effectiveHealth,
-  HEALTH_LABELS,
-  latestPulseByProject,
   nowTehran,
-  prdState,
-  PROGRESS_BASIS_LABELS,
-  projectInsight,
   weekStartOf,
 } from '../../../../src/dashboard';
-import type { ProjectHealth } from '../../../../src/dashboard';
 import { formatJalaliHuman, getTodayIsoTehran, toPersianDigits } from '../../../../src/jalali';
 import {
   ACTION_STATUS_LABELS,
@@ -54,7 +40,6 @@ import {
   MILESTONE_STATUS_LABELS,
   PRD_STATUS_LABELS,
   stageLabel,
-  tarazLabel,
   toOptions,
 } from '../../../../src/labels';
 import { ACTION_ORIGIN_SUGGESTIONS } from '../../../../src/labels';
@@ -69,7 +54,6 @@ import type {
   ProjectPriorityRatings,
 } from '../../../../src/project-domain';
 import type { PortalProject, WeeklyPulse } from '../../../../src/types';
-import type { Tone } from '../../../../src/ui/primitives';
 import { Combobox } from '../../../../src/ui/combobox';
 import { appendPreviousCodeNote, computeMeetingStatus, formatMeetingTimeRange, MEETING_COMPUTED_STATUS_LABELS, MEETING_DELIVERY_LABELS } from '../../../../src/erp-domain';
 import { EmptyState } from '../../../../src/ui/empty-state';
@@ -81,15 +65,15 @@ import { VaultCard } from '../../../../src/ui/vault/vault-card';
 import { ExcelTable } from '../../../../src/ui/excel-table';
 import type { GridColumn } from '../../../../src/ui/excel-table';
 import { applyDraft, draftFromProject, ProjectFields, RATING_OPTIONS, useMemberOptions, useProjectForm } from '../../../../src/ui/project-form';
-import { stageTone, touchProject } from '../../../../src/ui/project-helpers';
-import { Badge, Button, cx, Field, PageHeader, Section, Segmented } from '../../../../src/ui/primitives';
+import { touchProject } from '../../../../src/ui/project-helpers';
+import { Badge, Button, cx, Field, Section, Segmented } from '../../../../src/ui/primitives';
+import { OriginTag, StatusTag } from '../../../../src/ui/project-detail-parts';
+import { CustomerNote, KeyDocsCard, LastPulseCard, ProjectHeader } from '../../../../src/ui/project-detail-parts';
 import { useWorkspace } from '../../../../src/ui/workspace-context';
 
 type Tab = 'milestones' | 'actions' | 'meetings' | 'pulses' | 'assets' | 'vault';
 
 const nowIso = () => new Date().toISOString();
-const HEALTH_TONE: Record<ProjectHealth, Tone> = { critical: 'danger', 'at-risk': 'warn', healthy: 'ok', paused: 'neutral', done: 'info' };
-const HEALTH_DOT: Record<ProjectHealth, string> = { critical: 'bg-danger', 'at-risk': 'bg-warn', healthy: 'bg-ok', paused: 'bg-muted', done: 'bg-info' };
 
 type PulseRow = Pick<WeeklyPulse, 'id' | 'weekStart' | 'health' | 'note' | 'author'>;
 
@@ -147,13 +131,13 @@ function SpecValue({ label, children, wide, full }: { label: string; children: R
   return (
     <div
       className={cx(
-        'flex min-w-0 flex-col gap-0.5 lg:flex-row lg:items-baseline lg:gap-2',
-        wide && 'sm:col-span-2 lg:col-span-2',
+        'flex min-w-0 flex-col gap-0.5',
+        wide && 'col-span-2',
         full && 'col-span-full',
       )}
     >
-      <dt className="shrink-0 text-xs font-semibold text-muted lg:after:content-[':']">{label}</dt>
-      <dd className="min-w-0 break-words text-sm lg:leading-snug">{children}</dd>
+      <dt className="shrink-0 text-[13px] font-semibold text-muted">{label}</dt>
+      <dd className="min-w-0 break-words text-sm font-medium">{children}</dd>
     </div>
   );
 }
@@ -165,14 +149,10 @@ function SpecView({ project }: { project: PortalProject }) {
   const { workspace, memberName } = useWorkspace();
   const customer = workspace.customers.find((c) => c.id === project.customerId)?.name ?? project.client;
   const score = calculateProjectPriority(project.ratings);
-  const kd = project.keyDocuments;
-  const agreement = kd.agreementUrl.trim();
-  const ag = agreementState(kd);
-  const prd = prdState(kd);
   const rating = (v: number | null) => (v === null ? dash : toPersianDigits(v));
   return (
-    <div className="flex flex-col gap-5 lg:gap-2.5" data-testid="spec-view">
-      <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-4 lg:gap-x-5 lg:gap-y-1.5">
+    <div className="flex flex-col gap-4" data-testid="spec-view">
+      <dl className="grid grid-cols-2 gap-x-5 gap-y-3.5">
         <SpecValue label="مشتری">{customer || dash}</SpecValue>
         <SpecValue label="کد پروژه"><span dir="ltr">{project.code}</span></SpecValue>
         <SpecValue label="مرحله">{stageLabel(project.stage)}</SpecValue>
@@ -191,51 +171,16 @@ function SpecView({ project }: { project: PortalProject }) {
         </SpecValue>
         <SpecValue label="توضیح" full>{project.desc ? <span className="whitespace-pre-line">{project.desc}</span> : dash}</SpecValue>
       </dl>
-      <div className="grid gap-4 border-t border-line pt-4 lg:flex lg:flex-wrap lg:items-center lg:gap-x-8 lg:gap-y-1.5 lg:pt-2">
-        <div className="lg:flex lg:items-center lg:gap-3">
-          <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold lg:mb-0 lg:shrink-0"><Star className="size-4 text-accent" aria-hidden />امتیاز اولویت: {score === null ? 'ناقص' : toPersianDigits(score)}</h3>
-          <dl className="grid grid-cols-4 gap-2 text-center lg:flex lg:gap-1.5">
+      <div className="border-t border-line pt-4">
+        <div className="flex flex-col gap-2">
+          <h3 className="flex items-center gap-1.5 text-sm font-bold"><Star className="size-4 text-accent" aria-hidden />امتیاز اولویت: {score === null ? 'ناقص' : toPersianDigits(score)}</h3>
+          <dl className="grid grid-cols-4 gap-2 text-center">
             {([['urgency', 'فوریت'], ['value', 'ارزش'], ['risk', 'ریسک'], ['dependency', 'وابستگی']] as const).map(([k, label]) => (
-              <div key={k} className="rounded-xl bg-surface-2/60 px-2 py-1.5 lg:flex lg:items-baseline lg:gap-1.5 lg:rounded-lg lg:px-2.5 lg:py-0.5">
+              <div key={k} className="rounded-tile bg-surface-2 px-2 py-1.5">
                 <dt className="text-xs text-muted">{label}</dt>
                 <dd className="font-bold">{rating(project.ratings[k])}</dd>
               </div>
             ))}
-          </dl>
-        </div>
-        <div className="lg:flex lg:min-w-0 lg:flex-1 lg:items-center lg:gap-3">
-          <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold lg:mb-0 lg:shrink-0"><FileText className="size-4 text-accent" aria-hidden />سندهای کلیدی</h3>
-          <dl className="grid gap-2 text-sm lg:flex lg:flex-wrap lg:items-center lg:gap-x-5 lg:gap-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <dt className="text-muted">PRD:</dt>
-              <dd className="flex flex-wrap items-center gap-2">
-                <Badge tone={prd === 'approved' ? 'ok' : prd === 'unapproved' ? 'info' : 'warn'}>{prd === 'missing' ? 'بدون PRD' : PRD_STATUS_LABELS[kd.prdStatus]}</Badge>
-                {kd.prdUrl ? <a href={kd.prdUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"><ExternalLink className="size-3.5" aria-hidden />بازکردن PRD</a> : null}
-              </dd>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <dt className="text-muted">قرارداد:</dt>
-              <dd className="flex flex-wrap items-center gap-2">
-                <Badge tone={ag === 'signed' ? 'ok' : ag === 'none' ? 'warn' : 'info'}>{AGREEMENT_STATE_LABELS[ag]}</Badge>
-                {agreement ? (
-                  isHttpUrl(agreement) ? (
-                    <a href={agreement} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline" data-testid="agreement-link">
-                      <ExternalLink className="size-3.5" aria-hidden />
-                      بازکردن قرارداد
-                    </a>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-xs text-muted" data-testid="agreement-text">
-                      <Paperclip className="size-3.5" aria-hidden />
-                      {`فایل/متن: ${agreement}`}
-                    </span>
-                  )
-                ) : null}
-              </dd>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <dt className="text-muted">پوشهٔ درایو:</dt>
-              <dd>{kd.driveFolderUrl ? <a href={kd.driveFolderUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"><ExternalLink className="size-3.5" aria-hidden />بازکردن</a> : dash}</dd>
-            </div>
           </dl>
         </div>
       </div>
@@ -243,9 +188,8 @@ function SpecView({ project }: { project: PortalProject }) {
   );
 }
 
-function Overview({ project }: { project: PortalProject }) {
-  const { workspace, update, canEdit } = useWorkspace();
-  const [editing, setEditing] = useState(false);
+function Overview({ project, editing, setEditing }: { project: PortalProject; editing: boolean; setEditing: (v: boolean) => void }) {
+  const { workspace, update } = useWorkspace();
   const form = useProjectForm(draftFromProject(project), project.id);
   const [ratings, setRatings] = useState<ProjectPriorityRatings>(project.ratings);
   const [docs, setDocs] = useState(project.keyDocuments);
@@ -298,8 +242,6 @@ function Overview({ project }: { project: PortalProject }) {
       <Section
         title="مشخصات"
         icon={Info}
-        className="lg:p-4 lg:[&>div:first-child]:mb-2.5"
-        actions={canEdit ? <Button icon={Pencil} onClick={() => setEditing(true)} data-testid="edit-project">ویرایش</Button> : null}
       >
         <SpecView project={project} />
       </Section>
@@ -373,70 +315,6 @@ function scrollToActionsTable() {
     }
   };
   window.requestAnimationFrame(go);
-}
-
-/** خلاصهٔ فقط‌خواندنی بالای صفحه: اقدام‌ها، سلامت و ریسک، موعد بعدی، آخرین پالس. */
-function ProjectSummary({ project }: { project: PortalProject }) {
-  const { workspace, memberName } = useWorkspace();
-  const ins = projectInsight(project);
-  const pulse = latestPulseByProject(workspace.pulses.filter((x) => x.projectId === project.id)).get(project.id) ?? null;
-  const reasons = ins.attentionReasons.length ? ins.attentionReasons : ins.reasons;
-  const card = 'card flex min-w-0 flex-col gap-1 p-3';
-  return (
-    <div className="mb-4 flex flex-col gap-2" data-testid="project-summary">
-      <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-        <div className={card}>
-          <span className="flex items-center gap-1.5 text-xs font-semibold text-muted"><HeartPulse className="size-3.5" aria-hidden />سلامت و ریسک</span>
-          <span className="flex items-center gap-2">
-            <span className={cx('size-2.5 rounded-full', HEALTH_DOT[ins.health])} aria-hidden />
-            <b>{HEALTH_LABELS[ins.health]}</b>
-            <span className="text-xs text-muted">{ins.healthSource === 'manual' ? `دستی · خودکار: ${HEALTH_LABELS[ins.computedHealth]}` : 'خودکار'}</span>
-          </span>
-          <span className="truncate text-xs text-muted" title={reasons.join('، ')}>{reasons.length ? reasons.join('، ') : 'ریسک فعالی دیده نشد'}</span>
-        </div>
-        <a
-          href={`/projects/${encodeURIComponent(project.id)}?tab=actions`}
-          onClick={(e) => {
-            e.preventDefault();
-            scrollToActionsTable();
-          }}
-          className={cx(card, 'hover:border-accent')}
-        >
-          <span className="flex items-center gap-1.5 text-xs font-semibold text-muted"><ListTodo className="size-3.5" aria-hidden />اقدام‌ها</span>
-          <span><b>{toPersianDigits(ins.openActions)}</b> باز{ins.overdueActions ? <b className="ms-2 text-danger">{`${toPersianDigits(ins.overdueActions)} معوق`}</b> : null}</span>
-          <span className="text-xs text-muted">{`از ${toPersianDigits(project.actions.length)} اقدام ثبت‌شده`}</span>
-        </a>
-        <div className={card}>
-          <span className="flex items-center gap-1.5 text-xs font-semibold text-muted"><Flag className="size-3.5" aria-hidden />موعد / مایلستون بعدی</span>
-          {ins.next ? (
-            <>
-              <b className="truncate" title={ins.next.title}>{ins.next.kind === 'final' ? 'ددلاین نهایی' : ins.next.title}</b>
-              <span className={cx('text-xs', ins.next.overdue ? 'font-semibold text-danger' : 'text-muted')}>{ins.next.date ? `${formatJalaliHuman(ins.next.date)}${ins.next.overdue ? ' · گذشته' : ''}` : 'بدون تاریخ'}</span>
-            </>
-          ) : (
-            <span className="text-sm text-muted">مایلستون یا ددلاینی ثبت نشده</span>
-          )}
-        </div>
-        <div className={card}>
-          <span className="flex items-center gap-1.5 text-xs font-semibold text-muted"><HeartPulse className="size-3.5" aria-hidden />آخرین پالس</span>
-          {pulse ? (
-            <>
-              <span className="flex items-center gap-2"><Badge tone={pulse.health === 'green' ? 'ok' : pulse.health === 'yellow' ? 'warn' : 'danger'}>{MANUAL_HEALTH_LABELS[pulse.health]}</Badge><span className="text-xs text-muted">{`هفتهٔ ${formatJalaliHuman(pulse.weekStart)}`}</span></span>
-              <span className="truncate text-xs text-muted" title={pulse.note}>{pulse.note || 'بدون یادداشت'}{pulse.author ? ` · ${memberName(pulse.author)}` : ''}</span>
-            </>
-          ) : (
-            <span className="text-sm text-muted">هنوز پالسی ثبت نشده</span>
-          )}
-        </div>
-      </div>
-      <p className="flex flex-wrap gap-x-4 gap-y-1 px-1 text-xs text-muted">
-        <span>مالک: <b className="text-fg">{project.owner ? memberName(project.owner) : '—'}</b></span>
-        <span>مدیر فنی: <b className="text-fg">{project.technicalManager ? memberName(project.technicalManager) : '—'}</b></span>
-        <span className="flex items-center gap-1"><CalendarClock className="size-3.5" aria-hidden />{project.finalDeadline ? `ددلاین نهایی ${formatJalaliHuman(project.finalDeadline)}` : 'بدون ددلاین نهایی'}</span>
-        <span title={ins.progressBasis ? PROGRESS_BASIS_LABELS[ins.progressBasis] : 'مبنایی برای محاسبهٔ پیشرفت نیست'} data-testid="summary-progress">پیشرفت: <b className="text-fg">{ins.progress === null ? '—' : `${toPersianDigits(ins.progress)}٪`}</b></span>
-      </p>
-    </div>
-  );
 }
 
 function useProjectTable<T>(projectId: string, key: 'milestoneDetails' | 'actions' | 'meetings' | 'assets' | 'addresses') {
@@ -566,6 +444,9 @@ function Actions({ project }: { project: PortalProject }) {
       </BulkActionBar>
       <ExcelTable<ProjectAction>
         caption="اقدام‌ها"
+        className="pd-table"
+        highlightNew
+        cardQuery="(max-width: 1279px)"
         rows={filteredActions}
         allowAdd={statusFilter.length === 0}
         readOnly={!canEdit}
@@ -574,11 +455,11 @@ function Actions({ project }: { project: PortalProject }) {
         fit
         columns={[
           { key: 'title', label: 'اقدام', required: true },
-          { key: 'origin', label: 'منشأ', placeholder: 'جلسه، تماس مشتری…', fitWidth: '8%', suggestions: ACTION_ORIGIN_SUGGESTIONS },
+          { key: 'origin', label: 'منشأ', placeholder: 'جلسه، تماس مشتری…', fitWidth: '8%', suggestions: ACTION_ORIGIN_SUGGESTIONS, adorn: (r) => <OriginTag origin={r.origin} /> },
           { key: 'assigneeId', label: 'مسئول', type: 'select', options: members, fitWidth: '10%' },
           { key: 'createdAt', label: 'ایجاد', type: 'date', fitWidth: '7.25rem' },
           { key: 'deadline', label: 'ددلاین', type: 'date', fitWidth: '7.25rem' },
-          { key: 'status', label: 'وضعیت', type: 'select', options: toOptions(ACTION_STATUS_LABELS), fitWidth: '6.75rem' },
+          { key: 'status', label: 'وضعیت', type: 'select', options: toOptions(ACTION_STATUS_LABELS), fitWidth: '6.75rem', adorn: (r) => <StatusTag status={r.status} /> },
           { key: 'completedAt', label: 'تکمیل', type: 'date', fitWidth: '7.25rem' },
           { key: 'description', label: 'توضیحات', fitWidth: '20%', clamp: true },
         ]}
@@ -592,6 +473,7 @@ function Actions({ project }: { project: PortalProject }) {
           save([...hidden, ...stamped]);
         }}
       />
+      <CustomerNote actions={project.actions} />
     </Section>
   );
 }
@@ -808,6 +690,7 @@ function ProjectVault({ project }: { project: PortalProject }) {
 export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
   const params = useSearchParams();
+  const [editing, setEditing] = useState(false);
   const { workspace, access, update, isAdmin } = useWorkspace();
   const toast = useToast();
   const projectId = decodeURIComponent(id);
@@ -831,6 +714,9 @@ export default function ProjectDetailPage() {
   );
   const requested = params.get('tab') as Tab | null;
   const tab: Tab = tabs.some((t) => t.value === requested) ? (requested as Tab) : tabs[0].value;
+
+  const { canEdit } = useWorkspace();
+  const openTab = (t: Tab) => () => window.history.replaceState(null, '', '?tab=' + t);
 
   if (!project) {
     return (
@@ -868,38 +754,19 @@ export default function ProjectDetailPage() {
 
   return (
     <>
-      <Link href="/projects" className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-muted hover:text-accent">
+      <Link href="/projects" className="mb-2 inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-muted hover:text-accent">
         <ArrowRight className="size-4" aria-hidden />
         لیست پروژه‌ها
       </Link>
-      <PageHeader
-        icon={FolderOpen}
-        title={project.name}
-        subtitle={
-          <span className="flex flex-wrap items-center gap-2">
-            <span dir="ltr">{project.code}</span>
-            <span>·</span>
-            <span>{project.client || 'بدون مشتری'}</span>
-            <Badge tone={stageTone(project)}>{stageLabel(project.stage)}</Badge>
-            {!partial ? (
-              <span title={health.source === 'manual' ? `سلامت دستی (محاسبه‌شده: ${HEALTH_LABELS[computed.health]})` : computed.reasons.length ? `محاسبه‌شده: ${computed.reasons.join('، ')}` : 'محاسبه‌شده'} data-testid="project-health">
-                <Badge tone={HEALTH_TONE[health.health]} icon={health.source === 'manual' ? Hand : Calculator}>
-                  {`${HEALTH_LABELS[health.health]} · ${health.source === 'manual' ? 'دستی' : 'خودکار'}`}
-                </Badge>
-              </span>
-            ) : null}
-            <Badge tone={project.orderStatus ? 'info' : 'neutral'} icon={Receipt}>{tarazLabel(project.orderStatus)}</Badge>
-            {project.recordStatus === 'archived' ? <Badge>بایگانی</Badge> : null}
-          </span>
-        }
+      <ProjectHeader
+        project={project}
+        health={health}
+        computed={computed}
+        partial={partial}
+        onOpenActions={scrollToActionsTable}
+        onEdit={canEdit ? () => setEditing(true) : undefined}
         actions={
           <>
-            {project.keyDocuments.driveFolderUrl ? (
-              <a href={project.keyDocuments.driveFolderUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-surface px-4 text-sm font-semibold hover:border-accent hover:text-accent">
-                <ExternalLink className="size-4" aria-hidden />
-                پوشهٔ درایو
-              </a>
-            ) : null}
             {isAdmin ? (
               project.recordStatus === 'active' ? (
                 <Button icon={Archive} onClick={() => archive('archived')}>بایگانی</Button>
@@ -911,28 +778,51 @@ export default function ProjectDetailPage() {
         }
       />
       {partial ? (
-        <div role="note" className="mb-4 flex items-start gap-2 rounded-2xl border border-info/30 bg-info-soft p-3 text-sm text-info">
+        <div role="note" className="mb-4 flex items-start gap-2 rounded-tile border border-info/30 bg-info-soft p-3 text-sm text-info">
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
           شما مالک یا مدیر فنی این پروژه نیستید؛ فقط اقدام‌هایی که مسئولشان هستید نمایش داده می‌شود.
         </div>
-      ) : (
-        <ProjectSummary project={project} />
-      )}
-      {!partial ? (
-        <div className="mb-5">
-          <Overview key={project.updatedAt} project={project} />
-        </div>
       ) : null}
-      <div className="mb-5">
-        {/* تعویض تب فقط نشانی را با History API عوض می‌کند (بدون درخواست به سرور) تا کلیک فوری پاسخ دهد. */}
-        <Segmented<Tab> label="بخش‌های پروژه" value={tab} options={tabs.map((t) => ({ ...t }))} onChange={(t) => window.history.replaceState(null, '', `?tab=${t}`)} />
-      </div>
-      {tab === 'milestones' ? <Milestones project={project} /> : null}
-      {tab === 'actions' ? <Actions project={project} /> : null}
-      {tab === 'meetings' ? <Meetings project={project} /> : null}
-      {tab === 'pulses' ? <Pulses project={project} /> : null}
-      {tab === 'assets' ? <Assets project={project} /> : null}
-      {tab === 'vault' ? <ProjectVault project={project} /> : null}
+      {!partial ? (
+        <div className="grid gap-section min-[1760px]:grid-cols-[minmax(0,1fr)_380px] min-[1760px]:items-start" data-testid="project-detail-grid">
+          <div className="flex min-w-0 flex-col gap-4">
+    <div className="mb-4">
+      {/* تعویض تب فقط نشانی را با History API عوض می‌کند (بدون درخواست به سرور) تا کلیک فوری پاسخ دهد. */}
+      <Segmented<Tab> label="بخش‌های پروژه" value={tab} options={tabs.map((t) => ({ ...t }))} onChange={(t) => window.history.replaceState(null, '', `?tab=${t}`)} />
+    </div>
+        {tab === 'milestones' ? <Milestones project={project} /> : null}
+        {tab === 'actions' ? <Actions project={project} /> : null}
+        {tab === 'meetings' ? <Meetings project={project} /> : null}
+        {tab === 'pulses' ? <Pulses project={project} /> : null}
+        {tab === 'assets' ? <Assets project={project} /> : null}
+        {tab === 'vault' ? <ProjectVault project={project} /> : null}
+          </div>
+          <aside className="flex min-w-0 flex-col gap-section" data-testid="project-detail-side">
+            {editing ? (
+              <Overview key={project.updatedAt} project={project} editing setEditing={setEditing} />
+            ) : (
+              <>
+                <Overview key={project.updatedAt} project={project} editing={false} setEditing={setEditing} />
+                <KeyDocsCard project={project} onOpenVault={openTab('vault')} />
+                <LastPulseCard project={project} onOpenPulses={openTab('pulses')} />
+              </>
+            )}
+          </aside>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+    <div className="mb-4">
+      {/* تعویض تب فقط نشانی را با History API عوض می‌کند (بدون درخواست به سرور) تا کلیک فوری پاسخ دهد. */}
+      <Segmented<Tab> label="بخش‌های پروژه" value={tab} options={tabs.map((t) => ({ ...t }))} onChange={(t) => window.history.replaceState(null, '', `?tab=${t}`)} />
+    </div>
+        {tab === 'milestones' ? <Milestones project={project} /> : null}
+        {tab === 'actions' ? <Actions project={project} /> : null}
+        {tab === 'meetings' ? <Meetings project={project} /> : null}
+        {tab === 'pulses' ? <Pulses project={project} /> : null}
+        {tab === 'assets' ? <Assets project={project} /> : null}
+        {tab === 'vault' ? <ProjectVault project={project} /> : null}
+        </div>
+      )}
     </>
   );
 }

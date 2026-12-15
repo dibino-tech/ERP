@@ -22,3 +22,21 @@ export function useIsMobile(): boolean {
     () => false,
   );
 }
+
+const stores = new Map<string, { sub: (cb: () => void) => () => void }>();
+
+/** مثل useIsMobile ولی با نقطهٔ شکست دلخواه (مثلاً نمای کارتی تا وقتی جدول کامل جا نمی‌شود). */
+export function useMediaQuery(query: string): boolean {
+  let st = stores.get(query);
+  if (!st) {
+    st = {
+      sub: (cb) => {
+        const mq = window.matchMedia(query);
+        mq.addEventListener('change', cb);
+        return () => mq.removeEventListener('change', cb);
+      },
+    };
+    stores.set(query, st);
+  }
+  return useSyncExternalStore(st.sub, () => window.matchMedia(query).matches, () => false);
+}
