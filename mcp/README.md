@@ -31,3 +31,14 @@ Deliberately absent: vault secret reveal/writes, passwords/access levels, projec
 cd mcp && npm ci && npm run build
 ERP_BASE_URL=http://127.0.0.1:3000 MCP_PORT=3200 node dist/main.js
 ```
+
+## کلید MCP (پیشنهادی)
+
+به‌جای نام کاربری و رمز، از **تنظیمات ← MCP** در پورتال (فقط مدیر سامانه) یک کلید بسازید. کلید فقط یک‌بار نمایش داده می‌شود.
+
+- آدرس: `https://team.dibino.tech/mcp`
+- هدر: `Authorization: Bearer erp_mcp_...`
+
+کلید با دسترسی همان کاربری کار می‌کند که آن را ساخته و هر لحظه از همان صفحه قابل ابطال است (حداکثر یک دقیقه بعد اعمال می‌شود).
+در دیتابیس فقط هش کلید ذخیره می‌شود. سرویس MCP کلید را با `POST /api/mcp-keys/verify` در پورتال بررسی می‌کند و توکن نشست همان کاربر را می‌گیرد؛ env مشترک جدیدی لازم نیست.
+روش‌های قبلی (Basic با نام کاربری و رمز، `MCP_ACCESS_KEY`) همچنان کار می‌کنند.
