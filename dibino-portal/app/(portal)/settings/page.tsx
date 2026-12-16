@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ArrowLeft, Bell, FolderKanban, KeyRound, Lock, Save, Settings, Tags, UserCheck, UsersRound, Video } from 'lucide-react';
+import { ArrowLeft, Bell, FolderKanban, KeyRound, Lock, Plug, Save, Settings, Tags, UserCheck, UsersRound, Video } from 'lucide-react';
 import { LABEL_COLOR_NAMES } from '../../../src/labels';
 import type { WorkspaceLabel, WorkspaceSettings } from '../../../src/types';
 import { createProjectId } from '../../../src/project-domain';
@@ -11,12 +11,13 @@ import { ExcelTable } from '../../../src/ui/excel-table';
 import { HrSettingsPanel } from '../../../src/ui/hr/hr-settings-panel';
 import { Button, Field, PageHeader, Section, Segmented } from '../../../src/ui/primitives';
 import { ModuleSettingsPanel } from '../../../src/ui/settings/module-settings-panel';
+import { McpSettingsPanel } from '../../../src/ui/settings/mcp-settings-panel';
 import { NotificationSettingsPanel } from '../../../src/ui/settings/notification-settings-panel';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
 type LabelRow = WorkspaceLabel & { id: string };
-type SettingsTab = 'general' | 'projects' | 'hr' | 'meetings' | 'vault' | 'notifications';
-const SETTINGS_TABS: SettingsTab[] = ['general', 'projects', 'hr', 'meetings', 'vault', 'notifications'];
+type SettingsTab = 'general' | 'projects' | 'hr' | 'meetings' | 'vault' | 'mcp' | 'notifications';
+const SETTINGS_TABS: SettingsTab[] = ['general', 'projects', 'hr', 'meetings', 'vault', 'mcp', 'notifications'];
 
 const SETTING_FIELDS: Array<{ key: keyof WorkspaceSettings; label: string; ltr?: boolean }> = [
   { key: 'workspaceName', label: 'نام فضای کاری' },
@@ -62,6 +63,7 @@ export default function SettingsPage() {
             { value: 'hr', label: 'منابع انسانی', icon: UserCheck },
             { value: 'meetings', label: 'جلسات', icon: Video },
             { value: 'vault', label: 'گاوصندوق', icon: KeyRound },
+            { value: 'mcp', label: 'MCP', icon: Plug },
             { value: 'notifications', label: 'اعلان‌ها', icon: Bell },
           ]}
         />
@@ -153,6 +155,7 @@ export default function SettingsPage() {
         <ModuleSettingsPanel title="تنظیمات ماژول گاوصندوق" groups={['vaultCredentialKinds']} />
       ) : null}
 
+      {tab === 'mcp' ? <McpSettingsPanel /> : null}
       {tab === 'notifications' ? <NotificationSettingsPanel /> : null}
     </>
   );
