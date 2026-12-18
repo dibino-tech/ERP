@@ -454,14 +454,14 @@ function Actions({ project }: { project: PortalProject }) {
         defaults={() => ({ createdAt: today, status: 'open' })}
         fit
         columns={[
-          { key: 'title', label: 'اقدام', required: true },
+          { key: 'title', label: 'اقدام', required: true, fitWidth: '30%', multiline: true },
           { key: 'origin', label: 'منشأ', placeholder: 'جلسه، تماس مشتری…', fitWidth: '8%', suggestions: ACTION_ORIGIN_SUGGESTIONS, adorn: (r) => <OriginTag origin={r.origin} /> },
           { key: 'assigneeId', label: 'مسئول', type: 'select', options: members, fitWidth: '10%' },
           { key: 'createdAt', label: 'ایجاد', type: 'date', fitWidth: '7.25rem' },
           { key: 'deadline', label: 'ددلاین', type: 'date', fitWidth: '7.25rem' },
           { key: 'status', label: 'وضعیت', type: 'select', options: toOptions(ACTION_STATUS_LABELS), fitWidth: '6.75rem', adorn: (r) => <StatusTag status={r.status} /> },
           { key: 'completedAt', label: 'تکمیل', type: 'date', fitWidth: '7.25rem' },
-          { key: 'description', label: 'توضیحات', fitWidth: '20%', clamp: true },
+          { key: 'description', label: 'توضیحات', fitWidth: '18%', multiline: true },
         ]}
         onChange={(rows) => {
           const stamped = rows.map((r) => (r.status === 'done' && !r.completedAt ? { ...r, completedAt: today } : r));

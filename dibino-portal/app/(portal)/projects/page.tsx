@@ -207,14 +207,14 @@ export default function ProjectsPage() {
                 href={`/projects/${encodeURIComponent(p.id)}`}
                 prefetch
                 className={cx(
-                  'relative z-0 block truncate text-[15px] font-bold hover:text-accent',
+                  'relative z-0 block whitespace-normal break-words text-[15px] font-bold hover:text-accent',
                   dragHandle ? 'pointer-events-auto' : 'after:absolute after:inset-0',
                 )}
               >
                 {p.name}
               </Link>
             </span>
-            <p className="truncate text-xs text-muted">
+            <p className="whitespace-normal break-words text-xs text-muted">
               <span dir="ltr">{p.code}</span> · {p.client || 'بدون مشتری'}
             </p>
           </div>
@@ -239,7 +239,7 @@ export default function ProjectsPage() {
             </span>
             <span className={cx('flex min-w-0 items-center gap-1', ins.next?.overdue ? 'font-semibold text-danger' : 'text-muted')} title={ins.next ? ins.next.title : undefined}>
               <CalendarClock className="size-3.5 shrink-0" aria-hidden />
-              <span className="truncate">
+              <span className="whitespace-normal break-words">
                 {ins.next ? `${ins.next.kind === 'final' ? 'ددلاین نهایی' : ins.next.title}${ins.next.date ? `: ${formatJalaliHuman(ins.next.date)}` : ' (بدون تاریخ)'}` : 'بدون موعد ثبت‌شده'}
               </span>
             </span>

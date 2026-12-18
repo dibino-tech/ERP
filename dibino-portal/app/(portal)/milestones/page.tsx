@@ -115,7 +115,7 @@ export default function MilestonesPage() {
                   label: 'هشدار',
                   render: (r) => {
                     const w = warningsOf(r);
-                    return w.length ? <span className="block truncate px-2.5 text-xs font-semibold text-danger" title={w.join('، ')}>{w.join('، ')}</span> : <span className="px-2.5 text-xs text-muted">—</span>;
+                    return w.length ? <span className="block whitespace-normal break-words px-2.5 text-xs font-semibold text-danger">{w.join('، ')}</span> : <span className="px-2.5 text-xs text-muted">—</span>;
                   },
                 },
               ]}
@@ -145,7 +145,7 @@ export default function MilestonesPage() {
                   return (
                     <Link key={m.id} href={`/projects/${encodeURIComponent(p.id)}?tab=milestones`} className="rounded-2xl border border-line bg-surface-2/60 p-3 transition-colors hover:border-accent">
                       <p className="text-sm font-semibold">{m.title}</p>
-                      <p className="mt-0.5 truncate text-xs text-muted">{p.name}</p>
+                      <p className="mt-0.5 whitespace-normal break-words text-xs text-muted">{p.name}</p>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
                         <span className="flex items-center gap-1 text-muted">
                           <CalendarClock className="size-3.5" aria-hidden />

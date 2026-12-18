@@ -27,7 +27,7 @@ function CustomerProject({ p, ins }: { p: PortalProject; ins: ProjectInsight | u
     <li className="flex flex-col gap-1 py-2" data-testid="customer-project-item">
       <span className="flex items-center gap-2">
         {ins ? <span className={cx('size-2.5 shrink-0 rounded-full', DOT[ins.health])} role="img" aria-label={`سلامت: ${HEALTH_LABELS[ins.health]}`} title={`سلامت: ${HEALTH_LABELS[ins.health]}`} /> : null}
-        <Link href={projectHref(p.id)} prefetch className="min-w-0 truncate text-sm font-semibold hover:text-accent">{p.name}</Link>
+        <Link href={projectHref(p.id)} prefetch className="min-w-0 whitespace-normal break-words text-sm font-semibold hover:text-accent">{p.name}</Link>
         {p.recordStatus === 'archived' ? <Badge>بایگانی</Badge> : null}
       </span>
       <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted">

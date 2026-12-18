@@ -596,7 +596,7 @@ export default function HrPage() {
                           <div className="min-w-0 flex-1">
                             <Link
                               href={`/projects/${encodeURIComponent(a.projectId)}?tab=actions`}
-                              className="block truncate text-sm font-bold hover:text-accent"
+                              className="block whitespace-normal break-words text-sm font-bold hover:text-accent"
                             >
                               {a.title}
                             </Link>
@@ -642,7 +642,7 @@ export default function HrPage() {
                     <ul className="mt-2 flex flex-col gap-1.5">
                       {myCompletedTodayActions.map((a) => (
                         <li key={a.id} className="flex items-center justify-between gap-2">
-                          <span className="truncate text-muted line-through">
+                          <span className="min-w-0 whitespace-normal break-words text-muted line-through">
                             {a.title} ({a.projectName})
                           </span>
                           {canEdit ? (
@@ -738,7 +738,7 @@ export default function HrPage() {
                           className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2/40 px-3 py-2.5 text-xs hover:border-accent"
                         >
                           <span className="min-w-0">
-                            <b className="block truncate text-sm text-fg">{c.title}</b>
+                            <b className="block whitespace-normal break-words text-sm text-fg">{c.title}</b>
                             <span className="text-muted">{c.kind}</span>
                           </span>
                           <span dir="ltr" className="font-mono text-muted">••••••••</span>
@@ -761,7 +761,7 @@ export default function HrPage() {
                           className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2/40 p-3 hover:border-accent"
                         >
                           <div className="min-w-0">
-                            <b className="block truncate text-sm">{p.name}</b>
+                            <b className="block whitespace-normal break-words text-sm">{p.name}</b>
                             <small className="text-xs text-muted">{p.code}</small>
                           </div>
                           <div className="flex items-center gap-1.5">
@@ -1248,7 +1248,7 @@ export default function HrPage() {
                             <Link href={`/members/${encodeURIComponent(m.id)}`} className="font-bold hover:text-accent">
                               {m.name}
                             </Link>
-                            <div className="truncate text-xs text-muted">
+                            <div className="whitespace-normal break-words text-xs text-muted">
                               {m.title || 'بدون سمت'}
                               {m.cooperationType ? ` · ${m.cooperationType}` : ''}
                             </div>
