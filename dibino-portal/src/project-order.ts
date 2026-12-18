@@ -123,3 +123,58 @@ export function reorderProjectsInView(
   if (!inserted) merged.push(...newViewIds);
   return applyOrderFromIds(projects, merged);
 }
+
+/** خطای اعتبارسنجی فهرست ترتیب (وضعیت HTTP پیشنهادی را همراه دارد). */
+export class ProjectReorderError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface ProjectReorderResult {
+  projects: PortalProject[];
+  /** شناسهٔ پروژه‌هایی که مقدار `order` آن‌ها تغییر کرد. */
+  changedIds: string[];
+}
+
+/**
+ * اعمال ترتیب دستی از روی فهرست شناسه یا کد پروژه.
+ * - اگر همهٔ پروژه‌ها آمده باشند، دقیقاً به همان ترتیب شماره‌گذاری می‌شوند (۰..n-1).
+ * - اگر فقط بخشی آمده باشد (مثلاً بدون بایگانی‌ها)، همان پروژه‌ها در جایگاه‌هایی که الان در ترتیب دستی دارند
+ *   به ترتیب جدید چیده می‌شوند و بقیه سر جای خود می‌مانند (مثل reorderProjectsInView).
+ */
+export function applyProjectOrderList(projects: PortalProject[], refs: readonly string[]): ProjectReorderResult {
+  if (!refs.length) throw new ProjectReorderError(400, 'فهرست پروژه‌ها خالی است.');
+  const wanted: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of refs) {
+    const ref = typeof raw === 'string' ? raw.trim() : '';
+    if (!ref) throw new ProjectReorderError(400, 'شناسهٔ پروژه نامعتبر است.');
+    const p = projects.find((x) => x.id === ref) ?? projects.find((x) => x.code === ref);
+    if (!p) throw new ProjectReorderError(404, `پروژه پیدا نشد: ${ref}`);
+    if (seen.has(p.id)) throw new ProjectReorderError(400, `پروژه تکراری در فهرست: ${ref}`);
+    seen.add(p.id);
+    wanted.push(p.id);
+  }
+
+  const allIds = sortProjectsByOrder(projects).map((p) => p.id);
+  let merged: string[];
+  if (wanted.length === allIds.length) {
+    merged = wanted;
+  } else {
+    let k = 0;
+    merged = allIds.map((id) => (seen.has(id) ? (wanted[k++] as string) : id));
+  }
+  const orderById = new Map(merged.map((id, i) => [id, i]));
+  const changedIds: string[] = [];
+  const next = projects.map((p) => {
+    const o = orderById.get(p.id);
+    if (o === undefined || o === p.order) return p;
+    changedIds.push(p.id);
+    return { ...p, order: o };
+  });
+  return { projects: next, changedIds };
+}

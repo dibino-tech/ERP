@@ -39,8 +39,12 @@ export function registerTools(server: McpServer, erp: Erp): void {
     return p;
   };
 
+  /** Manual list position (field order, 0-based); same order the projects page shows in "manual" sort. */
+  const byManualOrder = (list: any[]) =>
+    [...list].sort((a, b) => ((Number.isInteger(a.order) ? a.order : Infinity) - (Number.isInteger(b.order) ? b.order : Infinity)) || String(a.id).localeCompare(String(b.id)));
+
   const projectSummary = (p: any) => ({
-    id: p.id, code: p.code, name: p.name, client: p.client, customerId: p.customerId, owner: p.owner,
+    id: p.id, code: p.code, name: p.name, order: p.order, client: p.client, customerId: p.customerId, owner: p.owner,
     technicalManager: p.technicalManager, stage: p.stage, status: p.status, health: p.manualHealth || undefined,
     progress: p.progress, finalDeadline: p.finalDeadline, record: p.recordStatus,
     openActions: (p.actions ?? []).filter((a: any) => a.status === 'open' || a.status === 'in-progress').length,
@@ -55,7 +59,7 @@ export function registerTools(server: McpServer, erp: Erp): void {
   }, async (a) => erp.get('/api/dashboard', clean({ view: a.view === 'mine' ? 'mine' : undefined, stage: a.stage, health: a.health, owner: a.owner, department: a.department, customerId: a.customerId })));
 
   /* ---------------- projects ---------------- */
-  def('projects_list', 'List projects (compact summary). Archived hidden unless includeArchived. Filter by text q (code/name/client), stage, status, owner (member id).', {
+  def('projects_list', 'List projects (compact summary) in manual order (field order, 0-based position). Archived hidden unless includeArchived. Filter by text q (code/name/client), stage, status, owner (member id).', {
     q: z.string().optional(), stage: STAGE.optional(), status: PROJECT_STATUS.optional(), owner: z.string().optional(),
     customerId: z.string().optional(), includeArchived: z.boolean().optional(), limit, offset,
   }, async (a) => {
@@ -64,7 +68,7 @@ export function registerTools(server: McpServer, erp: Erp): void {
         && match(a.q, p.code, p.name, p.client) && (!a.stage || p.stage === a.stage) && (!a.status || p.status === a.status)
         && (!a.owner || p.owner === a.owner || p.technicalManager === a.owner) && (!a.customerId || p.customerId === a.customerId))
       .map(projectSummary);
-    return page(list, a.limit, a.offset);
+    return page(byManualOrder(list), a.limit, a.offset);
   });
   def('project_get', 'Full project by id or code: milestones, actions, meetings, phases, links, last 10 history events.', { id: z.string() }, async (a) => {
     const p = await getProject(a.id);
@@ -84,6 +88,18 @@ export function registerTools(server: McpServer, erp: Erp): void {
     orderStatus: z.string().optional(), finalDeadline: date('Final deadline').optional(), desc: z.string().optional(), notes: z.string().optional(),
     labels: z.array(z.string()).optional(), recordStatus: z.enum(['active', 'archived']).optional(),
   }, async ({ id, ...rest }) => projectSummary((await erp.send('PATCH', '/api/projects/' + encodeURIComponent(id), clean(rest))).item));
+
+  def('projects_reorder', 'Set the manual order of projects (the same order drag-and-drop on the projects page saves). projectIds: project ids or codes in the desired order. If every project is listed, they get exactly that order. If only some are listed (e.g. active ones without archived), those projects are rearranged within the positions they currently occupy and the others stay in place. Admin only. Returns all projects in the new manual order with order values.', {
+    projectIds: z.array(z.string().min(1)).min(1).describe('Project ids or codes, in the desired manual order (first = top)'),
+  }, async (a) => {
+    const res = await erp.send('POST', '/api/projects/reorder', { projectIds: a.projectIds });
+    const list: any[] = res.items ?? [];
+    return {
+      revision: res.revision,
+      total: list.length,
+      items: list.map((p: any) => ({ order: p.order, id: p.id, code: p.code, name: p.name, record: p.recordStatus })),
+    };
+  });
 
   /* ---------------- actions (اقدامات) ---------------- */
   def('actions_list', 'Actions across all projects (or one). status=pending means open+in-progress. overdue=true: pending with deadline before today. assigneeId is a member id.', {

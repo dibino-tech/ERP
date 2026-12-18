@@ -6,6 +6,8 @@ import {
   nextProjectOrder,
   reorderProjectsInView,
   reorderWorkspaceProjects,
+  applyProjectOrderList,
+  ProjectReorderError,
   sortProjectsByOrder,
 } from '../src/project-order';
 import { sortableMoveIds } from '../src/project-order';
@@ -73,4 +75,32 @@ test('project order: reorderProjectsInView only reshuffles visible subset', () =
     sortProjectsByOrder(moved).map((p) => p.id),
     ['a', 'c', 'b', 'd'],
   );
+});
+
+test('project reorder list: full list gets exactly the given order (ids or codes)', () => {
+  const ps = [stub('a', 0), stub('b', 1), stub('c', 2), stub('d', 3)].map((p, i) => ({ ...p, code: 'C-' + i }));
+  const r = applyProjectOrderList(ps, ['d', 'C-1', 'a', 'c']);
+  const sorted = sortProjectsByOrder(r.projects);
+  assert.deepEqual(sorted.map((p) => p.id), ['d', 'b', 'a', 'c']);
+  assert.deepEqual(sorted.map((p) => p.order), [0, 1, 2, 3]);
+  assert.deepEqual([...r.changedIds].sort(), ['a', 'c', 'd']);
+});
+
+test('project reorder list: partial list rearranges only listed projects within their slots', () => {
+  // ترتیب فعلی: a(فعال) X(بایگانی) b c Y(بایگانی) d
+  const ps = [stub('a', 0), stub('X', 1), stub('b', 2), stub('c', 3), stub('Y', 4), stub('d', 5)];
+  const r = applyProjectOrderList(ps, ['d', 'c', 'b', 'a']);
+  assert.deepEqual(sortProjectsByOrder(r.projects).map((p) => p.id), ['d', 'X', 'c', 'b', 'Y', 'a']);
+  // پروژه‌های فهرست‌نشده جایگاهشان عوض نمی‌شود
+  const byId = new Map(r.projects.map((p) => [p.id, p.order]));
+  assert.equal(byId.get('X'), 1);
+  assert.equal(byId.get('Y'), 4);
+});
+
+test('project reorder list: unchanged order reports no changes; invalid input rejected', () => {
+  const ps = [stub('a', 0), stub('b', 1)];
+  assert.deepEqual(applyProjectOrderList(ps, ['a', 'b']).changedIds, []);
+  assert.throws(() => applyProjectOrderList(ps, []), (e: unknown) => e instanceof ProjectReorderError && e.status === 400);
+  assert.throws(() => applyProjectOrderList(ps, ['a', 'a']), (e: unknown) => e instanceof ProjectReorderError && e.status === 400);
+  assert.throws(() => applyProjectOrderList(ps, ['a', 'zzz']), (e: unknown) => e instanceof ProjectReorderError && e.status === 404);
 });

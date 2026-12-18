@@ -20,7 +20,7 @@ import { applyApprovedCancellationToWorkDay, applyApprovedCorrectionToWorkDay, c
 import type { AttendanceCorrectionRequest, LeaveRequest, WorkDay } from './hr-domain';
 import { getTodayIsoTehran } from './jalali';
 import { createProjectId } from './project-domain';
-import { nextProjectOrder } from './project-order';
+import { nextProjectOrder, sortProjectsByOrder } from './project-order';
 import type { ProjectAction } from './project-domain';
 import type { AuthUser, CustomerRecord, PortalProject, WeeklyPulse, WorkspaceMember, WorkspacePayload } from './types';
 import { normalizeWorkspacePayload } from './workspace-config';
@@ -743,7 +743,8 @@ export function listEntities(workspace: WorkspacePayload, user: AuthUser, kind: 
   const ws = scopeWorkspace(workspace, user).workspace;
   switch (kind) {
     case 'projects':
-      return ws.projects;
+      // ترتیب دستی (همان ترتیبی که صفحهٔ پروژه‌ها در حالت «دستی» نشان می‌دهد).
+      return sortProjectsByOrder(ws.projects);
     case 'members':
       return ws.members;
     case 'customers':
