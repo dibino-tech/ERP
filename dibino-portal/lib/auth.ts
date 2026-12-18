@@ -7,7 +7,35 @@ import { SessionStoreError, isSessionRevoked, revokeSession } from './session-st
 export { SessionStoreError };
 
 export const SESSION_COOKIE_NAME = 'portal_session';
-export const SESSION_TTL_SECONDS = 60 * 60 * 12;
+/** پیش‌فرض اعتبار نشست کاربر: ۹۰ روز (۳ ماه). با AUTH_SESSION_TTL_DAYS قابل تغییر است. */
+export const DEFAULT_SESSION_TTL_DAYS = 90;
+const DAY_SECONDS = 24 * 60 * 60;
+/** سقف مجاز برای AUTH_SESSION_TTL_DAYS (یک سال). */
+const MAX_SESSION_TTL_DAYS = 365;
+
+/**
+ * اعتبار نشست مرورگر و توکن امضاشده به ثانیه.
+ * AUTH_SESSION_TTL_DAYS اختیاری است (عدد روز، مثلاً 30 یا 90)؛ مقدار نامعتبر نادیده گرفته و پیش‌فرض ۹۰ روز استفاده می‌شود.
+ */
+export function getSessionTtlSeconds(): number {
+  const raw = process.env.AUTH_SESSION_TTL_DAYS?.trim();
+  let days = DEFAULT_SESSION_TTL_DAYS;
+  if (raw) {
+    const n = Number(raw);
+    if (Number.isFinite(n) && n > 0 && n <= MAX_SESSION_TTL_DAYS) days = n;
+    else warnOnce('ttl', 'AUTH_SESSION_TTL_DAYS="' + raw + '" is invalid; using default ' + DEFAULT_SESSION_TTL_DAYS + ' days.');
+  }
+  return Math.round(days * DAY_SECONDS);
+}
+
+/** @deprecated از getSessionTtlSeconds() استفاده کنید (پیش‌فرض ۹۰ روز). */
+export const SESSION_TTL_SECONDS = DEFAULT_SESSION_TTL_DAYS * DAY_SECONDS;
+
+/**
+ * اعتبار توکن‌های سرویس MCP (تبدیل کلید MCP به نشست). عمداً کوتاه می‌ماند تا
+ * باطل کردن کلید MCP حداکثر ظرف ۱۲ ساعت اثر کند؛ به نشست مرورگر کاربران ربطی ندارد.
+ */
+export const MCP_SESSION_TTL_SECONDS = 60 * 60 * 12;
 
 const ROLE_LABELS: Record<UserRole, string> = {
   admin: 'مدیر سامانه',
@@ -194,7 +222,7 @@ function sign(encoded: string): string {
   return crypto.createHmac('sha256', getSessionSecret()).update(encoded).digest('base64url');
 }
 
-export function createSessionToken(user: AuthUser): string {
+export function createSessionToken(user: AuthUser, ttlSeconds: number = getSessionTtlSeconds()): string {
   const payload: TokenPayload = {
     username: user.username,
     displayName: user.displayName,
@@ -202,7 +230,7 @@ export function createSessionToken(user: AuthUser): string {
     roleLabel: user.roleLabel,
     ...(user.memberId ? { memberId: user.memberId } : {}),
     sid: crypto.randomBytes(16).toString('base64url'),
-    exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   return `${encoded}.${sign(encoded)}`;
