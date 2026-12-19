@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { KeyRound, Lock, Plus, Search, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react';
+import { KeyRound, Lock, Plus, Search, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { createDefaultModuleSettings, VAULT_STATUS_LABELS } from '../../../src/erp-domain';
 import type { VaultCredential, VaultStatus } from '../../../src/erp-domain';
 import { hrGroupOptions } from '../../../src/hr-domain';
@@ -9,7 +9,7 @@ import { formatJalaliHuman, toPersianDigits } from '../../../src/jalali';
 import { Combobox } from '../../../src/ui/combobox';
 import { Dialog } from '../../../src/ui/dialog';
 import { EmptyState } from '../../../src/ui/empty-state';
-import { Badge, Button, Field, IconButton, PageHeader, Section, Segmented, Stat } from '../../../src/ui/primitives';
+import { Badge, Button, Field, IconButton, PageHeader, Section, Segmented } from '../../../src/ui/primitives';
 import { useToast } from '../../../src/ui/toast';
 import { CredentialDialog } from '../../../src/ui/vault/credential-dialog';
 import { VaultCard } from '../../../src/ui/vault/vault-card';
@@ -116,13 +116,10 @@ export default function VaultPage() {
       <PageHeader
         icon={KeyRound}
         title={isAdmin ? 'گاوصندوق اعتبارنامه‌ها' : 'دسترسی‌های من (گاوصندوق)'}
-        subtitle={
-          isAdmin
-            ? 'مدیریت امن رمزها، ایمیل‌ها و کلیدها با رمزنگاری سرور و تخصیص دسترسی نفر‌به‌نفر'
-            : 'فقط اعتبارنامه‌هایی که به‌طور مستقیم به شما تخصیص داده شده است اینجا نمایش داده می‌شود'
-        }
         actions={
-          isAdmin ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="ok" icon={ShieldCheck}>رمزنگاری‌شده</Badge>
+            {isAdmin ? (
             <Button
               variant="primary"
               icon={Plus}
@@ -131,36 +128,12 @@ export default function VaultPage() {
                 setDialogOpen(true);
               }}
             >
-              اعتبارنامهٔ جدید
+              ثبت اعتبارنامهٔ جدید
             </Button>
-          ) : null
+          ) : null}
+          </div>
         }
       />
-
-      <div className="mb-5 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <Stat compact icon={Lock} label="کل موارد مجاز" value={toPersianDigits(credentials.length)} tone="accent" />
-        <Stat
-          compact
-          icon={ShieldCheck}
-          label="فعال"
-          value={toPersianDigits(credentials.filter((c) => c.status === 'active').length)}
-          tone="ok"
-        />
-        <Stat
-          compact
-          icon={KeyRound}
-          label="نیاز به چرخش رمز"
-          value={toPersianDigits(credentials.filter((c) => c.status === 'needs-rotation').length)}
-          tone={credentials.some((c) => c.status === 'needs-rotation') ? 'warn' : 'ok'}
-        />
-        <Stat
-          compact
-          icon={Users}
-          label={isAdmin ? 'کل تخصیص‌های دسترسی' : 'دسترسی‌های فعال من'}
-          value={toPersianDigits(grants.length)}
-          tone="info"
-        />
-      </div>
 
       <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-line bg-surface p-3.5 lg:flex-row lg:items-center">
         <div className="field flex flex-1 items-center gap-2 !py-0">

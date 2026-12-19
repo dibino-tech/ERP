@@ -5,7 +5,6 @@ import Link from 'next/link';
 import {
   AlertTriangle,
   Building2,
-  CalendarClock,
   CheckCircle2,
   ExternalLink,
   FileText,
@@ -38,7 +37,7 @@ import { Dialog } from '../../../src/ui/dialog';
 import { EmptyState } from '../../../src/ui/empty-state';
 import { JalaliInput } from '../../../src/ui/jalali-input';
 import { MeetingDialog } from '../../../src/ui/meetings/meeting-dialog';
-import { Badge, Button, cx, Field, IconButton, PageHeader, Section, Segmented, Stat } from '../../../src/ui/primitives';
+import { Badge, Button, cx, Field, IconButton, PageHeader, Section, Segmented } from '../../../src/ui/primitives';
 import type { Tone } from '../../../src/ui/primitives';
 import { useToast } from '../../../src/ui/toast';
 import { useWorkspace } from '../../../src/ui/workspace-context';
@@ -177,7 +176,7 @@ export default function MeetingsPage() {
       <PageHeader
         icon={Video}
         title="جلسات"
-        subtitle={`${toPersianDigits(meetings.length)} جلسهٔ پروژه‌ای و تیمی (موردی و دوره‌ای)`}
+        subtitle={`${toPersianDigits(meetings.length)} جلسه`}
         actions={
           canCreateMeeting ? (
             <Button
@@ -193,25 +192,6 @@ export default function MeetingsPage() {
           ) : null
         }
       />
-
-      <div className="mb-5 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <Stat compact icon={CalendarClock} label="در انتظار برگزاری" value={toPersianDigits(stats.upcoming)} tone="info" />
-        <Stat
-          compact
-          icon={AlertTriangle}
-          label="در انتظار تعیین وضعیت"
-          value={toPersianDigits(stats.pendingStatus)}
-          tone={stats.pendingStatus ? 'warn' : 'ok'}
-        />
-        <Stat
-          compact
-          icon={FileText}
-          label="نیازمند صورت‌جلسه / علت"
-          value={toPersianDigits(stats.incomplete)}
-          tone={stats.incomplete ? 'danger' : 'ok'}
-        />
-        <Stat compact icon={Repeat} label="سری‌های دوره‌ای فعال" value={toPersianDigits(stats.activeSeries)} tone="accent" />
-      </div>
 
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <Segmented<MeetingFilter>

@@ -132,15 +132,13 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div className="flex items-center gap-3.5">
-        <span className="grid size-12 shrink-0 place-items-center rounded-tile bg-accent-soft text-accent">
-          <IconCmp className="size-6" aria-hidden />
-        </span>
-        <div>
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <IconCmp className="size-5 shrink-0 text-accent" aria-hidden />
+        <div className="min-w-0">
           {/* بدون letter-spacing منفی: اتصال حروف فارسی را خراب می‌کند. */}
-          <h1 className="text-[length:var(--text-display)] font-extrabold leading-tight">{title}</h1>
-          {subtitle ? <p className="mt-1 text-sm text-muted">{subtitle}</p> : null}
+          <h1 className="text-lg font-bold leading-snug text-fg sm:text-xl">{title}</h1>
+          {subtitle ? <p className="mt-0.5 text-xs text-muted">{subtitle}</p> : null}
         </div>
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
@@ -167,11 +165,11 @@ export function Section({
 }) {
   return (
     <section id={id} className={cx('card p-card sm:p-[var(--space-card-lg)]', className)}>
-      <div className="mb-5 flex items-center justify-between gap-3">
+      <div className="mb-4 flex items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-base font-bold">
           {IconCmp ? <IconCmp className="size-[18px] text-accent" aria-hidden /> : null}
           {title}
-          {count !== undefined ? <span className="rounded-full bg-surface-2 px-2 text-xs font-semibold text-muted">{count}</span> : null}
+          {count !== undefined ? <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-bold text-accent">{count}</span> : null}
         </h2>
         {actions}
       </div>

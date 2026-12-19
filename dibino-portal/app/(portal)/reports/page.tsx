@@ -111,15 +111,17 @@ export default function ReportsPage() {
         <Button className="self-end" icon={FilterX} disabled={!hasFilters} onClick={() => { setProjectId(''); setFrom(''); setTo(''); }}>
           حذف فیلترها
         </Button>
-        <p className={cx('text-xs sm:col-span-2 lg:col-span-4', rangeInvalid ? 'font-semibold text-danger' : 'text-muted')} role={rangeInvalid ? 'alert' : undefined}>
-          {rangeInvalid
-            ? '«از تاریخ» بعد از «تا تاریخ» است؛ بازه اعمال نشد.'
-            : `بازهٔ تاریخ روی تاریخ ایجاد اقدام‌ها اعمال می‌شود.${r.totals.undatedExcluded ? ` ${toPersianDigits(r.totals.undatedExcluded)} اقدام بدون تاریخ ایجاد کنار گذاشته شد.` : ''}`}
-        </p>
+        {rangeInvalid || r.totals.undatedExcluded ? (
+          <p className={cx('text-xs sm:col-span-2 lg:col-span-4', rangeInvalid ? 'font-semibold text-danger' : 'text-muted')} role={rangeInvalid ? 'alert' : undefined}>
+            {rangeInvalid
+              ? '«از تاریخ» بعد از «تا تاریخ» است؛ بازه اعمال نشد.'
+              : `${toPersianDigits(r.totals.undatedExcluded)} اقدام بدون تاریخ ایجاد از بازهٔ زمانی کنار گذاشته شد.`}
+          </p>
+        ) : null}
       </div>
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="report-totals">
         {stats.map((s) => (
-          <Stat key={s.label} icon={s.icon} label={s.label} value={toPersianDigits(s.value)} tone={s.tone} hint={s.hint} />
+          <Stat compact key={s.label} icon={s.icon} label={s.label} value={toPersianDigits(s.value)} tone={s.tone} hint={s.hint} />
         ))}
       </div>
 
