@@ -5,7 +5,9 @@ import { BarChart3, Clock, TrendingDown, TrendingUp } from 'lucide-react';
 import {
   buildWeeklyHoursSummary,
   formatDurationHuman,
+  formatTimeShort,
   getOpenCheckIn,
+  getPersianWeekdayIndex,
   nowTehranIsoSeconds,
 } from '../../hr-domain';
 import type { LeaveRequest, WeeklyDayState, WorkDay } from '../../hr-domain';
@@ -17,6 +19,12 @@ function shortHours(minutes: number): string {
   if (minutes <= 0) return '۰';
   const h = Math.round((minutes / 60) * 10) / 10;
   return toPersianDigits(h);
+}
+
+function formatHoursColon(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return toPersianDigits(`${h}:${String(m).padStart(2, '0')}`);
 }
 
 const STATE_BAR_CLASS: Record<WeeklyDayState, string> = {
@@ -47,11 +55,13 @@ export function WeeklyHoursWidget({
   workDays,
   leaveRequests,
   title = 'عملکرد ساعات هفتهٔ جاری',
+  variant = 'default',
 }: {
   member: WorkspaceMember;
   workDays: WorkDay[];
   leaveRequests: LeaveRequest[];
   title?: string;
+  variant?: 'default' | 'clean';
 }) {
   const todayIso = getTodayIsoTehran();
   const hasOpenToday = useMemo(
@@ -74,6 +84,92 @@ export function WeeklyHoursWidget({
     () => Math.max(60, ...summary.days.map((d) => Math.max(d.plannedMinutes, d.workedMinutes))),
     [summary.days],
   );
+
+  if (variant === 'clean') {
+    const todayIdx = getPersianWeekdayIndex(todayIso);
+    const todayShift = (member.weeklySchedule ?? []).find((d) => d.dayOfWeek === todayIdx)
+      ?? (member.weeklySchedule ?? []).find((d) => d.working && d.startTime && d.endTime);
+    const shiftPill =
+      todayShift?.working && todayShift.startTime && todayShift.endTime
+        ? `شیفت: ${formatTimeShort(todayShift.startTime)} تا ${formatTimeShort(todayShift.endTime)}`
+        : null;
+
+    return (
+      <section className="card p-5" data-testid="weekly-hours-widget">
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-fg">{title}</h2>
+          {shiftPill ? (
+            <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-[11px] font-semibold text-accent">
+              {shiftPill}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
+          {summary.days.map((d) => {
+            const workedPct = d.workedMinutes > 0 ? Math.min(100, Math.max(12, Math.round((d.workedMinutes / maxDayMinutes) * 100))) : 0;
+            const isHalfDay = d.state === 'upcoming' && d.plannedMinutes > 0 && d.plannedMinutes <= 300;
+            const footerLabel =
+              d.state === 'working'
+                ? 'در حال کار'
+                : d.state === 'on-leave'
+                  ? 'مرخصی'
+                  : d.workedMinutes > 0
+                    ? formatHoursColon(d.workedMinutes)
+                    : d.state === 'off'
+                      ? 'تعطیل'
+                      : isHalfDay
+                        ? 'نیم‌روز'
+                        : d.state === 'upcoming'
+                          ? 'پیش‌رو'
+                          : '—';
+
+            return (
+              <div
+                key={d.date}
+                title={`${d.weekdayLabel} · ${STATE_LABEL[d.state]}`}
+                className={cx(
+                  'flex flex-col items-center justify-between rounded-2xl bg-surface-2/80 px-1.5 py-2.5 text-center transition-colors',
+                  d.isToday && 'ring-2 ring-accent',
+                  d.state === 'on-leave' && 'border border-dashed border-info/70',
+                  d.state === 'off' && 'opacity-50',
+                )}
+              >
+                <span className={cx('text-xs font-bold', d.isToday ? 'text-accent' : 'text-fg')}>
+                  {d.weekdayLabel}
+                </span>
+
+                <div className="my-2 flex h-12 w-full items-end justify-center">
+                  {workedPct > 0 ? (
+                    <span
+                      data-grow-y
+                      className={cx(
+                        'block w-5 rounded-t-lg rounded-b-sm transition-[height]',
+                        d.state === 'incomplete'
+                          ? 'bg-danger'
+                          : 'bg-accent bg-brand-vertical',
+                      )}
+                      style={{ height: `${workedPct}%` }}
+                    />
+                  ) : null}
+                </div>
+
+                {d.state === 'on-leave' ? (
+                  <span className="rounded-full bg-info-soft px-2 py-0.5 text-[10px] font-semibold text-info">
+                    مرخصی
+                  </span>
+                ) : (
+                  <span className={cx('text-[11px] font-medium tabular-nums', d.isToday ? 'text-fg' : 'text-muted')}>
+                    {footerLabel}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    );
+  }
 
   const deltaAbs = Math.abs(summary.deltaToDateMinutes);
   const deltaBadge =
@@ -108,61 +204,60 @@ export function WeeklyHoursWidget({
             <div className="text-xs text-muted">
               هفتهٔ {formatJalaliHuman(summary.weekStart)} تا {formatJalaliHuman(summary.weekEnd)}
             </div>
-            <div className="mt-1 flex flex-wrap items-baseline gap-2">
-              <b className="text-xl font-extrabold text-fg">
-                {summary.totalWorkedMinutes > 0 ? formatDurationHuman(summary.totalWorkedMinutes * 60) : '۰ ساعت'}
+            <div className="mt-1 flex items-baseline gap-2">
+              <b className="text-2xl font-extrabold tabular-nums">
+                {formatDurationHuman(summary.totalWorkedMinutes * 60)}
               </b>
               {summary.totalPlannedWeekMinutes > 0 ? (
                 <span className="text-xs text-muted">
-                  از {formatDurationHuman(summary.totalPlannedWeekMinutes * 60)} برنامهٔ کل هفته
-                  {summary.plannedToDateMinutes > 0
-                    ? ` (برنامه تا امروز: ${formatDurationHuman(summary.plannedToDateMinutes * 60)})`
-                    : ''}
+                  از {formatDurationHuman(summary.totalPlannedWeekMinutes * 60)} برنامهٔ هفته
                 </span>
-              ) : (
-                <span className="text-xs text-muted">الگوی ساعت کاری هفتگی ثبت نشده است</span>
-              )}
+              ) : null}
             </div>
           </div>
+          {summary.totalPlannedWeekMinutes > 0 ? (
+            <div className="w-full max-w-xs">
+              <div className="mb-1 flex justify-between text-[11px] text-muted">
+                <span>پیشرفت ساعات هفته</span>
+                <b className="text-fg">{toPersianDigits(summary.weekProgressPct)}٪</b>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-surface-2">
+                <div
+                  data-grow-x
+                  className="h-full rounded-full bg-accent bg-brand transition-[width]"
+                  style={{ width: `${summary.weekProgressPct}%` }}
+                />
+              </div>
+            </div>
+          ) : null}
         </div>
 
-        {summary.totalPlannedWeekMinutes > 0 ? (
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-2">
-            <div
-              className={cx(
-                'h-full rounded-full transition-[width]',
-                summary.deltaToDateMinutes >= 0 ? 'bg-ok' : 'bg-accent',
-              )}
-              data-grow-x
-              style={{ width: `${Math.min(100, summary.weekProgressPct)}%` }}
-            />
-          </div>
-        ) : null}
-
-        {/* نمودار میله‌ای ۷ روزه از شنبه تا جمعه */}
-        <div className="grid grid-cols-7 gap-2 pt-1">
+        {/* نمودار ستونی ۷ روز هفته (شنبه تا جمعه) */}
+        <div className="grid grid-cols-7 gap-2 pt-2">
           {summary.days.map((d) => {
-            const workedPct = d.workedMinutes > 0 ? Math.max(8, Math.round((d.workedMinutes / maxDayMinutes) * 100)) : 0;
-            const plannedPct = d.plannedMinutes > 0 ? Math.round((d.plannedMinutes / maxDayMinutes) * 100) : 0;
-            const tip = `${d.weekdayLabel} (${formatJalaliHuman(d.date)}) · کارکرد: ${
-              d.workedMinutes > 0 ? formatDurationHuman(d.workedMinutes * 60) : '۰'
-            }${d.plannedMinutes > 0 ? ` · شیفت: ${formatDurationHuman(d.plannedMinutes * 60)}` : ''} · ${STATE_LABEL[d.state]}`;
-
+            const workedPct = Math.min(100, Math.round((d.workedMinutes / maxDayMinutes) * 100));
+            const plannedPct = Math.min(100, Math.round((d.plannedMinutes / maxDayMinutes) * 100));
             return (
               <div
                 key={d.date}
-                title={tip}
                 className={cx(
                   'flex flex-col items-center gap-1.5 rounded-2xl border p-2 transition-colors',
-                  d.isToday ? 'border-accent bg-accent-soft/30' : 'border-line/70 bg-surface-2/35',
+                  d.isToday ? 'border-accent/60 bg-accent-soft/25' : 'border-line/70 bg-surface-2/30',
                 )}
+                title={`${d.weekdayLabel} (${formatJalaliHuman(d.date)}) · ${STATE_LABEL[d.state]} · کارکرد: ${formatDurationHuman(d.workedMinutes * 60)}${d.plannedMinutes > 0 ? ` / شیفت: ${formatDurationHuman(d.plannedMinutes * 60)}` : ''}`}
               >
                 <span className="text-[11px] font-bold tabular-nums text-fg">
-                  {d.state === 'on-leave' ? 'مرخصی' : d.workedMinutes > 0 ? `${shortHours(d.workedMinutes)}س` : '—'}
+                  {d.state === 'on-leave'
+                    ? 'مرخصی'
+                    : d.workedMinutes > 0
+                      ? `${shortHours(d.workedMinutes)}س`
+                      : d.state === 'off'
+                        ? 'تعطیل'
+                        : '—'}
                 </span>
 
-                <div className="relative flex h-20 w-full max-w-8 items-end justify-center overflow-hidden rounded-lg bg-surface">
-                  {/* خط هدف شیفت روزانه */}
+                <div className="relative flex h-24 w-full max-w-[34px] items-end overflow-hidden rounded-lg bg-surface">
+                  {/* خط‌چین هدف شیفت */}
                   {plannedPct > 0 ? (
                     <div
                       className="pointer-events-none absolute inset-x-0 border-t-2 border-dashed border-accent/60"

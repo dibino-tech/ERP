@@ -3,27 +3,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   CalendarDays,
   CalendarRange,
   ChartColumn,
-  ChevronDown,
-  Cloud,
   CloudAlert,
-  Code2,
   Ellipsis,
   Flag,
   FolderKanban,
-  Globe,
   KeyRound,
-  Layers,
   LayoutDashboard,
   LoaderCircle,
   LogOut,
   Search,
   Settings,
-  TrendingUp,
   UserCheck,
   Users,
   UsersRound,
@@ -58,12 +52,6 @@ export const NAV: Array<{ href: string; label: string; short: string; icon: Icon
   { href: '/customers', label: 'مشتری‌ها', short: 'مشتری‌ها', icon: Users },
 ];
 
-const DEFAULT_TEAM_ICONS: Record<string, Icon> = {
-  'برنامه‌نویسی': Code2,
-  'سایت': Globe,
-  'سئو': TrendingUp,
-};
-
 function titleFor(pathname: string): { label: string; icon: Icon } {
   if (pathname.startsWith('/settings')) return { label: 'تنظیمات', icon: Settings };
   if (pathname.startsWith('/projects/')) return { label: 'جزئیات پروژه', icon: FolderKanban };
@@ -74,8 +62,8 @@ function titleFor(pathname: string): { label: string; icon: Icon } {
 
 function SyncChip() {
   const sync = useSyncState();
+  if (sync === 'synced') return null;
   const map = {
-    synced: { icon: Cloud, text: 'ذخیره شد', cls: 'text-ok' },
     saving: { icon: LoaderCircle, text: 'در حال ذخیره…', cls: 'text-muted [&>svg]:animate-spin' },
     error: { icon: CloudAlert, text: 'خطای همگام‌سازی', cls: 'text-danger' },
   }[sync];
@@ -104,15 +92,11 @@ function Avatar({ name, online = false }: { name: string; online?: boolean }) {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() || '/dashboard';
-  const search = useSearchParams();
   const router = useRouter();
   const { user, workspace, logout, isAdmin, me } = useWorkspace();
   const title = titleFor(pathname);
   const TitleIcon = title.icon;
-  const activeTeam = pathname === '/projects' ? search.get('team') : null;
 
-  // بخش‌ها به‌صورت پیش‌فرض بسته است و فقط با کلیک روی «بخش‌ها» باز می‌شود.
-  const [teamsOpen, setTeamsOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [lastPath, setLastPath] = useState(pathname);
@@ -141,16 +125,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [router]);
 
-  const teams = useMemo(() => {
-    const fromSettings = (workspace.moduleSettings?.projectDepartments ?? [])
-      .filter((d) => d.active)
-      .sort((a, b) => a.order - b.order)
-      .map((d) => d.label);
-    const list = fromSettings.length > 0 ? fromSettings : ['برنامه‌نویسی', 'سایت', 'سئو'];
-    return list.map((team) => ({ team, icon: DEFAULT_TEAM_ICONS[team] ?? Layers }));
-  }, [workspace.moduleSettings?.projectDepartments]);
-
-  const projectCount = workspace.projects.filter((p) => p.recordStatus === 'active').length;
   const pendingHrCount = isAdmin
     ? (workspace.leaveRequests ?? []).filter((l) => l.status === 'pending').length +
       (workspace.attendanceCorrections ?? []).filter((c) => c.status === 'pending').length
@@ -162,13 +136,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     return Boolean(getOpenCheckIn(wd));
   }, [me, workspace.workDays]);
 
-  const isActive = (href: string) => (href === '/projects' ? pathname === '/projects' && !activeTeam : pathname.startsWith(href));
+  const isActive = (href: string) => pathname.startsWith(href);
 
   return (
     <div className="min-h-dvh">
       {/* زیر نوار وضعیت گوشی در حالت نصب‌شده (iOS: black-translucent) محتوا پشت ساعت/ناچ دیده نشود؛ در مرورگر ارتفاعش صفر است. */}
       <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[env(safe-area-inset-top)] bg-bg" />
-      {/* سایدبار معلق دسکتاپ با چیدمان سه‌بخشی (سربرگ ثابت، ناوبری اسکرول‌پذیر، پروفایل پین‌شده داخل کادر) */}
+      {/* سایدبار معلق دسکتاپ با چیدمان خلوت سه‌بخشی */}
       <aside
         className="glass fixed inset-y-3 right-3 z-40 hidden w-64 flex-col overflow-hidden rounded-[28px] p-3 lg:flex"
         aria-label="ناوبری اصلی"
@@ -193,7 +167,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </div>
 
-        {/* بخش میانی اسکرول‌پذیر: ناوبری و بخش‌های بازشو */}
+        {/* بخش میانی اسکرول‌پذیر: ناوبری */}
         <div className="sidebar-scroll -mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-2">
           <nav className="flex flex-col gap-0.5">
             {NAV.map((item) => {
@@ -211,11 +185,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                 >
                   <IconCmp className="size-[17px] shrink-0" aria-hidden />
                   <span className="flex-1 truncate">{item.label}</span>
-                  {item.href === '/projects' ? (
-                    <span className={cx('rounded-full px-2 text-xs', active ? 'bg-black/10' : 'bg-surface-2')}>
-                      {toPersianDigits(projectCount)}
-                    </span>
-                  ) : null}
                   {item.href === '/hr' && pendingHrCount > 0 ? (
                     <span className={cx('rounded-full px-2 text-xs', active ? 'bg-black/10' : 'bg-warn-soft text-warn')}>
                       {toPersianDigits(pendingHrCount)}
@@ -225,73 +194,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               );
             })}
           </nav>
-
-          {/* بخش‌ها — به‌صورت پیش‌فرض بسته (Collapsible) و با کلیک باز می‌شود */}
-          <div className="mt-3 border-t border-line/70 pt-2.5">
-            <button
-              type="button"
-              aria-expanded={teamsOpen}
-              aria-controls="sidebar-teams"
-              data-testid="sidebar-teams-toggle"
-              onClick={() => setTeamsOpen((o) => !o)}
-              className={cx(
-                'flex min-h-9 w-full items-center justify-between gap-2 rounded-2xl px-3 text-xs font-bold transition-colors',
-                teamsOpen || activeTeam ? 'bg-surface-2/80 text-fg' : 'text-muted hover:bg-accent-soft hover:text-fg',
-              )}
-            >
-              <span className="flex items-center gap-2">
-                <Layers className="size-4 text-accent" aria-hidden />
-                <span>بخش‌ها</span>
-                {!teamsOpen && activeTeam ? (
-                  <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">
-                    {activeTeam}
-                  </span>
-                ) : null}
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="rounded-full bg-surface px-1.5 text-[11px] font-semibold text-muted">
-                  {toPersianDigits(teams.length)}
-                </span>
-                <ChevronDown
-                  className={cx('size-4 transition-transform duration-200', teamsOpen && 'rotate-180')}
-                  aria-hidden
-                />
-              </span>
-            </button>
-
-            <div
-              id="sidebar-teams"
-              className={cx(
-                'grid transition-[grid-template-rows,opacity] duration-200',
-                teamsOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
-              )}
-            >
-              <div className="overflow-hidden">
-                <nav className="mt-1 flex flex-col gap-0.5 pe-1 ps-2" aria-label="بخش‌ها">
-                  {teams.map(({ team, icon: IconCmp }) => (
-                    <Link
-                      key={team}
-                      href={`/projects?team=${encodeURIComponent(team)}`}
-                      tabIndex={teamsOpen ? 0 : -1}
-                      aria-current={activeTeam === team ? 'page' : undefined}
-                      className={cx(
-                        'flex min-h-9 items-center gap-2.5 rounded-2xl px-3 text-sm transition-colors',
-                        activeTeam === team
-                          ? 'bg-accent-soft font-semibold text-accent'
-                          : 'text-muted hover:bg-accent-soft hover:text-fg',
-                      )}
-                    >
-                      <IconCmp className="size-4 shrink-0" aria-hidden />
-                      <span className="truncate">{team}</span>
-                    </Link>
-                  ))}
-                </nav>
-              </div>
-            </div>
-          </div>
         </div>
 
-        {/* بخش پایین ثابت: تنظیمات + کارت پروفایل کاملاً درون کادر سایدبار */}
+        {/* بخش پایین ثابت: تنظیمات + کارت پروفایل */}
         <div className="mt-2 flex shrink-0 flex-col gap-1.5 border-t border-line pt-2">
           <Link
             href="/settings"
@@ -316,7 +221,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
           <div className="min-w-0 flex-1">
             <b className="block truncate text-[15px] leading-tight">{title.label}</b>
-            <small className="block truncate text-xs text-muted">{workspace.settings.workspaceName}</small>
           </div>
           <button
             type="button"
