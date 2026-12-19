@@ -209,12 +209,12 @@ export function ActivityFeed({
                 <div className="flex flex-wrap items-start justify-between gap-2 rounded-2xl border border-line/80 bg-surface-2/40 px-3 py-2.5 transition-colors hover:border-accent/60">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Link href={item.href} className="truncate text-sm font-bold text-fg hover:text-accent">
+                      <Link href={item.href} className="min-w-0 whitespace-normal break-words text-sm font-bold text-fg hover:text-accent">
                         {item.title}
                       </Link>
                       <Badge tone={item.tone}>{item.badge}</Badge>
                     </div>
-                    <p className="mt-0.5 truncate text-xs text-muted">{item.detail}</p>
+                    <p className="mt-0.5 whitespace-normal break-words text-xs text-muted">{item.detail}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2 text-[11px] text-muted">
                     <span>{item.whenLabel}</span>

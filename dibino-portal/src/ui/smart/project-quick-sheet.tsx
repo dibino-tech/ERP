@@ -203,7 +203,7 @@ export function ProjectQuickSheet({
                         </button>
                       ) : null}
                       <div className="min-w-0">
-                        <b className="block truncate text-fg">{a.title}</b>
+                        <b className="block whitespace-normal break-words text-fg">{a.title}</b>
                         <span className="text-[11px] text-muted">
                           {a.assigneeId ? memberName(a.assigneeId) : 'بدون مسئول'} · {ACTION_STATUS_LABELS[a.status]}
                         </span>
@@ -250,7 +250,7 @@ export function ProjectQuickSheet({
                       className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2/40 px-3 py-2 text-xs"
                     >
                       <div className="min-w-0">
-                        <b className="block truncate text-fg">{ms.title}</b>
+                        <b className="block whitespace-normal break-words text-fg">{ms.title}</b>
                         <span className="text-[11px] text-muted">{MILESTONE_STATUS_LABELS[ms.status]}</span>
                       </div>
                       <span className={cx('whitespace-nowrap font-semibold', overdue ? 'text-danger' : 'text-muted')}>

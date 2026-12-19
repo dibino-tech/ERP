@@ -117,7 +117,7 @@ export function MemberQuickSheet({
                     className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2/40 px-3 py-2 text-xs hover:border-accent"
                   >
                     <div className="min-w-0">
-                      <b className="block truncate text-fg">{a.title}</b>
+                      <b className="block whitespace-normal break-words text-fg">{a.title}</b>
                       <span className="text-[11px] text-muted">{a.projectName}</span>
                     </div>
                     <Badge tone={a.deadline && a.deadline < todayIso ? 'danger' : 'neutral'}>

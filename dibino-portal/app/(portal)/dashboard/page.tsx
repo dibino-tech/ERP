@@ -383,8 +383,8 @@ export default function DashboardPage() {
                       <div className="flex items-start justify-between gap-2">
                         {dragHandle}
                         <Link href={projectHref(p.id)} prefetch className="min-w-0 flex-1">
-                          <span className="block truncate font-semibold hover:text-accent">{p.name}</span>
-                          <span className="block truncate text-xs text-muted"><span dir="ltr">{p.code}</span> · {p.customer || 'بدون مشتری'}</span>
+                          <span className="block whitespace-normal break-words font-semibold hover:text-accent">{p.name}</span>
+                          <span className="block whitespace-normal break-words text-xs text-muted"><span dir="ltr">{p.code}</span> · {p.customer || 'بدون مشتری'}</span>
                         </Link>
                         <HealthBadge p={p} />
                       </div>
@@ -446,11 +446,11 @@ export default function DashboardPage() {
                     <tbody className="divide-y divide-line">
                       {filteredProjects.map((p) => (
                         <SortableProjectRow key={p.id} id={p.id} showHandle={canDragProjects}>
-                          <td className="max-w-64 px-2 py-2">
+                          <td className="min-w-[240px] px-2 py-2 align-top">
                             <ProjectHoverCard project={p}>
-                              <Link href={projectHref(p.id)} prefetch className="block truncate font-semibold hover:text-accent">{p.name}</Link>
+                              <Link href={projectHref(p.id)} prefetch className="block whitespace-normal break-words font-semibold hover:text-accent">{p.name}</Link>
                             </ProjectHoverCard>
-                            <span className="block truncate text-xs text-muted">
+                            <span className="block whitespace-normal break-words text-xs text-muted">
                               <span dir="ltr">{p.code}</span> · {p.customer || 'بدون مشتری'}
                             </span>
                             {p.partial ? <Badge tone="info">فقط اقدام‌های من</Badge> : null}
@@ -485,7 +485,7 @@ export default function DashboardPage() {
                               {p.next ? (
                                 <>
                                   <span className={cx('block whitespace-nowrap', p.next.overdue && 'font-semibold text-danger')}>{p.next.date ? formatJalaliHuman(p.next.date) : 'بدون تاریخ'}</span>
-                                  <span className="block max-w-36 truncate text-xs text-muted">{p.next.title}</span>
+                                  <span className="block max-w-56 whitespace-normal break-words text-xs text-muted">{p.next.title}</span>
                                 </>
                               ) : (
                                 '—'
@@ -540,9 +540,9 @@ export default function DashboardPage() {
                 {d.alerts.overdueActions.map((a) => (
                   <li key={`${a.projectId}-${a.id}`}>
                     <Link href={projectHref(a.projectId, 'actions')} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2 hover:text-accent" data-testid="overdue-row">
-                      <span className="truncate text-sm font-semibold">{a.title}</span>
+                      <span className="whitespace-normal break-words text-sm font-semibold">{a.title}</span>
                       <Badge tone="danger">{`${toPersianDigits(a.daysOverdue)} روز تأخیر`}</Badge>
-                      <span className="col-span-2 truncate text-xs text-muted">
+                      <span className="col-span-2 whitespace-normal break-words text-xs text-muted">
                         {a.projectName} · {a.assigneeId ? memberName(a.assigneeId) : 'بدون مسئول'} · ددلاین {formatJalaliHuman(a.deadline)}
                       </span>
                     </Link>
@@ -617,7 +617,7 @@ export default function DashboardPage() {
                     return (
                       <li key={c.memberId} className="flex flex-col gap-1" data-testid="capacity-row">
                         <div className="flex items-center justify-between gap-2 text-sm">
-                          <span className="min-w-0 truncate font-semibold">
+                          <span className="min-w-0 whitespace-normal break-words font-semibold">
                             {c.name}
                             {c.title ? <span className="ms-1 text-xs font-normal text-muted">{c.title}</span> : null}
                           </span>
@@ -656,10 +656,10 @@ export default function DashboardPage() {
                       <li key={x.projectId}>
                         <Link href={projectHref(x.projectId, 'pulses')} className="flex flex-col gap-0.5 py-2 hover:text-accent">
                           <span className="flex items-center justify-between gap-2">
-                            <span className="truncate text-sm font-semibold">{x.projectName}</span>
+                            <span className="whitespace-normal break-words text-sm font-semibold">{x.projectName}</span>
                             <Badge tone={PULSE_TONE[x.pulse!.health]}>{MANUAL_HEALTH_LABELS[x.pulse!.health]}</Badge>
                           </span>
-                          <span className="truncate text-xs text-muted">
+                          <span className="whitespace-normal break-words text-xs text-muted">
                             {`هفتهٔ ${formatJalaliHuman(x.pulse!.weekStart)}${x.current ? '' : ' (قدیمی)'} · ${x.pulse!.author ? memberName(x.pulse!.author) : '—'}${x.pulse!.note ? ` · ${x.pulse!.note}` : ''}`}
                           </span>
                         </Link>
@@ -690,11 +690,11 @@ export default function DashboardPage() {
                 {d.recentActions.map((a) => (
                   <li key={`${a.projectId}-${a.id}`}>
                     <Link href={projectHref(a.projectId, 'actions')} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 py-2 hover:text-accent">
-                      <span className="truncate text-sm font-semibold">{a.title}</span>
+                      <span className="whitespace-normal break-words text-sm font-semibold">{a.title}</span>
                       <Badge tone={a.overdue ? 'danger' : a.status === 'done' ? 'ok' : a.status === 'cancelled' ? 'neutral' : 'accent'}>
                         {a.overdue ? 'معوق' : ACTION_STATUS_LABELS[a.status]}
                       </Badge>
-                      <span className="col-span-2 truncate text-xs text-muted">
+                      <span className="col-span-2 whitespace-normal break-words text-xs text-muted">
                         {a.projectName} · {a.assigneeId ? memberName(a.assigneeId) : 'بدون مسئول'}
                         {a.deadline ? ` · ددلاین ${formatJalaliHuman(a.deadline)}` : ''}
                       </span>

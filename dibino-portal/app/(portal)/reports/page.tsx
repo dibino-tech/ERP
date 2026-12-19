@@ -32,7 +32,7 @@ function Bars({ rows, testId, toneKey = false }: { rows: CountRow[]; testId: str
     <ul className="flex flex-col gap-2.5" data-testid={testId}>
       {rows.map((r) => (
         <li key={r.key || 'none'} className="grid grid-cols-[minmax(0,8rem)_1fr_auto] items-center gap-3 text-sm">
-          <span className="truncate">{r.label}</span>
+          <span className="whitespace-normal break-words">{r.label}</span>
           <span className="h-2.5 overflow-hidden rounded-full bg-surface-2">
             <span className={cx('block h-full rounded-full', toneKey ? BAR_TONE[r.key] ?? 'bg-accent' : 'bg-accent')} style={{ width: `${(r.count / max) * 100}%` }} />
           </span>
@@ -214,9 +214,9 @@ export default function ReportsPage() {
               {r.overdue.map((a) => (
                 <li key={`${a.projectId}-${a.actionId}`}>
                   <Link href={projectHref(a.projectId, 'actions')} className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 py-2.5 hover:text-accent">
-                    <span className="truncate text-sm font-semibold">{a.title}</span>
+                    <span className="whitespace-normal break-words text-sm font-semibold">{a.title}</span>
                     <Badge tone="danger">{`${toPersianDigits(a.daysOverdue)} روز`}</Badge>
-                    <span className="col-span-2 truncate text-xs text-muted">{a.projectName} · {a.assignee} · ددلاین {formatJalaliHuman(a.deadline)}</span>
+                    <span className="col-span-2 whitespace-normal break-words text-xs text-muted">{a.projectName} · {a.assignee} · ددلاین {formatJalaliHuman(a.deadline)}</span>
                   </Link>
                 </li>
               ))}

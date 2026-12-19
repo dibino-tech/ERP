@@ -219,8 +219,8 @@ export default function MembersPage() {
                         {m.name.slice(0, 1) || '؟'}
                       </span>
                       <div className="min-w-0">
-                        <b className="block truncate text-sm group-hover:text-accent">{m.name}</b>
-                        <small className="block truncate text-xs text-muted">
+                        <b className="block whitespace-normal break-words text-sm group-hover:text-accent">{m.name}</b>
+                        <small className="block whitespace-normal break-words text-xs text-muted">
                           {m.title || 'سمت تعیین نشده'}
                           {m.department ? ` · ${m.department}` : ''}
                         </small>

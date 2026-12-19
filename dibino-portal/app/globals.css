@@ -277,6 +277,23 @@
   .grid-cell[aria-invalid='true'] {
     box-shadow: inset 0 0 0 2px var(--danger);
   }
+  /* خانهٔ متنی چندخطی جدول: متن کامل در چند خط، بدون اسکرول داخلی و بدون دستگیرهٔ تغییر اندازه. */
+  textarea.grid-text {
+    display: block;
+    resize: none;
+    overflow: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    line-height: 1.6;
+    padding-top: 7px;
+    padding-bottom: 7px;
+    field-sizing: fixed;
+  }
+  textarea.field.grid-text,
+  [data-testid='excel-card'] textarea.grid-text {
+    line-height: 1.6;
+  }
   /* ردیف خالی افزودن: باید آشکارا خالی دیده شود، نه شبیه داده. */
   .excel-draft .grid-cell::placeholder,
   .excel-draft input::placeholder {
@@ -438,8 +455,9 @@ input[dir='ltr']:placeholder-shown {
   opacity: 0.35;
 }
 /* ستون کناری صفحهٔ پروژه جدول اقدام‌ها را باریک می‌کند؛ جدول به‌جای له‌شدن ستون عنوان، اسکرول افقی می‌گیرد. */
+/* جدول کامل اقدام‌ها فقط از ۱۲۸۰px به بالا نمایش داده می‌شود؛ دست‌کم ۱۱۲۰px تا ستون «اقدام» و «توضیحات» جا برای متن کامل چندخطی داشته باشند. */
 .pd-table table {
-  min-width: 1000px !important;
+  min-width: 1120px !important;
 }
 
 /* ---------- واکنش‌گرایی صفحهٔ جزئیات پروژه (گوشی و تبلت) ---------- */
