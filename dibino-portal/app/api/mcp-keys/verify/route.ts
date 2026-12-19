@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSessionToken } from '../../../../lib/auth';
+import { createSessionToken, MCP_SESSION_TTL_SECONDS } from '../../../../lib/auth';
 import { BodyError, getClientIp, jsonError, readJsonBody } from '../../../../lib/http';
 import { isMcpKeyFormat, verifyMcpKey } from '../../../../lib/mcp-keys';
 import { LoginRateLimiter } from '../../../../lib/rate-limit';
@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
       limiter.recordFailure(ip, 'mcp');
       return jsonError(401, 'کلید MCP نامعتبر یا باطل شده است.');
     }
-    return NextResponse.json({ token: createSessionToken(ok.user) }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ token: createSessionToken(ok.user, MCP_SESSION_TTL_SECONDS) }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('[mcp-keys] verify failed', error);
     return jsonError(503, 'بررسی کلید موقتاً در دسترس نیست.');

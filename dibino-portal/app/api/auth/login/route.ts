@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   createSessionToken,
   SESSION_COOKIE_NAME,
-  SESSION_TTL_SECONDS,
+  getSessionTtlSeconds,
   verifyLogin,
 } from '../../../../lib/auth';
 import { BodyError, getClientIp, isSameOrigin, jsonError, readJsonBody } from '../../../../lib/http';
@@ -75,7 +75,7 @@ export async function POST(request: NextRequest) {
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production' && process.env.AUTH_COOKIE_INSECURE !== '1',
     path: '/',
-    maxAge: SESSION_TTL_SECONDS,
+    maxAge: getSessionTtlSeconds(),
   });
   return response;
 }

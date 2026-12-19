@@ -50,6 +50,7 @@ npm run dev                           # http://127.0.0.1:3000
 | `WORKSPACE_MAX_BYTES` | سقف حجم بدنهٔ PUT (پیش‌فرض ۵ مگابایت). |
 | `LOGIN_RATE_WINDOW_MINUTES`، `LOGIN_MAX_FAILURES_PER_USER`، `LOGIN_MAX_FAILURES_PER_IP` | محدودیت تلاش ورود (پیش‌فرض ۱۵ دقیقه، ۵ و ۳۰). |
 | `TRUSTED_PROXY_HOPS` | تعداد پراکسی معتمد جلوی برنامه برای خواندن IP از `X-Forwarded-For` (پیش‌فرض ۱). |
+| `AUTH_SESSION_TTL_DAYS` | اختیاری؛ اعتبار نشست ورود به روز. پیش‌فرض **۹۰ روز (۳ ماه)**؛ کوکی `portal_session` ماندگار است و `Max-Age` و `exp` توکن هر دو همین مدت‌اند. |
 | `AUTH_COOKIE_INSECURE` | فقط برای تست بدون HTTPS؛ در production استفاده نکنید. |
 | `VAPID_PUBLIC_KEY`، `VAPID_PRIVATE_KEY` | کلیدهای Web Push (ساخت: `npx web-push generate-vapid-keys`). اختیاری؛ بدون آن‌ها اعلان‌ها خاموش‌اند و بقیهٔ اپ کار می‌کند. کلید عمومی در زمان اجرا از `/api/push/config` خوانده می‌شود (نیازی به build دوباره نیست). تعویض کلیدها همهٔ اشتراک‌ها را باطل می‌کند. |
 | `VAPID_SUBJECT` | آدرس تماس VAPID (`mailto:` یا `https://`؛ پیش‌فرض `mailto:admin@dibino.tech`). |
