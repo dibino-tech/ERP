@@ -12,7 +12,6 @@ import {
   List,
   ListChecks,
   Plus,
-  Receipt,
   Search,
   Star,
   TriangleAlert,
@@ -214,17 +213,17 @@ export default function ProjectsPage() {
                 {p.name}
               </Link>
             </span>
-            <p className="whitespace-normal break-words text-xs text-muted">
+            <p className="mt-0.5 whitespace-normal break-words text-xs text-muted">
               <span dir="ltr">{p.code}</span> · {p.client || 'بدون مشتری'}
+              {p.department ? ` · ${departmentOptions(p.department).find((o) => o.value === p.department)?.label ?? p.department}` : ''}
+              {p.orderStatus ? ` · ${tarazLabel(p.orderStatus)}` : ''}
             </p>
           </div>
         </div>
-        <div className={cx('flex flex-wrap items-center gap-1.5', view === 'list' && 'sm:w-72')}>
+        <div className={cx('flex flex-wrap items-center gap-1.5', view === 'list' && 'sm:w-56 sm:justify-end')}>
           <Badge tone={stageTone(p)}>{stageLabel(p.stage)}</Badge>
-          <Badge tone={p.orderStatus ? 'info' : 'neutral'} icon={Receipt}>{tarazLabel(p.orderStatus)}</Badge>
-          <Badge>{departmentOptions(p.department).find((o) => o.value === p.department)?.label ?? p.department}</Badge>
           {partial ? <Badge tone="info">فقط اقدام‌های من</Badge> : null}
-          {p.labels.slice(0, 3).map((l) => (
+          {p.labels.slice(0, 2).map((l) => (
             <span key={l} className="rounded-full px-2 py-0.5 text-xs font-semibold" style={{ background: `color-mix(in srgb, var(--label-${labelColor(l)}, #e87532) 16%, transparent)`, color: `var(--label-${labelColor(l)}, #e87532)` }}>
               {l}
             </span>

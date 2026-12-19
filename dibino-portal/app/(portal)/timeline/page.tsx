@@ -67,7 +67,6 @@ export default function TimelinePage() {
       <PageHeader
         icon={CalendarRange}
         title="زمان‌بندی"
-        subtitle="بازهٔ ثبت تا ددلاین نهایی هر پروژه، با ددلاین مایلستون‌ها"
         actions={
           <div className="w-56">
             <Combobox label="فیلتر بخش" placeholder="همهٔ بخش‌ها" clearable value={department} onChange={setDepartment} options={departmentOptions()} />

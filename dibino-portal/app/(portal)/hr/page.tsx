@@ -6,7 +6,6 @@ import { useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowLeft,
-  Briefcase,
   CalendarDays,
   CalendarOff,
   CalendarPlus,
@@ -47,7 +46,6 @@ import {
   LEAVE_STATUS_LABELS,
   leaveDurationLabel,
   nowTehranIsoSeconds,
-  summarizeWeeklySchedule,
   WORK_DAY_STATUS_LABELS,
 } from '../../../src/hr-domain';
 import type {
@@ -477,13 +475,6 @@ export default function HrPage() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/calendar"
-              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3.5 text-sm font-semibold text-fg transition-colors hover:border-accent hover:text-accent"
-            >
-              <CalendarDays className="size-4 text-accent" aria-hidden />
-              تقویم یکپارچه
-            </Link>
             {canEdit && me ? (
               <>
                 <Button variant="secondary" icon={PencilLine} onClick={() => openCorrectionForDate(todayIso)}>
@@ -505,51 +496,10 @@ export default function HrPage() {
       {/* تب ۱: روز کاری و پروفایل شخصی همکار (بخش ۵ و ۷ PRD) */}
       {tab === 'my-day' ? (
         <div className="flex flex-col gap-5">
-          <AttendanceCard onRequestCorrection={canEdit && me ? openCorrectionForDate : undefined} />
+          <AttendanceCard variant="clean" onRequestCorrection={canEdit && me ? openCorrectionForDate : undefined} />
 
           {me ? (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Stat
-                compact
-                icon={Briefcase}
-                label="سمت و بخش"
-                value={<span className="text-base">{me.title || 'تعیین نشده'}</span>}
-                hint={me.department || 'بخش ثبت نشده'}
-                tone="accent"
-              />
-              <Stat
-                compact
-                icon={UserCheck}
-                label="نوع و وضعیت همکاری"
-                value={<span className="text-base">{me.cooperationType || 'ثبت نشده'}</span>}
-                hint={me.employmentStatus || 'فعال'}
-                tone="ok"
-              />
-              <Stat
-                compact
-                icon={Clock}
-                label="برنامهٔ ساعت کاری"
-                value={<span className="text-base">{summarizeWeeklySchedule(me.weeklySchedule ?? [])}</span>}
-                hint={
-                  <Link href={`/members/${encodeURIComponent(me.id)}`} className="font-semibold text-accent hover:underline">
-                    مشاهدهٔ پروندهٔ کامل
-                  </Link>
-                }
-                tone="info"
-              />
-              <Stat
-                compact
-                icon={ListTodo}
-                label="اقدام‌های باز من"
-                value={toPersianDigits(myOpenActions.length)}
-                hint={`${toPersianDigits(myProjects.length)} پروژهٔ فعال`}
-                tone={myOpenActions.some((a) => a.deadline && a.deadline < todayIso) ? 'danger' : 'neutral'}
-              />
-            </div>
-          ) : null}
-
-          {me ? (
-            <WeeklyHoursWidget member={me} workDays={workDays} leaveRequests={leaveRequests} />
+            <WeeklyHoursWidget variant="clean" member={me} workDays={workDays} leaveRequests={leaveRequests} />
           ) : null}
 
           <div className="grid gap-5 xl:grid-cols-12">

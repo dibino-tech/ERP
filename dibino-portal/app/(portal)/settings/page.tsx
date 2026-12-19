@@ -40,7 +40,7 @@ export default function SettingsPage() {
     // همکاران فقط تنظیمات شخصی اعلان‌ها را می‌بینند؛ بقیهٔ تنظیمات مخصوص مدیر سامانه است.
     return (
       <>
-        <PageHeader icon={Bell} title="تنظیمات" subtitle="اعلان‌های شخصی شما · بقیهٔ تنظیمات فقط برای مدیر سامانه است" />
+        <PageHeader icon={Bell} title="تنظیمات" />
         <NotificationSettingsPanel />
       </>
     );
@@ -50,7 +50,7 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHeader icon={Settings} title="تنظیمات" subtitle="تنظیمات مجزا برای هر ماژول · فقط مدیر سامانه این بخش را می‌بیند" />
+      <PageHeader icon={Settings} title="تنظیمات" />
 
       <div className="mb-5">
         <Segmented<SettingsTab>
