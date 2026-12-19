@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
+  CheckCheck,
   CheckCircle2,
   Clock,
   FileText,
@@ -10,6 +11,7 @@ import {
   PauseCircle,
   PencilLine,
   Sparkles,
+  Timer,
 } from 'lucide-react';
 import {
   computeWorkDayDurationSeconds,
@@ -22,8 +24,9 @@ import {
   nowTehranIsoSeconds,
   timeToMinutes,
   WORK_DAY_STATUS_LABELS,
+  workDayIntervals,
 } from '../../hr-domain';
-import type { WorkDay } from '../../hr-domain';
+import type { WeeklyWorkDay, WorkDay } from '../../hr-domain';
 import { formatJalaliHuman, getTodayIsoTehran, toPersianDigits } from '../../jalali';
 import { createProjectId } from '../../project-domain';
 import { Dialog } from '../dialog';
@@ -31,11 +34,76 @@ import { ShiftTimelineBar } from './shift-timeline-bar';
 import { Badge, Button, cx, Field } from '../primitives';
 import { useWorkspace } from '../workspace-context';
 
+const CLEAN_TICKS = [8, 10, 12, 14, 16, 18];
+
+function CleanTimelineBar({
+  workDay,
+  shift,
+  nowIso,
+}: {
+  workDay?: WorkDay | null;
+  shift?: WeeklyWorkDay | null;
+  nowIso: string;
+}) {
+  const intervals = useMemo(() => workDayIntervals(workDay, nowIso), [workDay, nowIso]);
+  const shiftStart = shift?.working ? timeToMinutes(shift.startTime) : 9 * 60;
+  const shiftEnd = shift?.working ? timeToMinutes(shift.endTime) : 17 * 60;
+  const m = nowIso.match(/T(\d{2}):(\d{2})/);
+  const nowMin = m ? Number(m[1]) * 60 + Number(m[2]) : null;
+
+  const rangeStart = 8 * 60;
+  const rangeEnd = 18 * 60;
+  const span = rangeEnd - rangeStart;
+  const toPct = (min: number) => Math.max(0, Math.min(100, ((min - rangeStart) / span) * 100));
+
+  return (
+    <div className="mt-4" data-testid="clean-shift-timeline">
+      <div dir="ltr" className="relative h-2.5 w-full overflow-hidden rounded-full bg-surface-2">
+        {shiftStart !== null && shiftEnd !== null && shiftEnd > shiftStart ? (
+          <span
+            className="absolute inset-y-0 rounded-full bg-accent/15"
+            style={{
+              left: `${toPct(shiftStart)}%`,
+              width: `${Math.max(2, toPct(shiftEnd) - toPct(shiftStart))}%`,
+            }}
+          />
+        ) : null}
+        {intervals.map((iv, idx) => (
+          <span
+            key={idx}
+            className={cx(
+              'absolute inset-y-0 rounded-full transition-all',
+              iv.active ? 'bg-accent bg-brand' : 'bg-accent/70',
+            )}
+            style={{
+              left: `${toPct(iv.startMinute)}%`,
+              width: `${Math.max(1.5, toPct(iv.endMinute) - toPct(iv.startMinute))}%`,
+            }}
+          />
+        ))}
+        {nowMin !== null && nowMin >= rangeStart && nowMin <= rangeEnd ? (
+          <span
+            className="absolute -inset-y-0.5 w-0.5 rounded-full bg-fg/80"
+            style={{ left: `${toPct(nowMin)}%` }}
+          />
+        ) : null}
+      </div>
+      <div dir="ltr" className="mt-1.5 flex items-center justify-between text-[11px] text-muted tabular-nums">
+        {CLEAN_TICKS.map((h) => (
+          <span key={h}>{toPersianDigits(`${h}:00`)}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function AttendanceCard({
   compact = false,
+  variant = 'default',
   onRequestCorrection,
 }: {
   compact?: boolean;
+  variant?: 'default' | 'clean';
   onRequestCorrection?: (date: string) => void;
 }) {
   const { workspace, update, me, canEdit } = useWorkspace();
@@ -62,9 +130,9 @@ export function AttendanceCard({
 
   if (!me) {
     return (
-      <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
+      <div className="card flex flex-wrap items-center justify-between gap-3 p-5" data-testid="attendance-card">
         <div className="flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-2xl bg-warn-soft text-warn">
+          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-warn-soft text-warn">
             <Clock className="size-5" aria-hidden />
           </span>
           <div>
@@ -101,10 +169,10 @@ export function AttendanceCard({
           id: createProjectId(),
           memberId: me.id,
           date: todayIso,
-          status: 'in-progress',
           entries: [],
           eodReport: '',
           eodSubmittedAt: '',
+          status: 'in-progress',
           updatedAt: ts,
         };
         ws.workDays.push(day);
@@ -153,6 +221,157 @@ export function AttendanceCard({
     setEodError('');
     setEodOpen(false);
   };
+
+  const canCloseDay = Boolean(canEdit && !isClosed && todayWorkDay && todayWorkDay.entries.length > 0);
+
+  const eodDialog = (
+    <Dialog
+      open={eodOpen}
+      title="پایان روز و ثبت گزارش کار"
+      onClose={() => setEodOpen(false)}
+      footer={
+        <>
+          <Button variant="secondary" onClick={() => setEodOpen(false)}>
+            انصراف
+          </Button>
+          <Button variant="primary" icon={variant === 'clean' ? LogOut : Sparkles} onClick={submitEodAndClose}>
+            خروج نهایی همراه گزارش پایان روز
+          </Button>
+        </>
+      }
+    >
+      <form
+        noValidate
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submitEodAndClose();
+        }}
+      >
+        <p className="text-xs text-muted">
+          برای بستن روز کاری ({formatJalaliHuman(todayIso)}) نوشتن شرح کارهای انجام‌شده (حداقل ۱۰ نویسه) الزامی است.
+        </p>
+        <Field label="امروز روی چه چیزهایی کار کردید؟" htmlFor="eod-report-input" error={eodError}>
+          <textarea
+            id="eod-report-input"
+            name="eodReport"
+            rows={6}
+            className="field min-h-36 resize-y"
+            aria-invalid={Boolean(eodError) || undefined}
+            placeholder="شرح کارهای انجام‌شده، موارد در دست بررسی و قدم بعدی…"
+            value={eodText}
+            onChange={(e) => {
+              setEodText(e.target.value);
+              if (eodError) setEodError('');
+            }}
+          />
+        </Field>
+      </form>
+    </Dialog>
+  );
+
+  if (variant === 'clean') {
+    const shiftSubtitle = todayShift?.working
+      ? `جمع حضور امروز · شیفت: ${formatTimeShort(todayShift.startTime)} تا ${formatTimeShort(todayShift.endTime)}`
+      : `جمع حضور امروز · ${formatJalaliHuman(todayIso)}`;
+
+    return (
+      <>
+        <section className="card p-5" data-testid="attendance-card">
+          {/* سربرگ: عنوان تایمر + نشانگر وضعیت */}
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-base font-bold text-fg">
+              <Timer className="size-5 text-accent" aria-hidden />
+              تایمر زنده
+            </h2>
+            {openEntry ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-ok-soft px-3 py-1 text-xs font-semibold text-ok">
+                <span className="size-2 rounded-full bg-ok" aria-hidden />
+                در حال کار
+              </span>
+            ) : isClosed ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
+                <CheckCheck className="size-3.5" aria-hidden />
+                روز کاری بسته شد
+              </span>
+            ) : todayWorkDay && todayWorkDay.entries.length > 0 ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-warn-soft px-3 py-1 text-xs font-semibold text-warn">
+                <span className="size-2 rounded-full bg-warn" aria-hidden />
+                خروج موقت
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-3 py-1 text-xs font-semibold text-muted">
+                <span className="size-2 rounded-full bg-muted" aria-hidden />
+                آمادهٔ شروع روز کاری
+              </span>
+            )}
+          </div>
+
+          {/* ساعت زنده بزرگ */}
+          <div className="mt-5 text-center" data-testid="live-timer">
+            <div dir="ltr" className="text-4xl font-black tracking-tight tabular-nums text-fg sm:text-[2.75rem]">
+              {formatDurationClock(totalSeconds)}
+            </div>
+            <p className="mt-1.5 text-xs text-muted">{shiftSubtitle}</p>
+          </div>
+
+          {/* نوار تایم‌لاین تمیز */}
+          <CleanTimelineBar workDay={todayWorkDay} shift={todayShift} nowIso={nowIso} />
+
+          {/* دکمه‌های ورود / خروج و پایان روز */}
+          {canEdit ? (
+            <div className="mt-5 flex flex-col gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
+                <Button
+                  variant="primary"
+                  icon={LogIn}
+                  disabled={Boolean(openEntry) || isClosed}
+                  onClick={handleCheckIn}
+                  className="w-full"
+                >
+                  ورود
+                </Button>
+                <Button
+                  variant="secondary"
+                  icon={LogOut}
+                  disabled={!openEntry || isClosed}
+                  onClick={handleCheckOut}
+                  className="w-full"
+                >
+                  خروج
+                </Button>
+              </div>
+              <Button
+                variant="secondary"
+                icon={FileText}
+                disabled={!canCloseDay}
+                onClick={() => {
+                  setEodText(todayWorkDay?.eodReport || '');
+                  setEodError('');
+                  setEodOpen(true);
+                }}
+                className="w-full"
+              >
+                پایان روز و ثبت گزارش کار
+              </Button>
+            </div>
+          ) : null}
+
+          {isClosed && todayWorkDay?.eodReport ? (
+            <div className="mt-4 rounded-2xl border border-line/80 bg-surface-2/50 p-3 text-xs">
+              <div className="mb-1 flex items-center gap-1.5 font-semibold text-fg">
+                <FileText className="size-3.5 text-accent" aria-hidden />
+                گزارش پایان روز ({formatTimeShort(todayWorkDay.eodSubmittedAt)})
+              </div>
+              <p className="whitespace-pre-wrap leading-6 text-muted">{todayWorkDay.eodReport}</p>
+            </div>
+          ) : null}
+        </section>
+
+        {eodDialog}
+      </>
+    );
+  }
 
   return (
     <>
@@ -277,50 +496,7 @@ export function AttendanceCard({
         ) : null}
       </section>
 
-      <Dialog
-        open={eodOpen}
-        title="پایان روز و ثبت گزارش کار"
-        onClose={() => setEodOpen(false)}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setEodOpen(false)}>
-              انصراف
-            </Button>
-            <Button variant="primary" icon={Sparkles} onClick={submitEodAndClose}>
-              ثبت گزارش و خروج نهایی
-            </Button>
-          </>
-        }
-      >
-        <form
-          noValidate
-          className="flex flex-col gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submitEodAndClose();
-          }}
-        >
-          <p className="text-xs text-muted">
-            برای بستن روز کاری ({formatJalaliHuman(todayIso)}) نوشتن شرح کارهای انجام‌شده الزامی است. اگر ورود باز داشته
-            باشید، خروج نهایی به‌صورت خودکار ثبت می‌شود.
-          </p>
-          <Field label="امروز روی چه چیزهایی کار کردید؟" htmlFor="eod-report-input" error={eodError}>
-            <textarea
-              id="eod-report-input"
-              name="eodReport"
-              rows={6}
-              className="field min-h-36 resize-y"
-              aria-invalid={Boolean(eodError) || undefined}
-              placeholder="شرح کارهای انجام‌شده، موارد در دست بررسی و قدم بعدی…"
-              value={eodText}
-              onChange={(e) => {
-                setEodText(e.target.value);
-                if (eodError) setEodError('');
-              }}
-            />
-          </Field>
-        </form>
-      </Dialog>
+      {eodDialog}
     </>
   );
 }

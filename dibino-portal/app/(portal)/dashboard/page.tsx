@@ -1,716 +1,389 @@
 'use client';
 
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { CSS } from '@dnd-kit/utilities';
-import Link from 'next/link';
+import { useMemo, useState } from 'react';
 import {
-  BellRing,
-  Calculator,
-  CalendarCheck,
-  CalendarClock,
-  CalendarX,
-  ClipboardCheck,
-  ExternalLink,
-  Eye,
-  FileQuestion,
-  FileWarning,
-  Flag,
-  FolderOpen,
-  Gauge,
-  Hand,
-  HeartPulse,
-  LayoutDashboard,
-  ListTodo,
-  Receipt,
-  Signature,
-  TimerOff,
-  TriangleAlert,
-  UserCheck,
-  UserRoundX,
+  CheckCircle2,
+  Circle,
+  Clock,
+  FolderKanban,
+  UserRound,
+  Users,
 } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
 import { identityKeys, refersTo } from '../../../src/access';
-import { buildDashboard, HEALTH_LABELS } from '../../../src/dashboard';
-import { compareProjectOrder, reorderProjectsInView } from '../../../src/project-order';
-import type { CapacityRow, ProjectHealth, ProjectRow } from '../../../src/dashboard';
-import { formatJalaliHuman, toPersianDigits } from '../../../src/jalali';
-import { ACTION_STATUS_LABELS, MANUAL_HEALTH_LABELS, stageFilterOptions, stageLabel, tarazLabel } from '../../../src/labels';
-import { buildHrTodayOverview } from '../../../src/hr-domain';
-import { EmptyState } from '../../../src/ui/empty-state';
+import { formatJalaliHuman, getTodayIsoTehran, toPersianDigits } from '../../../src/jalali';
+import { ACTION_STATUS_LABELS } from '../../../src/labels';
+import type { ActionStatus } from '../../../src/project-domain';
 import { AttendanceCard } from '../../../src/ui/hr/attendance-card';
-import { ActivityFeed } from '../../../src/ui/smart/activity-feed';
-import { ColumnVisibilityMenu, FacetedFilterPopover } from '../../../src/ui/smart/data-table-toolbar';
-import { MemberHoverCard, ProjectHoverCard } from '../../../src/ui/smart/entity-hover-cards';
-import { ProjectQuickSheet } from '../../../src/ui/smart/project-quick-sheet';
-import { Badge, cx, PageHeader, Section, Segmented, Stat } from '../../../src/ui/primitives';
-import { CountUp } from '../../../src/ui/motion';
+import { WeeklyHoursWidget } from '../../../src/ui/hr/weekly-hours-widget';
+import { TaskPreviewModal } from '../../../src/ui/dashboard/task-preview-modal';
+import type { DashboardTaskItem } from '../../../src/ui/dashboard/task-preview-modal';
+import { Badge, cx, Segmented } from '../../../src/ui/primitives';
 import type { Tone } from '../../../src/ui/primitives';
-import {
-  ProjectSortableHandle,
-  ProjectSortableList,
-  ProjectSortableRoot,
-  useProjectSortableActiveId,
-  useProjectSortableItem,
-  useProjectSortableOverId,
-} from '../../../src/ui/project-sortable';
-import { useIsMobile } from '../../../src/ui/use-mobile';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
-const HEALTH_TONE: Record<ProjectHealth, Tone> = { critical: 'danger', 'at-risk': 'warn', healthy: 'ok', paused: 'neutral', done: 'info' };
-const PULSE_TONE: Record<keyof typeof MANUAL_HEALTH_LABELS, Tone> = { green: 'ok', yellow: 'warn', red: 'danger' };
-const CAPACITY_FLAG: Record<CapacityRow['flag'], { tone: Tone; label: string }> = {
-  ok: { tone: 'ok', label: 'متعادل' },
-  overloaded: { tone: 'danger', label: 'پربار' },
-  'no-capacity': { tone: 'warn', label: 'ظرفیت ثبت نشده' },
-  idle: { tone: 'neutral', label: 'بدون اقدام باز' },
+type TaskScope = 'mine' | 'team';
+
+const STATUS_TONE: Record<ActionStatus, Tone> = {
+  open: 'info',
+  'in-progress': 'warn',
+  done: 'ok',
+  cancelled: 'neutral',
 };
 
-/** نشان سلامت با منبع آن (دستی یا محاسبه‌شده). */
-function HealthBadge({ p }: { p: ProjectRow }) {
-  const manual = p.healthSource === 'manual';
-  const title = manual
-    ? `سلامت دستی؛ محاسبهٔ خودکار: ${HEALTH_LABELS[p.computedHealth]}${p.healthReasons.length ? ` (${p.healthReasons.join('، ')})` : ''}`
-    : p.healthReasons.length
-      ? `محاسبه‌شده: ${p.healthReasons.join('، ')}`
-      : 'محاسبه‌شده';
-  return (
-    <span title={title} data-testid="health-badge" data-source={p.healthSource}>
-      <Badge tone={HEALTH_TONE[p.health]} icon={manual ? Hand : Calculator}>
-        {HEALTH_LABELS[p.health]}
-        <span className="sr-only">{manual ? ' (دستی)' : ' (خودکار)'}</span>
-      </Badge>
-    </span>
-  );
+function addDaysIso(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  if (!y || !m || !d) return isoDate;
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
 }
 
-function meetingWhen(startsAt: string) {
-  const date = formatJalaliHuman(startsAt.slice(0, 10));
-  const time = startsAt.slice(11, 16);
-  return time ? `${date}، ساعت ${toPersianDigits(time)}` : date;
+function formatDueLabel(deadline: string, todayIso: string, tomorrowIso: string): string {
+  if (!deadline) return '';
+  if (deadline === todayIso) return 'امروز';
+  if (deadline === tomorrowIso) return 'فردا';
+  return formatJalaliHuman(deadline);
 }
 
-function AlertGroup({ icon: Icon, title, tone, count, children, testId, open = false }: { icon: LucideIcon; title: string; tone: Tone; count: number; children: React.ReactNode; testId: string; open?: boolean }) {
-  if (!count) return null;
-  return (
-    <details open={open} className="group rounded-2xl border border-line bg-surface-2/50" data-testid={testId}>
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-bold">
-        <Icon className={cx('size-4 shrink-0', tone === 'danger' ? 'text-danger' : tone === 'warn' ? 'text-warn' : 'text-info')} aria-hidden />
-        <span className="flex-1">{title}</span>
-        <Badge tone={tone}>{toPersianDigits(count)}</Badge>
-      </summary>
-      <ul className="flex flex-col divide-y divide-line border-t border-line">{children}</ul>
-    </details>
-  );
-}
-
-function AlertItem({ href, title, meta, danger }: { href: string; title: string; meta: string; danger?: boolean }) {
-  return (
-    <li>
-      <Link href={href} className="flex flex-col gap-0.5 px-3 py-2 hover:bg-accent-soft">
-        <span className={cx('text-sm font-semibold', danger && 'text-danger')}>{title}</span>
-        <span className="text-xs text-muted">{meta}</span>
-      </Link>
-    </li>
-  );
-}
-
-/** یک برچسب واحد برای جلسه‌های گذشته‌ای که وضعیت یا نتیجه/صورت‌جلسه‌شان ثبت نشده (KPI و هشدار). */
-const PAST_MEETINGS_LABEL = 'جلسهٔ گذشته بدون ثبت نتیجه';
-
-/** ردیف جدول پروژه‌ها با پشتیبانی کشیدن و رها کردن برای ترتیب دستی. */
-function SortableProjectRow({ id, showHandle, children }: { id: string; showHandle: boolean; children: ReactNode }) {
-  const activeId = useProjectSortableActiveId();
-  const sortable = useProjectSortableItem(id);
-  const overId = useProjectSortableOverId();
-  const isDropTarget = Boolean(showHandle && activeId && activeId !== id && (sortable.isOver || overId === id));
-  const rowStyle: CSSProperties | undefined = showHandle
-    ? { transform: sortable.isDragging ? undefined : CSS.Transform.toString(sortable.transform), transition: sortable.transition }
-    : undefined;
-  return (
-    <tr
-      ref={showHandle ? sortable.setNodeRef : undefined}
-      style={rowStyle}
-      className={cx(
-        'hover:bg-accent-soft/50',
-        sortable.isDragging && 'bg-accent-soft/15 opacity-40 outline-2 -outline-offset-2 outline-dashed outline-accent',
-        isDropTarget && 'bg-accent-soft/35 shadow-[inset_0_0_0_2px_var(--accent)]',
-      )}
-      data-testid="dashboard-project-row"
-      title={isDropTarget ? 'رها کنید — اینجا قرار می‌گیرد' : undefined}
-    >
-      {showHandle ? (
-        <td className="w-10 px-1 py-2">
-          <ProjectSortableHandle setActivatorNodeRef={sortable.setActivatorNodeRef} attributes={sortable.attributes} listeners={sortable.listeners} />
-        </td>
-      ) : null}
-      {children}
-    </tr>
-  );
+function nextStatusOf(current: ActionStatus): ActionStatus {
+  if (current === 'open') return 'in-progress';
+  if (current === 'in-progress') return 'done';
+  return 'open';
 }
 
 export default function DashboardPage() {
-  const { workspace, user, isAdmin, access, memberName, update, canEdit } = useWorkspace();
-  const [view, setView] = useState<'all' | 'mine'>('all');
-  const [quickProjectId, setQuickProjectId] = useState<string | null>(null);
-  const [healthFilter, setHealthFilter] = useState<string[]>([]);
-  const [stageFilter, setStageFilter] = useState<string[]>([]);
-  const [hiddenCols, setHiddenCols] = useState<string[]>([]);
-  const isMobile = useIsMobile();
-  const personal = !isAdmin || view === 'mine';
+  const { workspace, user, me, canEdit, update, memberName } = useWorkspace();
 
-  const d = useMemo(() => {
-    const keys = identityKeys(user, workspace.members);
-    return buildDashboard(workspace, {
-      isMine: personal ? (id) => refersTo(id, keys) : undefined,
-      partialProjectIds: access.partialProjectIds,
-    });
-  }, [workspace, user, personal, access.partialProjectIds]);
-  // همهٔ پروژه‌ها یک‌جا، با ترتیب دستی (کشیدن و رها کردن) که در صفحهٔ پروژه‌ها هم استفاده می‌شود.
-  const orderOf = useMemo(() => new Map(workspace.projects.map((p) => [p.id, p.order])), [workspace.projects]);
-  const allProjects = useMemo(
-    () =>
-      [...d.projects].sort((a, b) =>
-        compareProjectOrder({ id: a.id, order: orderOf.get(a.id) ?? 0 }, { id: b.id, order: orderOf.get(b.id) ?? 0 }),
-      ),
-    [d.projects, orderOf],
-  );
-  const filteredProjects = useMemo(
-    () =>
-      allProjects.filter((p) => {
-        if (healthFilter.length > 0 && !healthFilter.includes(p.health)) return false;
-        if (stageFilter.length > 0) {
-          const stKey = p.stage || 'none';
-          if (!stageFilter.includes(stKey)) return false;
-        }
-        return true;
-      }),
-    [allProjects, healthFilter, stageFilter],
-  );
-  const healthCounts = useMemo(() => {
-    const c: Record<string, number> = {};
-    for (const p of allProjects) c[p.health] = (c[p.health] ?? 0) + 1;
-    return c;
-  }, [allProjects]);
-  const stageCounts = useMemo(() => {
-    const c: Record<string, number> = {};
-    for (const p of allProjects) {
-      const k = p.stage || 'none';
-      c[k] = (c[k] ?? 0) + 1;
+  const [scope, setScope] = useState<TaskScope>('mine');
+  const [selectedMemberId, setSelectedMemberId] = useState<string>('all');
+  const [showCompleted, setShowCompleted] = useState(false);
+  const [previewTaskRef, setPreviewTaskRef] = useState<{ projectId: string; actionId: string } | null>(null);
+
+  const todayIso = getTodayIsoTehran();
+  const tomorrowIso = useMemo(() => addDaysIso(todayIso, 1), [todayIso]);
+
+  const workDays = useMemo(() => workspace.workDays ?? [], [workspace.workDays]);
+  const leaveRequests = useMemo(() => workspace.leaveRequests ?? [], [workspace.leaveRequests]);
+  const keys = useMemo(() => identityKeys(user, workspace.members), [user, workspace.members]);
+
+  // همهٔ اقدام‌های پروژه‌های فعال
+  const allTasks = useMemo<DashboardTaskItem[]>(() => {
+    const list: DashboardTaskItem[] = [];
+    for (const p of workspace.projects) {
+      if (p.recordStatus !== 'active') continue;
+      for (const a of p.actions) {
+        if (a.status === 'cancelled') continue;
+        list.push({
+          ...a,
+          projectId: p.id,
+          projectName: p.name,
+          projectCode: p.code,
+        });
+      }
     }
-    return c;
-  }, [allProjects]);
-  const showCol = (key: string) => !hiddenCols.includes(key);
-  const canDragProjects = canEdit && access.scope === 'all';
-  const reorderProjects = (fromId: string, toId: string, viewIds: string[]) => {
+    return list.sort((a, b) => {
+      const aDone = a.status === 'done' ? 1 : 0;
+      const bDone = b.status === 'done' ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+      const aInProg = a.status === 'in-progress' ? 0 : 1;
+      const bInProg = b.status === 'in-progress' ? 0 : 1;
+      if (aInProg !== bInProg) return aInProg - bInProg;
+      return (a.deadline || '9999-99-99').localeCompare(b.deadline || '9999-99-99');
+    });
+  }, [workspace.projects]);
+
+  // فهرست اعضای فعال برای فیلتر «تسک‌های تیم»
+  const teamMemberOptions = useMemo(() => {
+    const openCountByMember = new Map<string, number>();
+    for (const t of allTasks) {
+      if (t.status !== 'open' && t.status !== 'in-progress') continue;
+      for (const m of workspace.members) {
+        if (
+          t.assigneeId === m.id ||
+          (m.username && t.assigneeId === m.username) ||
+          (m.name && t.assigneeId === m.name)
+        ) {
+          openCountByMember.set(m.id, (openCountByMember.get(m.id) ?? 0) + 1);
+          break;
+        }
+      }
+    }
+    return workspace.members
+      .filter((m) => m.active !== false)
+      .map((m) => ({
+        id: m.id,
+        name: m.name || m.username || 'عضو بدون نام',
+        openCount: openCountByMember.get(m.id) ?? 0,
+      }))
+      .sort((a, b) => b.openCount - a.openCount || a.name.localeCompare(b.name, 'fa'));
+  }, [workspace.members, allTasks]);
+
+  const filteredTasks = useMemo(() => {
+    return allTasks.filter((t) => {
+      if (!showCompleted && t.status === 'done') return false;
+      if (scope === 'mine') {
+        return refersTo(t.assigneeId, keys);
+      }
+      if (selectedMemberId !== 'all') {
+        const target = workspace.members.find((m) => m.id === selectedMemberId);
+        if (!target) return false;
+        return (
+          t.assigneeId === target.id ||
+          (Boolean(target.username) && t.assigneeId === target.username) ||
+          (Boolean(target.name) && t.assigneeId === target.name)
+        );
+      }
+      return true;
+    });
+  }, [allTasks, showCompleted, scope, keys, selectedMemberId, workspace.members]);
+
+  const previewTask = useMemo(() => {
+    if (!previewTaskRef) return null;
+    return (
+      allTasks.find(
+        (t) => t.projectId === previewTaskRef.projectId && t.id === previewTaskRef.actionId,
+      ) ?? null
+    );
+  }, [allTasks, previewTaskRef]);
+
+  const handleStatusChange = (task: DashboardTaskItem, nextStatus: ActionStatus) => {
+    if (!canEdit) return;
     update((ws) => {
-      ws.projects = reorderProjectsInView(ws.projects, viewIds, fromId, toId);
+      const proj = ws.projects.find((p) => p.id === task.projectId);
+      const act = proj?.actions.find((a) => a.id === task.id);
+      if (!act) return;
+      act.status = nextStatus;
+      act.completedAt = nextStatus === 'done' ? todayIso : '';
     });
   };
-  const projectHref = (id: string, tab?: string) => `/projects/${encodeURIComponent(id)}${tab ? `?tab=${tab}` : ''}`;
-  const hrOverview = useMemo(
-    () => buildHrTodayOverview(workspace.members, workspace.workDays ?? [], workspace.leaveRequests ?? [], workspace.attendanceCorrections ?? []),
-    [workspace.members, workspace.workDays, workspace.leaveRequests, workspace.attendanceCorrections],
-  );
-  const k = d.kpis;
-  const ag = k.agreements;
 
-  const kpis: Array<{ key: string; label: string; value: number; icon: LucideIcon; tone: Tone; hint?: string }> = [
-    { key: 'openActions', label: 'اقدام‌های باز', value: k.openActions, icon: ListTodo, tone: 'accent', hint: k.overdueActions ? `شامل ${toPersianDigits(k.overdueActions)} معوق` : 'همه در موعد' },
-    { key: 'overdueActions', label: 'اقدام‌های معوق', value: k.overdueActions, icon: TimerOff, tone: k.overdueActions ? 'danger' : 'ok', hint: 'باز با ددلاین گذشته' },
-    { key: 'attentionProjects', label: 'پروژهٔ نیازمند توجه', value: k.attentionProjects, icon: TriangleAlert, tone: k.attentionProjects ? 'warn' : 'ok', hint: 'در خطر، معوق یا ددلاین گذشته' },
-    { key: 'overdueMilestones', label: 'مایلستون معوق', value: k.overdueMilestones, icon: Flag, tone: k.overdueMilestones ? 'danger' : 'ok' },
-    {
-      key: 'meetingsWithoutOutcome',
-      label: PAST_MEETINGS_LABEL,
-      value: k.meetingsWithoutOutcome,
-      icon: CalendarX,
-      tone: k.meetingsWithoutOutcome ? 'warn' : 'ok',
-      hint: `بدون وضعیت ${toPersianDigits(d.alerts.awaitingMeetings.length)} · بدون نتیجه ${toPersianDigits(d.alerts.heldWithoutOutcome.length)}`,
-    },
-    { key: 'upcomingMeetings', label: 'جلسه‌های پیش رو', value: k.upcomingMeetings, icon: CalendarClock, tone: 'info' },
-    { key: 'prd', label: 'PRD', value: k.prdMissing + k.prdUnapproved, icon: FileWarning, tone: k.prdMissing + k.prdUnapproved ? 'warn' : 'ok', hint: `بدون PRD\u200F ${toPersianDigits(k.prdMissing)} · PRD تأییدنشده ${toPersianDigits(k.prdUnapproved)}` },
-    { key: 'agreements', label: 'بدون قرارداد', value: ag.none, icon: Signature, tone: ag.none ? 'warn' : 'ok', hint: `امضاشده ${toPersianDigits(ag.signed)} · ثبت‌شده/نامشخص ${toPersianDigits(ag.registered)}${ag.sent ? ` · ارسال‌شده ${toPersianDigits(ag.sent)}` : ''}` },
-  ];
+  const selectedMemberObj =
+    scope === 'team' && selectedMemberId !== 'all'
+      ? teamMemberOptions.find((m) => m.id === selectedMemberId) ?? null
+      : null;
 
-  const pastMeetings = [
-    ...d.alerts.awaitingMeetings.map((m) => ({ ...m, missing: 'وضعیت ثبت نشده' })),
-    ...d.alerts.heldWithoutOutcome.map((m) => ({ ...m, missing: !m.outcome.trim() ? 'نتیجه ثبت نشده' : 'صورت‌جلسه ثبت نشده' })),
-  ].sort((a, b) => b.startsAt.localeCompare(a.startsAt));
-
-  const withPulse = d.pulses.filter((x) => x.pulse);
-  const withoutPulse = d.pulses.filter((x) => !x.pulse);
-  const anyCapacity = d.capacity.some((c) => c.capacityHours !== null);
-  const maxLoad = Math.max(0.1, ...d.capacity.map((x) => x.loadPer10h ?? 0));
-  const maxOpen = Math.max(1, ...d.capacity.map((x) => x.openActions));
+  const panelTitle =
+    scope === 'mine'
+      ? 'اقدام‌های باز من'
+      : selectedMemberObj
+        ? `اقدام‌های ${selectedMemberObj.name}`
+        : 'اقدام‌های باز تیم';
 
   return (
-    <>
-      <PageHeader
-        icon={LayoutDashboard}
-        title="داشبورد"
-        subtitle={
-          <>
-            <span data-testid="today-jalali">{d.todayLabel}</span>
-            {' · '}
-            {personal ? `نمای شخصی ${memberName(access.member?.id ?? '') || user.displayName}` : 'نمای کل تیم'}
-          </>
-        }
-        actions={
-          isAdmin ? (
-            <Segmented<'all' | 'mine'>
-              label="دامنهٔ داشبورد"
-              value={view}
-              onChange={setView}
+    <div className="flex flex-col gap-5" data-testid="dashboard-page">
+      {/* چیدمان دو‌ستونهٔ خلوت مطابق ویدیوی معرفی لوپ: ستون راست تایمر و هفته، ستون چپ لیست اقدام‌ها */}
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+        {/* ستون کارکرد من (راست در RTL) */}
+        <div className="flex flex-col gap-5 lg:col-span-5">
+          <AttendanceCard variant="clean" />
+          {me ? (
+            <WeeklyHoursWidget
+              variant="clean"
+              member={me}
+              workDays={workDays}
+              leaveRequests={leaveRequests}
+            />
+          ) : null}
+        </div>
+
+        {/* ستون اقدام‌ها / تسک‌ها (چپ در RTL) */}
+        <section className="card flex flex-col p-5 lg:col-span-7" data-testid="dashboard-tasks-card">
+          {/* سربرگ کارت اقدام‌ها */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-base font-bold text-fg sm:text-lg">{panelTitle}</h1>
+              <span
+                className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-bold text-accent"
+                data-testid="dashboard-tasks-count"
+              >
+                {toPersianDigits(filteredTasks.length)} مورد
+              </span>
+            </div>
+
+            <Segmented<TaskScope>
+              label="محدودهٔ تسک‌ها"
+              value={scope}
+              onChange={(next) => setScope(next)}
               options={[
-                { value: 'all', label: 'همهٔ تیم' },
-                { value: 'mine', label: 'کارهای من' },
+                { value: 'mine', label: 'تسک‌های من' },
+                { value: 'team', label: 'تسک‌های تیم' },
               ]}
             />
-          ) : null
-        }
-      />
-
-      <div className="mb-4 flex flex-col gap-3">
-        <AttendanceCard compact />
-        {isAdmin && !personal ? (
-          <div className="card flex flex-wrap items-center justify-between gap-3 px-4 py-3" data-testid="dashboard-hr-summary">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 font-bold text-fg">
-                <UserCheck className="size-4 text-accent" aria-hidden />
-                وضعیت امروز تیم:
-              </span>
-              <Badge tone="ok">ورود امروز: {toPersianDigits(hrOverview.checkedInTodayCount)}</Badge>
-              <Badge tone="info">در حال کار: {toPersianDigits(hrOverview.currentlyWorkingCount)}</Badge>
-              <Badge tone={hrOverview.notCheckedInTodayCount ? 'warn' : 'neutral'}>
-                بدون ورود: {toPersianDigits(hrOverview.notCheckedInTodayCount)}
-              </Badge>
-              {hrOverview.incompleteDaysCount > 0 ? (
-                <Badge tone="danger">روز ناقص: {toPersianDigits(hrOverview.incompleteDaysCount)}</Badge>
-              ) : null}
-              {hrOverview.totalPendingApprovals > 0 ? (
-                <Badge tone="accent">در انتظار تأیید: {toPersianDigits(hrOverview.totalPendingApprovals)}</Badge>
-              ) : null}
-            </div>
-            <Link href="/hr?tab=team" className="text-xs font-semibold text-accent hover:underline">
-              باز کردن کارتابل مدیریت منابع انسانی
-            </Link>
           </div>
-        ) : null}
-      </div>
 
-      <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-8" data-testid="dashboard-kpis">
-        {kpis.map((x) => (
-          <div key={x.key} data-testid={`kpi-${x.key}`}>
-            <Stat
-              compact
-              icon={x.icon}
-              label={x.label}
-              // رقم فارسی «۰» در قلم وزیرمتن یک نقطهٔ کوچک است؛ صفر را درشت‌تر و با «موردی نیست» نشان می‌دهیم تا با نقطه اشتباه نشود.
-              value={x.value === 0 ? <span className="inline-block text-3xl leading-none" data-testid={`kpi-zero-${x.key}`} aria-label="صفر">۰</span> : <CountUp value={x.value} format={toPersianDigits} />}
-              tone={x.tone}
-              hint={x.value === 0 && !x.hint ? 'موردی نیست' : x.hint}
-            />
-          </div>
-        ))}
-      </div>
-
-      <div className="mb-4">
-        <Section
-          title="همهٔ پروژه‌ها"
-          icon={ClipboardCheck}
-          count={
-            filteredProjects.length === allProjects.length
-              ? toPersianDigits(allProjects.length)
-              : `${toPersianDigits(filteredProjects.length)} از ${toPersianDigits(allProjects.length)}`
-          }
-          actions={
-            allProjects.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <FacetedFilterPopover
-                  label="سلامت"
-                  options={(Object.keys(HEALTH_LABELS) as ProjectHealth[]).map((k) => ({ value: k, label: HEALTH_LABELS[k] }))}
-                  selected={healthFilter}
-                  onChange={setHealthFilter}
-                  counts={healthCounts}
-                />
-                <FacetedFilterPopover
-                  label="مرحله"
-                  options={stageFilterOptions()}
-                  selected={stageFilter}
-                  onChange={setStageFilter}
-                  counts={stageCounts}
-                />
-                {!isMobile ? (
-                  <ColumnVisibilityMenu
-                    columns={[
-                      { key: 'owner', label: 'مالک' },
-                      { key: 'stage', label: 'مرحله / تراز' },
-                      { key: 'actions', label: 'اقدام باز' },
-                      { key: 'next', label: 'موعد بعدی' },
-                      { key: 'score', label: 'امتیاز' },
-                      { key: 'health', label: 'سلامت' },
-                    ]}
-                    hidden={hiddenCols}
-                    onChange={setHiddenCols}
-                  />
-                ) : null}
+          {/* نوار فیلتر سبک برای انتخاب همکار یا نمایش انجام‌شده‌ها */}
+          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 border-b border-line/70 pb-3.5">
+            {scope === 'team' ? (
+              <div className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-xs">
+                <Users className="size-4 shrink-0 text-muted" aria-hidden />
+                <select
+                  aria-label="فیلتر بر اساس عضو تیم"
+                  data-testid="dashboard-member-filter"
+                  value={selectedMemberId}
+                  onChange={(e) => setSelectedMemberId(e.target.value)}
+                  className="field min-h-9 py-1.5 text-xs font-semibold"
+                >
+                  <option value="all">همهٔ اعضای تیم</option>
+                  {teamMemberOptions.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({toPersianDigits(m.openCount)} باز)
+                    </option>
+                  ))}
+                </select>
               </div>
-            ) : null
-          }
-        >
-          {filteredProjects.length === 0 ? (
-            <EmptyState
-              art="projects"
-              title={allProjects.length === 0 ? 'پروژه‌ای در این نما نیست' : 'پروژه‌ای با این فیلترها پیدا نشد'}
-              text={
-                allProjects.length === 0
-                  ? 'پروژه‌ای که مالک یا مدیر فنی آن باشید یا اقدامی در آن داشته باشید اینجا می‌آید.'
-                  : 'فیلترهای سلامت یا مرحله را تغییر دهید.'
-              }
-            />
+            ) : (
+              <span className="text-xs text-muted">
+                برای پیش‌نمایش و رفتن به پروژه، روی هر اقدام کلیک کنید.
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowCompleted((v) => !v)}
+              data-testid="dashboard-toggle-completed"
+              className={cx(
+                'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors',
+                showCompleted
+                  ? 'border-accent bg-accent-soft text-accent'
+                  : 'border-line bg-surface-2/60 text-muted hover:text-fg',
+              )}
+            >
+              <CheckCircle2 className="size-3.5" aria-hidden />
+              نمایش انجام‌شده‌ها
+            </button>
+          </div>
+
+          {/* فهرست اقدام‌ها */}
+          {filteredTasks.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center" data-testid="dashboard-tasks-empty">
+              <span className="mb-3 grid size-12 place-items-center rounded-2xl bg-surface-2 text-muted">
+                <CheckCircle2 className="size-6" aria-hidden />
+              </span>
+              <b className="text-sm font-bold text-fg">اقدام بازی وجود ندارد</b>
+              <p className="mt-1 text-xs text-muted">
+                {scope === 'mine'
+                  ? 'همهٔ اقدام‌های شما انجام شده یا هنوز اقدامی به شما سپرده نشده است.'
+                  : 'با فیلتر فعلی اقدامی پیدا نشد.'}
+              </p>
+            </div>
           ) : (
-            <>
-              {isMobile ? (
-                <div data-testid="dashboard-projects-mobile">
-                  <ProjectSortableList
-                    items={filteredProjects}
-                    enabled={canDragProjects}
-                    layout="list"
-                    onReorder={reorderProjects}
-                    listClassName="flex flex-col gap-2"
-                    renderItem={(p, { dragHandle }) => (
-                    <div className="rounded-2xl border border-line bg-surface-2/50 p-3" data-testid="dashboard-project-card">
-                      <div className="flex items-start justify-between gap-2">
-                        {dragHandle}
-                        <Link href={projectHref(p.id)} prefetch className="min-w-0 flex-1">
-                          <span className="block whitespace-normal break-words font-semibold hover:text-accent">{p.name}</span>
-                          <span className="block whitespace-normal break-words text-xs text-muted"><span dir="ltr">{p.code}</span> · {p.customer || 'بدون مشتری'}</span>
-                        </Link>
-                        <HealthBadge p={p} />
-                      </div>
-                      {p.partial ? <Badge tone="info">فقط اقدام‌های من</Badge> : null}
-                      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
-                        <div><dt className="text-muted">مالک</dt><dd className="font-semibold">{p.owner ? memberName(p.owner) : '—'}</dd></div>
-                        <div><dt className="text-muted">مرحله</dt><dd className="font-semibold">{stageLabel(p.stage)}</dd></div>
-                        <div><dt className="text-muted">وضعیت سفارش</dt><dd className={cx('font-semibold', p.orderStatus ? 'text-info' : 'text-muted')}>{tarazLabel(p.orderStatus)}</dd></div>
-                        <div><dt className="text-muted">امتیاز اولویت</dt><dd className="font-semibold text-accent">{p.score === null ? '—' : toPersianDigits(p.score)}</dd></div>
-                        <div>
-                          <dt className="text-muted">اقدام باز</dt>
-                          <dd className="font-semibold">
-                            {toPersianDigits(p.openActions)}
-                            {p.overdueActions ? <span className="ms-1 text-danger">{`(${toPersianDigits(p.overdueActions)} معوق)`}</span> : null}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-muted">موعد بعدی</dt>
-                          <dd className={cx('font-semibold', p.next?.overdue && 'text-danger')}>{p.next ? `${p.next.date ? formatJalaliHuman(p.next.date) : 'بدون تاریخ'} · ${p.next.title}` : '—'}</dd>
-                        </div>
-                      </dl>
-                      <div className="mt-2 flex flex-wrap items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => setQuickProjectId(p.id)}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"
+            <div className="mt-3.5 flex flex-col gap-2" data-testid="dashboard-tasks-list">
+              {filteredTasks.map((task) => {
+                const isDone = task.status === 'done';
+                const isInProgress = task.status === 'in-progress';
+                const isOverdue = Boolean(task.deadline) && task.deadline < todayIso && !isDone;
+                const dueLabel = formatDueLabel(task.deadline, todayIso, tomorrowIso);
+                const assignee = memberName(task.assigneeId);
+
+                return (
+                  <div
+                    key={`${task.projectId}-${task.id}`}
+                    role="button"
+                    tabIndex={0}
+                    data-testid="dashboard-task-row"
+                    onClick={() => setPreviewTaskRef({ projectId: task.projectId, actionId: task.id })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setPreviewTaskRef({ projectId: task.projectId, actionId: task.id });
+                      }
+                    }}
+                    className={cx(
+                      'group flex flex-col gap-2 rounded-2xl border border-line/70 bg-surface-2/60 px-3.5 py-3 text-right transition-colors hover:border-accent/50 hover:bg-surface-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3',
+                      isDone && 'opacity-65',
+                    )}
+                  >
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                      <button
+                        type="button"
+                        aria-label={`تغییر وضعیت ${task.title}`}
+                        title="تغییر سریع وضعیت"
+                        disabled={!canEdit}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleStatusChange(task, nextStatusOf(task.status));
+                        }}
+                        className={cx(
+                          'mt-0.5 shrink-0 rounded-full transition-colors',
+                          isDone
+                            ? 'text-ok'
+                            : isInProgress
+                              ? 'text-warn'
+                              : 'text-accent hover:text-accent/80',
+                          !canEdit && 'cursor-default',
+                        )}
+                      >
+                        {isDone ? (
+                          <CheckCircle2 className="size-5" aria-hidden />
+                        ) : isInProgress ? (
+                          <Clock className="size-5" aria-hidden />
+                        ) : (
+                          <Circle className="size-5" aria-hidden />
+                        )}
+                      </button>
+
+                      <div className="min-w-0 flex-1">
+                        <div
+                          className={cx(
+                            'text-sm font-semibold leading-6 text-fg whitespace-normal break-words',
+                            isDone && 'line-through text-muted',
+                          )}
                         >
-                          <Eye className="size-3.5" aria-hidden />
-                          پیش‌نمایش سریع
-                        </button>
-                        {p.driveUrl ? (
-                          <a href={p.driveUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-muted hover:text-accent">
-                            <ExternalLink className="size-3.5" aria-hidden />
-                            پوشهٔ درایو
-                          </a>
-                        ) : null}
+                          {task.title || 'اقدام بدون عنوان'}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+                          <span className="inline-flex items-center gap-1 whitespace-normal break-words">
+                            <FolderKanban className="size-3 shrink-0 text-accent/80" aria-hidden />
+                            {task.projectName}
+                          </span>
+                          {scope === 'team' && assignee ? (
+                            <span className="inline-flex items-center gap-1">
+                              <UserRound className="size-3 shrink-0" aria-hidden />
+                              {assignee}
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
                     </div>
-                    )}
-                  />
-                </div>
-              ) : (
-                <ProjectSortableRoot items={filteredProjects} enabled={canDragProjects} onReorder={reorderProjects}>
-                <div className="relative overflow-x-auto rounded-2xl border border-line" data-testid="dashboard-projects">
-                  <table className="w-full text-[13px]">
-                    <thead>
-                      <tr className="bg-surface-2 text-xs text-muted">
-                        {canDragProjects ? <th scope="col" className="w-10 px-1 py-2"><span className="sr-only">جابه‌جایی</span></th> : null}
-                        <th scope="col" className="whitespace-nowrap px-2 py-2 text-start font-semibold">پروژه</th>
-                        {showCol('owner') ? <th scope="col" className="whitespace-nowrap px-2 py-2 text-start font-semibold">مالک</th> : null}
-                        {showCol('stage') ? <th scope="col" className="whitespace-nowrap px-2 py-2 text-start font-semibold">مرحله / تراز</th> : null}
-                        {showCol('actions') ? <th scope="col" className="whitespace-nowrap px-2 py-2 text-start font-semibold">اقدام باز</th> : null}
-                        {showCol('next') ? <th scope="col" className="whitespace-nowrap px-2 py-2 text-start font-semibold">موعد بعدی</th> : null}
-                        {showCol('score') ? <th scope="col" className="whitespace-nowrap px-2 py-2 text-start font-semibold">امتیاز</th> : null}
-                        {showCol('health') ? <th scope="col" className="whitespace-nowrap px-2 py-2 text-start font-semibold">سلامت</th> : null}
-                        <th scope="col" className="whitespace-nowrap px-2 py-2 text-start font-semibold"><span className="sr-only">لینک‌ها</span></th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {filteredProjects.map((p) => (
-                        <SortableProjectRow key={p.id} id={p.id} showHandle={canDragProjects}>
-                          <td className="min-w-[240px] px-2 py-2 align-top">
-                            <ProjectHoverCard project={p}>
-                              <Link href={projectHref(p.id)} prefetch className="block whitespace-normal break-words font-semibold hover:text-accent">{p.name}</Link>
-                            </ProjectHoverCard>
-                            <span className="block whitespace-normal break-words text-xs text-muted">
-                              <span dir="ltr">{p.code}</span> · {p.customer || 'بدون مشتری'}
-                            </span>
-                            {p.partial ? <Badge tone="info">فقط اقدام‌های من</Badge> : null}
-                          </td>
-                          {showCol('owner') ? (
-                            <td className="whitespace-nowrap px-2 py-2">
-                              {p.owner ? (
-                                <MemberHoverCard memberId={p.owner}>
-                                  <span className="cursor-default underline decoration-line decoration-dotted underline-offset-4">
-                                    {memberName(p.owner)}
-                                  </span>
-                                </MemberHoverCard>
-                              ) : (
-                                '—'
-                              )}
-                            </td>
-                          ) : null}
-                          {showCol('stage') ? (
-                            <td className="px-2 py-2">
-                              <span className="whitespace-nowrap">{stageLabel(p.stage)}</span>
-                              <span className={cx('mt-0.5 flex items-center gap-1 whitespace-nowrap text-xs', p.orderStatus ? 'text-info' : 'text-muted')}><Receipt className="size-3" aria-hidden />{tarazLabel(p.orderStatus)}</span>
-                            </td>
-                          ) : null}
-                          {showCol('actions') ? (
-                            <td className="whitespace-nowrap px-2 py-2">
-                              {toPersianDigits(p.openActions)}
-                              {p.overdueActions ? <span className="ms-1 text-xs font-semibold text-danger">({toPersianDigits(p.overdueActions)} معوق)</span> : null}
-                            </td>
-                          ) : null}
-                          {showCol('next') ? (
-                            <td className="px-2 py-2">
-                              {p.next ? (
-                                <>
-                                  <span className={cx('block whitespace-nowrap', p.next.overdue && 'font-semibold text-danger')}>{p.next.date ? formatJalaliHuman(p.next.date) : 'بدون تاریخ'}</span>
-                                  <span className="block max-w-56 whitespace-normal break-words text-xs text-muted">{p.next.title}</span>
-                                </>
-                              ) : (
-                                '—'
-                              )}
-                            </td>
-                          ) : null}
-                          {showCol('score') ? <td className="px-2 py-2 font-bold text-accent">{p.score === null ? '—' : toPersianDigits(p.score)}</td> : null}
-                          {showCol('health') ? (
-                            <td className="px-2 py-2">
-                              <HealthBadge p={p} />
-                            </td>
-                          ) : null}
-                          <td className="px-2 py-2">
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                aria-label={`پیش‌نمایش سریع ${p.name}`}
-                                title="پیش‌نمایش سریع در کشو"
-                                onClick={() => setQuickProjectId(p.id)}
-                                className="grid size-7 place-items-center rounded-lg text-muted hover:bg-accent-soft hover:text-accent"
-                              >
-                                <Eye className="size-4" aria-hidden />
-                              </button>
-                              <Link href={projectHref(p.id)} prefetch aria-label={`صفحهٔ ${p.name}`} title="صفحهٔ پروژه" className="grid size-7 place-items-center rounded-lg text-accent hover:bg-accent-soft">
-                                <FolderOpen className="size-4" aria-hidden />
-                              </Link>
-                              {p.driveUrl ? (
-                                <a href={p.driveUrl} target="_blank" rel="noreferrer" aria-label={`پوشهٔ درایو ${p.name}`} title="پوشهٔ درایو" className="grid size-7 place-items-center rounded-lg text-muted hover:bg-accent-soft hover:text-accent">
-                                  <ExternalLink className="size-4" aria-hidden />
-                                </a>
-                              ) : null}
-                            </div>
-                          </td>
-                        </SortableProjectRow>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                </ProjectSortableRoot>
-              )}
-            </>
-          )}
-        </Section>
-      </div>
 
-      <div className="mb-4 grid gap-4 lg:grid-cols-2">
-          <Section title="اقدام‌های معوق" icon={TimerOff} count={toPersianDigits(d.alerts.overdueActions.length)}>
-            {d.alerts.overdueActions.length === 0 ? (
-              <p className="text-sm text-muted">اقدام معوقی نیست؛ همهٔ اقدام‌های باز در موعدند یا ددلاین ندارند.</p>
-            ) : (
-              <ul className="flex flex-col divide-y divide-line" data-testid="dashboard-overdue">
-                {d.alerts.overdueActions.map((a) => (
-                  <li key={`${a.projectId}-${a.id}`}>
-                    <Link href={projectHref(a.projectId, 'actions')} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2 hover:text-accent" data-testid="overdue-row">
-                      <span className="whitespace-normal break-words text-sm font-semibold">{a.title}</span>
-                      <Badge tone="danger">{`${toPersianDigits(a.daysOverdue)} روز تأخیر`}</Badge>
-                      <span className="col-span-2 whitespace-normal break-words text-xs text-muted">
-                        {a.projectName} · {a.assigneeId ? memberName(a.assigneeId) : 'بدون مسئول'} · ددلاین {formatJalaliHuman(a.deadline)}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
-
-          <Section
-            title="هشدارها"
-            icon={BellRing}
-            count={k.actionableAlertProjects ? <span data-testid="alerts-projects-count" title="پروژه‌هایی که مایلستون یا اقدام معوق یا جلسهٔ گذشتهٔ بدون وضعیت/نتیجه دارند؛ هشدارهای صرفاً «ثبت نشده» (PRD، قرارداد، مسئول/ددلاین اقدام) حساب نمی‌شوند">{`${toPersianDigits(k.actionableAlertProjects)} پروژه با کار معوق`}</span> : undefined}
-          >
-            {k.alertProjects === 0 && d.alerts.upcomingMeetings.length === 0 ? (
-              <p className="text-sm text-muted">هشداری نیست.</p>
-            ) : (
-              <div className="flex flex-col gap-2" data-testid="dashboard-alerts">
-                <AlertGroup testId="alert-milestones" icon={Flag} title="مایلستون معوق یا ۱۴ روز آینده" tone={k.overdueMilestones ? 'danger' : 'warn'} count={d.alerts.milestonesDue.length} open>
-                  {d.alerts.milestonesDue.map((m) => (
-                    <AlertItem key={`${m.projectId}-${m.id}`} href={projectHref(m.projectId, 'milestones')} title={m.title} danger={m.overdue} meta={`${m.projectName} · ${formatJalaliHuman(m.due)}${m.overdue ? ' · معوق' : ''}`} />
-                  ))}
-                </AlertGroup>
-                <AlertGroup testId="alert-past-meetings" icon={CalendarX} title={PAST_MEETINGS_LABEL} tone="warn" count={pastMeetings.length} open>
-                  {pastMeetings.map((m) => (
-                    <AlertItem key={`${m.projectId}-${m.id}`} href={projectHref(m.projectId, 'meetings')} title={m.title} meta={`${m.projectName} · ${meetingWhen(m.startsAt)} · ${m.missing}`} />
-                  ))}
-                </AlertGroup>
-                <AlertGroup testId="alert-incomplete-actions" icon={UserRoundX} title="اقدام بدون مسئول یا ددلاین" tone="warn" count={d.alerts.incompleteActions.length}>
-                  {d.alerts.incompleteActions.map((a) => (
-                    <AlertItem key={`${a.projectId}-${a.id}`} href={projectHref(a.projectId, 'actions')} title={a.title} meta={`${a.projectName} · ${[!a.assigneeId ? 'بدون مسئول' : '', !a.deadline ? 'بدون ددلاین' : ''].filter(Boolean).join(' و ')}`} />
-                  ))}
-                </AlertGroup>
-                <AlertGroup testId="alert-no-prd" icon={FileQuestion} title="بدون PRD (لینک ثبت نشده)" tone="warn" count={d.alerts.projectsMissingPrd.length}>
-                  {d.alerts.projectsMissingPrd.map((p) => (
-                    <AlertItem key={p.id} href={projectHref(p.id)} title={p.name} meta={`${p.customer || 'بدون مشتری'} · ${stageLabel(p.stage)}`} />
-                  ))}
-                </AlertGroup>
-                <AlertGroup testId="alert-unapproved-prd" icon={FileWarning} title="PRD تأییدنشده (لینک دارد)" tone="info" count={d.alerts.projectsUnapprovedPrd.length}>
-                  {d.alerts.projectsUnapprovedPrd.map((p) => (
-                    <AlertItem key={p.id} href={projectHref(p.id)} title={p.name} meta={`${p.customer || 'بدون مشتری'} · ${stageLabel(p.stage)}`} />
-                  ))}
-                </AlertGroup>
-                <AlertGroup testId="alert-no-agreement" icon={Signature} title="بدون قرارداد" tone="warn" count={d.alerts.projectsWithoutAgreement.length}>
-                  {d.alerts.projectsWithoutAgreement.map((p) => (
-                    <AlertItem key={p.id} href={projectHref(p.id)} title={p.name} meta={`${p.customer || 'بدون مشتری'} · ${stageLabel(p.stage)}`} />
-                  ))}
-                </AlertGroup>
-                <AlertGroup testId="alert-upcoming-meetings" icon={CalendarCheck} title="جلسه‌های پیش رو" tone="info" count={d.alerts.upcomingMeetings.length}>
-                  {d.alerts.upcomingMeetings.map((m) => (
-                    <AlertItem key={`${m.projectId}-${m.id}`} href={projectHref(m.projectId, 'meetings')} title={m.title} meta={`${m.projectName} · ${meetingWhen(m.startsAt)}`} />
-                  ))}
-                </AlertGroup>
-              </div>
-            )}
-          </Section>
-
-      </div>
-
-
-      <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
-          <Section title={personal ? 'بار کاری من' : 'بار کاری تیم'} icon={Gauge} count={toPersianDigits(d.capacity.length)}>
-            {d.capacity.length === 0 ? (
-              <p className="text-sm text-muted">{isAdmin ? 'اعضا را در صفحهٔ «اعضا» ثبت کنید.' : 'حساب شما به عضوی از تیم وصل نیست.'}</p>
-            ) : (
-              <>
-                <ul className="flex flex-col gap-2.5" data-testid="dashboard-capacity">
-                  {d.capacity.map((c) => {
-                    const flag = CAPACITY_FLAG[c.flag];
-                    const width = c.loadPer10h !== null ? (c.loadPer10h / maxLoad) * 100 : (c.openActions / maxOpen) * 100;
-                    const showFlag = anyCapacity || c.flag === 'idle';
-                    return (
-                      <li key={c.memberId} className="flex flex-col gap-1" data-testid="capacity-row">
-                        <div className="flex items-center justify-between gap-2 text-sm">
-                          <span className="min-w-0 whitespace-normal break-words font-semibold">
-                            {c.name}
-                            {c.title ? <span className="ms-1 text-xs font-normal text-muted">{c.title}</span> : null}
-                          </span>
-                          <span className="flex shrink-0 items-center gap-2 text-xs text-muted">
-                            {`${toPersianDigits(c.openActions)} باز`}
-                            {c.overdueActions ? <b className="text-danger">{`${toPersianDigits(c.overdueActions)} معوق`}</b> : null}
-                            {showFlag ? <Badge tone={flag.tone}>{flag.label}</Badge> : null}
-                          </span>
-                        </div>
-                        <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
-                          <div data-grow-x className={cx('h-full rounded-full', c.flag === 'overloaded' ? 'bg-danger' : c.flag === 'no-capacity' && anyCapacity ? 'bg-warn' : 'bg-accent bg-brand')} style={{ width: `${width}%` }} />
-                        </div>
-                        {c.capacityHours !== null || c.dueThisWeek ? (
-                          <div className="flex flex-wrap gap-x-3 text-xs text-muted">
-                            {c.capacityHours !== null ? <span>{`${toPersianDigits(c.capacityHours)} ساعت/هفته`}</span> : null}
-                            {c.dueThisWeek ? <span>ددلاین این هفته: {toPersianDigits(c.dueThisWeek)}</span> : null}
-                            {c.loadPer10h !== null ? <span>{toPersianDigits(c.loadPer10h)} اقدام به ازای هر ۱۰ ساعت</span> : null}
-                          </div>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            )}
-          </Section>
-
-          <Section title="پالس هفتگی" icon={HeartPulse} count={`${toPersianDigits(d.pulses.filter((x) => x.current).length)} از ${toPersianDigits(d.pulses.length)} این هفته`}>
-            {d.pulses.length === 0 ? (
-              <p className="text-sm text-muted">پروژه‌ای برای پالس نیست.</p>
-            ) : (
-              <div data-testid="dashboard-pulses">
-                {withPulse.length ? (
-                  <ul className="flex max-h-[360px] flex-col divide-y divide-line overflow-y-auto">
-                    {withPulse.map((x) => (
-                      <li key={x.projectId}>
-                        <Link href={projectHref(x.projectId, 'pulses')} className="flex flex-col gap-0.5 py-2 hover:text-accent">
-                          <span className="flex items-center justify-between gap-2">
-                            <span className="whitespace-normal break-words text-sm font-semibold">{x.projectName}</span>
-                            <Badge tone={PULSE_TONE[x.pulse!.health]}>{MANUAL_HEALTH_LABELS[x.pulse!.health]}</Badge>
-                          </span>
-                          <span className="whitespace-normal break-words text-xs text-muted">
-                            {`هفتهٔ ${formatJalaliHuman(x.pulse!.weekStart)}${x.current ? '' : ' (قدیمی)'} · ${x.pulse!.author ? memberName(x.pulse!.author) : '—'}${x.pulse!.note ? ` · ${x.pulse!.note}` : ''}`}
-                          </span>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {withoutPulse.length ? (
-                  <details className={cx('text-xs text-muted', withPulse.length > 0 && 'mt-2 border-t border-line pt-2')} data-testid="pulses-missing">
-                    <summary className="cursor-pointer font-semibold">{`${toPersianDigits(withoutPulse.length)} پروژه هنوز پالس ندارد (از تب «پالس هفتگی» هر پروژه ثبت می‌شود)`}</summary>
-                    <ul className="mt-1.5 flex flex-wrap gap-1.5">
-                      {withoutPulse.map((x) => (
-                        <li key={x.projectId}>
-                          <Link href={projectHref(x.projectId, 'pulses')} className="inline-block rounded-full bg-surface-2 px-2 py-0.5 hover:text-accent">{x.projectName}</Link>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                ) : null}
-              </div>
-            )}
-          </Section>
-          <Section title="اقدام‌های اخیر" icon={ListTodo} count={toPersianDigits(d.recentActions.length)}>
-            {d.recentActions.length === 0 ? (
-              <p className="text-sm text-muted">اقدامی ثبت نشده.</p>
-            ) : (
-              <ul className="flex flex-col divide-y divide-line" data-testid="recent-actions">
-                {d.recentActions.map((a) => (
-                  <li key={`${a.projectId}-${a.id}`}>
-                    <Link href={projectHref(a.projectId, 'actions')} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 py-2 hover:text-accent">
-                      <span className="whitespace-normal break-words text-sm font-semibold">{a.title}</span>
-                      <Badge tone={a.overdue ? 'danger' : a.status === 'done' ? 'ok' : a.status === 'cancelled' ? 'neutral' : 'accent'}>
-                        {a.overdue ? 'معوق' : ACTION_STATUS_LABELS[a.status]}
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 ps-7 sm:ps-0">
+                      <Badge tone={STATUS_TONE[task.status]}>
+                        {ACTION_STATUS_LABELS[task.status]}
                       </Badge>
-                      <span className="col-span-2 whitespace-normal break-words text-xs text-muted">
-                        {a.projectName} · {a.assigneeId ? memberName(a.assigneeId) : 'بدون مسئول'}
-                        {a.deadline ? ` · ددلاین ${formatJalaliHuman(a.deadline)}` : ''}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
+                      {dueLabel ? (
+                        <span
+                          className={cx(
+                            'text-xs font-medium tabular-nums',
+                            isOverdue ? 'font-bold text-danger' : 'text-muted',
+                          )}
+                        >
+                          {dueLabel}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <p className="mt-4 text-xs text-muted">
+            {scope === 'mine'
+              ? 'اقدام‌هایی که مسئول آن‌ها هستید اینجا دیده می‌شوند.'
+              : selectedMemberObj
+                ? `اقدام‌های ثبت‌شده به نام ${selectedMemberObj.name} در پروژه‌های فعال.`
+                : 'اقدام‌های ثبت‌شده در پروژه‌های فعال تیم.'}
+          </p>
+        </section>
       </div>
 
-      <div className="mt-4">
-        <ActivityFeed onQuickViewProject={setQuickProjectId} />
-      </div>
-
-      <ProjectQuickSheet projectId={quickProjectId} onClose={() => setQuickProjectId(null)} />
-    </>
+      {/* مودال پیش‌نمایش تسک با دکمهٔ «باز کردن پروژه» */}
+      <TaskPreviewModal
+        task={previewTask}
+        assigneeName={previewTask ? memberName(previewTask.assigneeId) : ''}
+        canEdit={canEdit}
+        onClose={() => setPreviewTaskRef(null)}
+        onStatusChange={handleStatusChange}
+      />
+    </div>
   );
 }
