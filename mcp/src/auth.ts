@@ -20,12 +20,13 @@ function safeEq(a: string, b: string): boolean {
 type Identity =
   | { kind: 'password'; username: string; password: string }
   | { kind: 'session'; token: string }
-  | { kind: 'mcpkey'; key: string };
+  | { kind: 'mcpkey'; key: string }
+  | { kind: 'oauth'; token: string };
 
 function identityFromHeader(config: McpConfig, header: string | undefined): Identity {
   if (!header) {
     throw new AuthError(
-      'Missing Authorization header. Use "Authorization: Bearer <MCP key from settings | MCP access key | portal session token>" or "Authorization: Basic base64(username:password)" on the MCP request.',
+      'Missing Authorization header. Authenticate via OAuth 2.0, "Authorization: Bearer <MCP key | OAuth token | portal session token>", or "Authorization: Basic base64(username:password)".',
     );
   }
   const m = /^(Bearer|Basic)\s+(.+)$/i.exec(header.trim());
@@ -39,6 +40,7 @@ function identityFromHeader(config: McpConfig, header: string | undefined): Iden
     return { kind: 'password', username: decoded.slice(0, i), password: decoded.slice(i + 1) };
   }
   if (value.startsWith('erp_mcp_')) return { kind: 'mcpkey', key: value };
+  if (value.startsWith('erp_oauth_')) return { kind: 'oauth', token: value };
   if (config.accessKey && safeEq(value, config.accessKey)) {
     return { kind: 'password', username: config.serviceUsername!, password: config.servicePassword! };
   }
@@ -67,9 +69,9 @@ async function login(config: McpConfig, username: string, password: string): Pro
   throw new AuthError('ERP login did not return a session cookie.');
 }
 
-const KEY_CACHE_MS = 60 * 1000; // کلید باطل‌شده حداکثر یک دقیقه بعد رد می‌شود
+const TOKEN_CACHE_MS = 60 * 1000; // کلید یا توکن باطل‌شده حداکثر یک دقیقه بعد رد می‌شود
 
-async function exchangeKey(config: McpConfig, key: string): Promise<string> {
+async function exchangePortalCredential(config: McpConfig, key: string, label: string): Promise<string> {
   let res: Response;
   try {
     res = await fetch(config.erpBaseUrl + '/api/mcp-keys/verify', {
@@ -81,7 +83,7 @@ async function exchangeKey(config: McpConfig, key: string): Promise<string> {
     throw new Error('Could not reach ERP at ' + config.erpBaseUrl + ': ' + (e instanceof Error ? e.message : String(e)));
   }
   const body = (await res.json().catch(() => ({}))) as { token?: string; error?: string };
-  if (!res.ok || !body.token) throw new AuthError('MCP key rejected (' + res.status + '): ' + (body.error ?? res.statusText));
+  if (!res.ok || !body.token) throw new AuthError(label + ' rejected (' + res.status + '): ' + (body.error ?? res.statusText));
   return body.token;
 }
 
@@ -89,14 +91,22 @@ async function exchangeKey(config: McpConfig, key: string): Promise<string> {
 export async function getSessionToken(config: McpConfig, force = false): Promise<string> {
   const id = identityFromHeader(config, authContext.getStore()?.authorization);
   if (id.kind === 'session') return id.token;
-  const isKey = id.kind === 'mcpkey';
-  const key = isKey
-    ? createHash('sha256').update('k\0' + id.key).digest('hex')
-    : createHash('sha256').update(id.username + '\0' + id.password).digest('hex');
-  const hit = cache.get(key);
+  const isPortalToken = id.kind === 'mcpkey' || id.kind === 'oauth';
+  const cacheKey =
+    id.kind === 'mcpkey'
+      ? createHash('sha256').update('k\0' + id.key).digest('hex')
+      : id.kind === 'oauth'
+        ? createHash('sha256').update('o\0' + id.token).digest('hex')
+        : createHash('sha256').update(id.username + '\0' + id.password).digest('hex');
+  const hit = cache.get(cacheKey);
   if (!force && hit && hit.exp > Date.now()) return hit.cookie;
-  const cookie = isKey ? await exchangeKey(config, id.key) : await login(config, id.username, id.password);
+  const cookie =
+    id.kind === 'mcpkey'
+      ? await exchangePortalCredential(config, id.key, 'MCP key')
+      : id.kind === 'oauth'
+        ? await exchangePortalCredential(config, id.token, 'OAuth access token')
+        : await login(config, id.username, id.password);
   if (cache.size > 200) cache.clear();
-  cache.set(key, { cookie, exp: Date.now() + (isKey ? KEY_CACHE_MS : CACHE_MS) });
+  cache.set(cacheKey, { cookie, exp: Date.now() + (isPortalToken ? TOKEN_CACHE_MS : CACHE_MS) });
   return cookie;
 }

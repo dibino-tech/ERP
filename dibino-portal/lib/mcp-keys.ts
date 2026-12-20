@@ -107,7 +107,7 @@ export async function revokeMcpKey(id: string): Promise<McpKeyPublic | null> {
 }
 
 /** کاربر فعلیِ صاحب کلید (نقش و وضعیت همکاری دوباره از دادهٔ زنده خوانده می‌شود). */
-async function currentOwner(owner: AuthUser): Promise<AuthUser | null> {
+export async function resolveCurrentOwner(owner: AuthUser): Promise<AuthUser | null> {
   const ws = await getWorkspaceRepository().read();
   let envUsers: ReturnType<typeof parseConfiguredUsers> = [];
   try {
@@ -142,7 +142,7 @@ export async function verifyMcpKey(secret: string): Promise<{ user: AuthUser; ke
   const a = Buffer.from(doc.keyHash, 'hex');
   const b = Buffer.from(hashKey(secret), 'hex');
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  const user = await currentOwner(doc.owner);
+  const user = await resolveCurrentOwner(doc.owner);
   if (!user) return null;
   const now = new Date();
   if (!doc.lastUsedAt || now.getTime() - doc.lastUsedAt.getTime() > 60_000) {

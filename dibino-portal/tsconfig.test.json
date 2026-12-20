@@ -45,6 +45,9 @@
     "src/milestone-grid.ts",
     "lib/entity-route.ts",
     "app/api/**/*.ts",
-    "tests/**/*.ts"
+    "tests/**/*.ts",
+    "lib/mcp-keys.ts",
+    "lib/mcp-oauth.ts",
+    "app/.well-known/**/*.ts"
   ]
 }
