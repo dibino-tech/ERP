@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ArrowLeft, Bell, FolderKanban, KeyRound, Lock, Plug, Save, Settings, Tags, UserCheck, UsersRound, Video } from 'lucide-react';
+import { ArrowLeft, Bell, FolderKanban, KeyRound, Link2, Lock, Plug, Save, Settings, Tags, UserCheck, UsersRound, Video } from 'lucide-react';
 import { LABEL_COLOR_NAMES } from '../../../src/labels';
 import type { WorkspaceLabel, WorkspaceSettings } from '../../../src/types';
 import { createProjectId } from '../../../src/project-domain';
@@ -13,11 +13,12 @@ import { Button, Field, PageHeader, Section, Segmented } from '../../../src/ui/p
 import { ModuleSettingsPanel } from '../../../src/ui/settings/module-settings-panel';
 import { McpSettingsPanel } from '../../../src/ui/settings/mcp-settings-panel';
 import { NotificationSettingsPanel } from '../../../src/ui/settings/notification-settings-panel';
+import { TarazSettingsPanel } from '../../../src/ui/settings/taraz-settings-panel';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
 type LabelRow = WorkspaceLabel & { id: string };
-type SettingsTab = 'general' | 'projects' | 'hr' | 'meetings' | 'vault' | 'mcp' | 'notifications';
-const SETTINGS_TABS: SettingsTab[] = ['general', 'projects', 'hr', 'meetings', 'vault', 'mcp', 'notifications'];
+type SettingsTab = 'general' | 'projects' | 'hr' | 'meetings' | 'vault' | 'mcp' | 'taraz' | 'notifications';
+const SETTINGS_TABS: SettingsTab[] = ['general', 'projects', 'hr', 'meetings', 'vault', 'mcp', 'taraz', 'notifications'];
 
 const SETTING_FIELDS: Array<{ key: keyof WorkspaceSettings; label: string; ltr?: boolean }> = [
   { key: 'workspaceName', label: 'نام فضای کاری' },
@@ -64,6 +65,7 @@ export default function SettingsPage() {
             { value: 'meetings', label: 'جلسات', icon: Video },
             { value: 'vault', label: 'گاوصندوق', icon: KeyRound },
             { value: 'mcp', label: 'MCP', icon: Plug },
+            { value: 'taraz', label: 'اتصال تراز', icon: Link2 },
             { value: 'notifications', label: 'اعلان‌ها', icon: Bell },
           ]}
         />
@@ -156,6 +158,7 @@ export default function SettingsPage() {
       ) : null}
 
       {tab === 'mcp' ? <McpSettingsPanel /> : null}
+      {tab === 'taraz' ? <TarazSettingsPanel /> : null}
       {tab === 'notifications' ? <NotificationSettingsPanel /> : null}
     </>
   );
