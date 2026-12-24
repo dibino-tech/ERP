@@ -17,6 +17,7 @@ import {
   LoaderCircle,
   LogOut,
   Search,
+  ReceiptText,
   Settings,
   UserCheck,
   Users,
@@ -45,6 +46,7 @@ export const NAV: Array<{ href: string; label: string; short: string; icon: Icon
   { href: '/reports', label: 'گزارش‌ها', short: 'گزارش‌ها', icon: ChartColumn, tab: true },
   { href: '/members', label: 'اعضا', short: 'اعضا', icon: UsersRound, tab: true },
   { href: '/hr', label: 'منابع انسانی', short: 'منابع انسانی', icon: UserCheck },
+  { href: '/payslips', label: 'فیش حقوقی', short: 'فیش حقوقی', icon: ReceiptText },
   { href: '/calendar', label: 'تقویم یکپارچه', short: 'تقویم', icon: CalendarDays },
   { href: '/meetings', label: 'جلسات', short: 'جلسات', icon: Video },
   { href: '/vault', label: 'گاوصندوق', short: 'گاوصندوق', icon: KeyRound },
@@ -145,7 +147,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[env(safe-area-inset-top)] bg-bg" />
       {/* سایدبار معلق دسکتاپ با چیدمان خلوت سه‌بخشی */}
       <aside
-        className="glass fixed inset-y-3 right-3 z-40 hidden w-64 flex-col overflow-hidden rounded-[28px] p-3 lg:flex"
+        className="glass fixed inset-y-3 right-3 z-40 hidden w-64 flex-col overflow-hidden rounded-[28px] p-3 lg:flex print:hidden"
         aria-label="ناوبری اصلی"
       >
         {/* بخش بالا: لوگو و هویت فضای کاری */}
@@ -217,9 +219,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <div className="lg:pr-[17.5rem]">
+      <div className="lg:pr-[17.5rem] print:pr-0">
         {/* نوار بالای معلق و شیشه‌ای */}
-        <header className="glass sticky top-[calc(0.75rem+env(safe-area-inset-top))] z-30 mx-3 mt-[calc(0.75rem+env(safe-area-inset-top))] flex h-14 items-center gap-2 rounded-[22px] px-2 sm:px-3 lg:mx-4" data-testid="floating-topbar">
+        <header className="glass sticky top-[calc(0.75rem+env(safe-area-inset-top))] z-30 mx-3 mt-[calc(0.75rem+env(safe-area-inset-top))] flex h-14 items-center gap-2 rounded-[22px] px-2 sm:px-3 lg:mx-4 print:hidden" data-testid="floating-topbar">
           <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft text-accent">
             <TitleIcon className="size-[18px]" aria-hidden />
           </span>
@@ -251,7 +253,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <IconButton icon={LogOut} label="خروج" onClick={() => void logout()} className="lg:hidden" />
         </header>
 
-        <main className="mx-auto w-full max-w-[1400px] px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-6 sm:px-page-x sm:pt-[var(--space-page-top)] lg:pb-12">
+        <main className="mx-auto w-full max-w-[1400px] px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-6 sm:px-page-x sm:pt-[var(--space-page-top)] lg:pb-12 print:max-w-none print:p-0">
           <RouteReveal routeKey={pathname}>{children}</RouteReveal>
         </main>
       </div>
@@ -274,7 +276,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
         </>
       ) : null}
-      <nav className="glass fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 flex h-16 items-stretch justify-around rounded-[26px] px-1 lg:hidden" aria-label="ناوبری موبایل" data-testid="mobile-tabbar">
+      <nav className="glass print:hidden fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 flex h-16 items-stretch justify-around rounded-[26px] px-1 lg:hidden" aria-label="ناوبری موبایل" data-testid="mobile-tabbar" data-print-hide="1">
         {NAV.filter((n) => n.tab).map((item) => {
           const active = pathname.startsWith(item.href);
           const IconCmp = item.icon;
