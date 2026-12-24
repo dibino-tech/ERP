@@ -154,6 +154,7 @@ export function Section({
   actions,
   children,
   className,
+  headerClassName,
 }: {
   id?: string;
   title: string;
@@ -162,14 +163,16 @@ export function Section({
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** کلاس اضافی ردیف سربرگ (عنوان + دکمه‌ها) برای چیدمان واکنش‌گرا. */
+  headerClassName?: string;
 }) {
   return (
     <section id={id} className={cx('card p-card sm:p-[var(--space-card-lg)]', className)}>
-      <div className="mb-4 flex items-center justify-between gap-3">
+      <div className={cx('mb-4 flex items-center justify-between gap-3', headerClassName)}>
         <h2 className="flex items-center gap-2 text-base font-bold">
           {IconCmp ? <IconCmp className="size-[18px] text-accent" aria-hidden /> : null}
           {title}
-          {count !== undefined ? <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-bold text-accent">{count}</span> : null}
+          {count !== undefined ? <span className="shrink-0 whitespace-nowrap rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-bold text-accent">{count}</span> : null}
         </h2>
         {actions}
       </div>

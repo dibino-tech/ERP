@@ -419,6 +419,7 @@ function Actions({ project }: { project: PortalProject }) {
     <Section
       id={ACTIONS_TABLE_ID}
       className="scroll-mt-24"
+      headerClassName="max-sm:flex-col max-sm:items-stretch max-sm:gap-2.5"
       title="اقدام‌ها"
       icon={ListTodo}
       count={
