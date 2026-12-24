@@ -215,7 +215,15 @@ export function applyEntityOp(
           entity = project.actions[i];
           project.actions.splice(i, 1);
         } else {
-          const action = cleanAction({ ...(project.actions[i] as unknown as Record<string, unknown>), ...data, id: op.id });
+          const prevAction = project.actions[i]!;
+          const mergedRaw: Record<string, unknown> = { ...(prevAction as unknown as Record<string, unknown>), ...data, id: op.id };
+          const nextStatus = str(mergedRaw.status) || prevAction.status;
+          if (nextStatus === 'done' && !str(mergedRaw.completedAt)) {
+            mergedRaw.completedAt = getTodayIsoTehran();
+          } else if (nextStatus !== 'done' && prevAction.status === 'done' && data.completedAt === undefined) {
+            mergedRaw.completedAt = '';
+          }
+          const action = cleanAction(mergedRaw);
           project.actions[i] = action;
           entity = action;
         }

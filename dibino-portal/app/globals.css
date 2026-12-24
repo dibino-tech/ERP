@@ -459,6 +459,20 @@ input[dir='ltr']:placeholder-shown {
 .pd-table table {
   min-width: 1120px !important;
 }
+/* اقدام‌های انجام‌شده: خط‌خوردگی خوانا روی متن در دسکتاپ و موبایل */
+.action-done-row textarea,
+.action-done-row input:not([type='checkbox']),
+.action-done-row dd > span,
+.action-done-row td > span {
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  opacity: 0.72;
+}
+.action-done-row .pd-status,
+.action-done-row .pd-origin {
+  text-decoration: none;
+  opacity: 0.85;
+}
 
 /* ---------- واکنش‌گرایی صفحهٔ جزئیات پروژه (گوشی و تبلت) ---------- */
 .tabs-scroll {

@@ -198,3 +198,102 @@ export function createProjectId(): string {
     `project-${Date.now()}-${Math.random().toString(16).slice(2)}`
   );
 }
+
+
+/**
+ * آیا اقدام در تاریخ امروز (به‌وقت تهران) انجام شده است؟
+ * فقط اقدام‌هایی با وضعیت done و تاریخ تکمیل برابر با امروز true برمی‌گردانند.
+ */
+export function isActionCompletedToday(
+  action: Pick<ProjectAction, 'status' | 'completedAt'>,
+  todayIso = getTodayIsoTehran(),
+): boolean {
+  return (
+    action.status === 'done' &&
+    Boolean(action.completedAt) &&
+    action.completedAt.slice(0, 10) === todayIso
+  );
+}
+
+/**
+ * آیا اقدامِ انجام‌شده باید به‌صورت پیش‌فرض در لیست اقدامات مخفی شود؟
+ * اقدام‌های done که امروز انجام شده‌اند با خط‌خوردگی نمایش داده می‌شوند و از فردای آن روز مخفی می‌شوند.
+ */
+export function isActionHiddenByDefault(
+  action: Pick<ProjectAction, 'status' | 'completedAt'>,
+  todayIso = getTodayIsoTehran(),
+): boolean {
+  return action.status === 'done' && !isActionCompletedToday(action, todayIso);
+}
+
+export function filterProjectActionsForDisplay(
+  actions: readonly ProjectAction[],
+  opts: { statusFilter: readonly string[]; showDone: boolean; todayIso?: string },
+): { visible: ProjectAction[]; hidden: ProjectAction[]; hiddenDoneCount: number } {
+  const today = opts.todayIso ?? getTodayIsoTehran();
+  const hiddenDoneCount = actions.filter((a) => isActionHiddenByDefault(a, today)).length;
+  const visible: ProjectAction[] = [];
+  const hidden: ProjectAction[] = [];
+  const hasStatusFilter = opts.statusFilter.length > 0;
+
+  for (const action of actions) {
+    const matchesStatus = !hasStatusFilter || opts.statusFilter.includes(action.status);
+    const passesDefaultHide =
+      hasStatusFilter || opts.showDone || !isActionHiddenByDefault(action, today);
+    if (matchesStatus && passesDefaultHide) {
+      visible.push(action);
+    } else {
+      hidden.push(action);
+    }
+  }
+
+  return { visible, hidden, hiddenDoneCount };
+}
+
+/**
+ * ادغام ایمن ویرایش‌های ردیف‌های قابل‌مشاهده در جدول اقدام‌ها با ردیف‌های مخفی‌شده
+ * (مثل اقدام‌های انجام‌شدهٔ روزهای قبل یا فیلترشده) تا هیچ اقدامی هنگام ذخیره پاک نشود.
+ * همچنین با تغییر وضعیت به done تاریخ امروز ثبت می‌شود و با بازگشایی، تاریخ تکمیل پاک می‌شود.
+ */
+export function mergeVisibleActionEdits(
+  allActions: readonly ProjectAction[],
+  visibleIds: ReadonlySet<string>,
+  editedVisibleRows: readonly ProjectAction[],
+  todayIso = getTodayIsoTehran(),
+): ProjectAction[] {
+  const prevById = new Map(allActions.map((a) => [a.id, a]));
+  const stamped = editedVisibleRows.map((row) => {
+    const prev = prevById.get(row.id);
+    if (row.status === 'done') {
+      return row.completedAt ? row : { ...row, completedAt: todayIso };
+    }
+    if (prev?.status === 'done' && row.completedAt === prev.completedAt) {
+      return { ...row, completedAt: '' };
+    }
+    return row;
+  });
+
+  const editedById = new Map(stamped.map((r) => [r.id, r]));
+  const placed = new Set<string>();
+  const merged: ProjectAction[] = [];
+
+  for (const existing of allActions) {
+    if (!visibleIds.has(existing.id)) {
+      merged.push(existing);
+      continue;
+    }
+    const updated = editedById.get(existing.id);
+    if (updated) {
+      merged.push(updated);
+      placed.add(updated.id);
+    }
+  }
+
+  for (const row of stamped) {
+    if (!placed.has(row.id)) {
+      merged.push(row);
+    }
+  }
+
+  return merged;
+}
