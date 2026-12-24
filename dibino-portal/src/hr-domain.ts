@@ -815,3 +815,89 @@ export function buildWeeklyHoursSummary(
     hasSchedule,
   };
 }
+
+
+export type TodayPresenceStatus = 'online' | 'offline';
+
+export interface TodayPresenceItem {
+  memberId: string;
+  name: string;
+  /** 'online' وقتی ورود باز دارد؛ 'offline' وقتی امروز حضور داشته و خروج زده است */
+  status: TodayPresenceStatus;
+  /** جمع مدت حضور امروز تا لحظهٔ محاسبه به ثانیه (شامل بازهٔ باز جاری برای افراد آنلاین) */
+  totalSeconds: number;
+  /** زمان آخرین ورود باز به وقت تهران (YYYY-MM-DDTHH:mm:ss) برای افراد آنلاین؛ در غیر این صورت null */
+  activeCheckInAt: string | null;
+}
+
+export interface TodayPresencePayload {
+  /** تاریخ امروز به وقت تهران (YYYY-MM-DD) */
+  date: string;
+  /** زمان سرور به وقت تهران (YYYY-MM-DDTHH:mm:ss) */
+  serverNow: string;
+  items: TodayPresenceItem[];
+}
+
+/** نمایش کوتاه مدت حضور به‌صورت HH:MM با ارقام فارسی (برای افراد خارج‌شده در امروز). */
+export function formatDurationShort(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const totalMins = Math.floor(clamped / 60);
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  return toPersianDigits(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+}
+
+/**
+ * فهرست حضور امروز (بر مبنای تاریخ تهران) برای نمایش زنده در سایدبار:
+ * - آنلاین‌ها (دارای ورود باز) با وضعیت 'online' و جمع مدت حضور تا همین لحظه
+ * - خارج‌شده‌های امروز (دارای تردد امروز ولی بدون ورود باز) با وضعیت 'offline'
+ */
+export function buildTodayPresenceList(
+  members: ReadonlyArray<{ id: string; name: string }>,
+  workDays: ReadonlyArray<WorkDay>,
+  now = new Date(),
+): TodayPresencePayload {
+  const date = getTodayIsoTehran(now);
+  const serverNow = nowTehranIsoSeconds(now);
+  const memberById = new Map(members.map((m) => [m.id, m]));
+  const byMember = new Map<string, { item: TodayPresenceItem; updatedAt: string }>();
+
+  for (const wd of workDays) {
+    if (wd.date !== date || !wd.entries || wd.entries.length === 0) continue;
+    const member = memberById.get(wd.memberId);
+    if (!member) continue;
+
+    const open = getOpenCheckIn(wd);
+    const status: TodayPresenceStatus = open ? 'online' : 'offline';
+    const totalSeconds = open
+      ? computeWorkDayDurationSeconds(wd, serverNow)
+      : computeWorkDayDurationSeconds(wd);
+
+    const candidate: TodayPresenceItem = {
+      memberId: member.id,
+      name: member.name,
+      status,
+      totalSeconds,
+      activeCheckInAt: open ? open.at : null,
+    };
+
+    const existing = byMember.get(member.id);
+    if (
+      !existing ||
+      (existing.item.status !== 'online' && candidate.status === 'online') ||
+      (existing.item.status === candidate.status && wd.updatedAt > existing.updatedAt)
+    ) {
+      byMember.set(member.id, { item: candidate, updatedAt: wd.updatedAt });
+    }
+  }
+
+  const items = [...byMember.values()]
+    .map((entry) => entry.item)
+    .sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'online' ? -1 : 1;
+      if (b.totalSeconds !== a.totalSeconds) return b.totalSeconds - a.totalSeconds;
+      return a.name.localeCompare(b.name, 'fa');
+    });
+
+  return { date, serverNow, items };
+}

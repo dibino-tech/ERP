@@ -28,6 +28,7 @@ import { getOpenCheckIn } from '../hr-domain';
 import { getTodayIsoTehran, toPersianDigits } from '../jalali';
 import { CommandPalette } from './command-palette';
 import { ProfilePopover } from './smart/profile-popover';
+import { SidebarPresence } from './sidebar-presence';
 import { cx, IconButton } from './primitives';
 import { RouteReveal } from './motion';
 import { useSyncState, useWorkspace } from './workspace-context';
@@ -195,6 +196,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             })}
           </nav>
         </div>
+
+        {/* بخش حضور زندهٔ تیم در امروز */}
+        <SidebarPresence />
 
         {/* بخش پایین ثابت: تنظیمات + کارت پروفایل */}
         <div className="mt-2 flex shrink-0 flex-col gap-1.5 border-t border-line pt-2">

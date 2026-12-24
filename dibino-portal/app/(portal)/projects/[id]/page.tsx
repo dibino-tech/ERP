@@ -12,6 +12,8 @@ import {
   FolderOpen,
   HeartPulse,
   Check,
+  Eye,
+  EyeOff,
   Info,
   KeyRound,
   Link2,
@@ -43,7 +45,9 @@ import {
   toOptions,
 } from '../../../../src/labels';
 import { ACTION_ORIGIN_SUGGESTIONS } from '../../../../src/labels';
-import { calculateProjectPriority, createProjectId, getMilestoneWarnings, isHttpUrl } from '../../../../src/project-domain';
+import { calculateProjectPriority, createProjectId,
+  filterProjectActionsForDisplay,
+  mergeVisibleActionEdits, getMilestoneWarnings, isHttpUrl } from '../../../../src/project-domain';
 import type {
   ProjectAction,
   ProjectAddress,
@@ -372,11 +376,19 @@ function Actions({ project }: { project: PortalProject }) {
   const save = useProjectTable<ProjectAction>(project.id, 'actions');
   const today = getTodayIsoTehran();
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [showDone, setShowDone] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
-  const filteredActions = statusFilter.length
-    ? project.actions.filter((a) => statusFilter.includes(a.status))
-    : project.actions;
+  const { visible: filteredActions, hiddenDoneCount } = useMemo(
+    () =>
+      filterProjectActionsForDisplay(project.actions, {
+        statusFilter,
+        showDone,
+        todayIso: today,
+      }),
+    [project.actions, statusFilter, showDone, today],
+  );
+  const isFiltered = statusFilter.length > 0 || (!showDone && hiddenDoneCount > 0);
   const openActions = project.actions.filter((a) => a.status === 'open' || a.status === 'in-progress');
 
   const bulkUpdateStatus = (nextStatus: ProjectAction['status']) => {
@@ -386,7 +398,11 @@ function Actions({ project }: { project: PortalProject }) {
     save(
       project.actions.map((a) =>
         ids.includes(a.id)
-          ? { ...a, status: nextStatus, completedAt: nextStatus === 'done' ? today : a.completedAt }
+          ? {
+              ...a,
+              status: nextStatus,
+              completedAt: nextStatus === 'done' ? today : '',
+            }
           : a,
       ),
     );
@@ -406,12 +422,28 @@ function Actions({ project }: { project: PortalProject }) {
       title="اقدام‌ها"
       icon={ListTodo}
       count={
-        statusFilter.length
+        isFiltered
           ? `${toPersianDigits(filteredActions.length)} از ${toPersianDigits(project.actions.length)}`
           : toPersianDigits(project.actions.length)
       }
       actions={
         <div className="flex flex-wrap items-center gap-1.5">
+          {statusFilter.length === 0 ? (
+            <Button
+              size="sm"
+              variant={showDone ? 'primary' : 'secondary'}
+              icon={showDone ? EyeOff : Eye}
+              aria-pressed={showDone}
+              data-testid="toggle-show-done-actions"
+              onClick={() => setShowDone((prev) => !prev)}
+            >
+              {showDone
+                ? 'مخفی کردن انجام‌شده‌ها'
+                : hiddenDoneCount > 0
+                  ? `نمایش انجام‌شده‌ها (${toPersianDigits(hiddenDoneCount)})`
+                  : 'نمایش انجام‌شده‌ها'}
+            </Button>
+          ) : null}
           <FacetedFilterPopover
             label="وضعیت"
             options={toOptions(ACTION_STATUS_LABELS)}
@@ -448,29 +480,25 @@ function Actions({ project }: { project: PortalProject }) {
         highlightNew
         cardQuery="(max-width: 1279px)"
         rows={filteredActions}
+        rowClassName={(r) => (r.status === 'done' ? 'action-done-row' : undefined)}
         allowAdd={statusFilter.length === 0}
         readOnly={!canEdit}
         createRow={() => ({ id: createProjectId(), title: '', origin: '', assigneeId: '', createdAt: '', deadline: '', completedAt: '', status: '' as ProjectAction['status'], description: '' })}
         defaults={() => ({ createdAt: today, status: 'open' })}
         fit
         columns={[
-          { key: 'title', label: 'اقدام', required: true, fitWidth: '30%', multiline: true },
-          { key: 'origin', label: 'منشأ', placeholder: 'جلسه، تماس مشتری…', fitWidth: '8%', suggestions: ACTION_ORIGIN_SUGGESTIONS, adorn: (r) => <OriginTag origin={r.origin} /> },
-          { key: 'assigneeId', label: 'مسئول', type: 'select', options: members, fitWidth: '10%' },
-          { key: 'createdAt', label: 'ایجاد', type: 'date', fitWidth: '7.25rem' },
-          { key: 'deadline', label: 'ددلاین', type: 'date', fitWidth: '7.25rem' },
-          { key: 'status', label: 'وضعیت', type: 'select', options: toOptions(ACTION_STATUS_LABELS), fitWidth: '6.75rem', adorn: (r) => <StatusTag status={r.status} /> },
-          { key: 'completedAt', label: 'تکمیل', type: 'date', fitWidth: '7.25rem' },
-          { key: 'description', label: 'توضیحات', fitWidth: '18%', multiline: true },
+          { key: 'title', label: 'اقدام', required: true, fitWidth: '18%', multiline: true },
+          { key: 'origin', label: 'منشأ', placeholder: 'جلسه، تماس مشتری…', fitWidth: '6.5%', suggestions: ACTION_ORIGIN_SUGGESTIONS, adorn: (r) => <OriginTag origin={r.origin} /> },
+          { key: 'assigneeId', label: 'مسئول', type: 'select', options: members, fitWidth: '9.5%' },
+          { key: 'createdAt', label: 'ایجاد', type: 'date', fitWidth: '6.75rem' },
+          { key: 'deadline', label: 'ددلاین', type: 'date', fitWidth: '6.75rem' },
+          { key: 'status', label: 'وضعیت', type: 'select', options: toOptions(ACTION_STATUS_LABELS), fitWidth: '6rem', adorn: (r) => <StatusTag status={r.status} /> },
+          { key: 'completedAt', label: 'تکمیل', type: 'date', fitWidth: '6.75rem' },
+          { key: 'description', label: 'توضیحات', multiline: true },
         ]}
         onChange={(rows) => {
-          const stamped = rows.map((r) => (r.status === 'done' && !r.completedAt ? { ...r, completedAt: today } : r));
-          if (statusFilter.length === 0) {
-            save(stamped);
-            return;
-          }
-          const hidden = project.actions.filter((a) => !statusFilter.includes(a.status));
-          save([...hidden, ...stamped]);
+          const visibleIds = new Set(filteredActions.map((a) => a.id));
+          save(mergeVisibleActionEdits(project.actions, visibleIds, rows, today));
         }}
       />
       <CustomerNote actions={project.actions} />

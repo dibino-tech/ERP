@@ -72,6 +72,7 @@ export function ExcelTable<T extends { id: string }>({
   className,
   highlightNew = false,
   cardQuery,
+  rowClassName,
 }: {
   rows: T[];
   columns: Array<GridColumn<T>>;
@@ -94,6 +95,8 @@ export function ExcelTable<T extends { id: string }>({
   highlightNew?: boolean;
   /** media query که در آن به‌جای جدول، نمای کارتی نمایش داده می‌شود (پیش‌فرض: موبایل زیر ۷۶۸px). */
   cardQuery?: string;
+  /** کلاس اضافی برای هر ردیف غیرپیش‌نویس (در هر دو نمای جدول دسکتاپ و کارت موبایل). */
+  rowClassName?: (row: T) => string | undefined;
 }) {
   const mobileDefault = useIsMobile();
   const cardMatch = useMediaQuery(cardQuery ?? MOBILE_QUERY);
@@ -323,7 +326,7 @@ export function ExcelTable<T extends { id: string }>({
             return (
               <li
                 key={r.id}
-                className={cx('rounded-tile border p-3.5', isDraft ? 'excel-draft border-dashed border-line bg-surface-2/30' : 'border-line bg-surface-2/40', newIds.has(r.id) && 'pd-new-row')}
+                className={cx('rounded-tile border p-3.5', isDraft ? 'excel-draft border-dashed border-line bg-surface-2/30' : 'border-line bg-surface-2/40', !isDraft && rowClassName?.(r), newIds.has(r.id) && 'pd-new-row')}
                 data-draft={isDraft || undefined}
                 data-testid="excel-card"
               >
@@ -414,7 +417,7 @@ export function ExcelTable<T extends { id: string }>({
             {all.map((r, index) => {
               const isDraft = adding && r.id === draft.id;
               return (
-                <tr key={r.id} className={cx('border-t border-line', isDraft ? 'excel-draft border-dashed bg-surface-2/30' : 'hover:bg-accent-soft/40', newIds.has(r.id) && 'pd-new-row')} data-draft={isDraft || undefined}>
+                <tr key={r.id} className={cx('border-t border-line', isDraft ? 'excel-draft border-dashed bg-surface-2/30' : 'hover:bg-accent-soft/40', !isDraft && rowClassName?.(r), newIds.has(r.id) && 'pd-new-row')} data-draft={isDraft || undefined}>
                   <td className="px-2 pt-3 text-center align-top text-xs text-muted">{isDraft ? <Plus className="mx-auto size-3.5 opacity-60" aria-label="ردیف تازه" /> : toPersianDigits(index + 1)}</td>
                   {columns.map((c) => {
                     if (c.render) {
