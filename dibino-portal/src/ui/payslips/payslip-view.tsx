@@ -2,19 +2,28 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   AlertCircle,
+  BellRing,
   Briefcase,
   Building2,
   Calendar,
+  CheckCircle2,
   Clock,
   CreditCard,
+  EyeOff,
   FolderKanban,
   Gift,
   Layers,
   Link2,
+  LoaderCircle,
+  MessageSquareText,
   Printer,
   ReceiptText,
+  RefreshCw,
+  Save,
+  Send,
   UserRound,
   Wallet,
 } from 'lucide-react';
@@ -24,8 +33,10 @@ import {
   formatCardNumber,
   formatIban,
   formatToman,
+  MAX_ADMIN_NOTE_LENGTH,
   type MonthlyPayslip,
-  type PayslipPeriod,
+  type PayslipPeriodWithStatus,
+  type PayslipPublicationView,
   type PayslipStatus,
 } from '../../payslip-domain';
 import { Button, cx } from '../primitives';
@@ -62,9 +73,10 @@ export type PayslipApiResponse = {
     cooperationType: string;
     bankAccount: PayslipBankInfo | null;
   } | null;
-  availablePeriods: PayslipPeriod[];
-  selectedPeriod: PayslipPeriod | null;
+  availablePeriods: PayslipPeriodWithStatus[];
+  selectedPeriod: PayslipPeriodWithStatus | null;
   payslip: MonthlyPayslip | null;
+  publication?: PayslipPublicationView | null;
   members?: AdminMemberOption[];
   error?: string;
 };
@@ -102,10 +114,12 @@ function Amount({
   value,
   size = 'md',
   inverted = false,
+  kpi = false,
 }: {
   value: number;
   size?: 'sm' | 'md' | 'lg' | 'xl';
   inverted?: boolean;
+  kpi?: boolean;
 }) {
   const numCls = {
     sm: 'text-sm font-bold',
@@ -118,25 +132,39 @@ function Amount({
     : 'text-[11px] font-medium text-muted';
   return (
     <span className="inline-flex items-baseline gap-1 tabular-nums">
-      <span className={numCls}>{formatToman(value)}</span>
+      <span className={cx(numCls, kpi && 'payslip-print-kpi-amount')}>{formatToman(value)}</span>
       <span className={unitCls}>تومان</span>
     </span>
   );
 }
 
 export function PayslipView() {
+  const searchParams = useSearchParams();
+  const initialYearParam = Number(searchParams.get('year') || '') || null;
+  const initialMonthParam = Number(searchParams.get('month') || '') || null;
+  const initialMemberParam = searchParams.get('memberId') || '';
+
   const [data, setData] = useState<PayslipApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const [selectedMemberId, setSelectedMemberId] = useState<string>('');
-  const [selectedYear, setSelectedYear] = useState<number | null>(null);
-  const [selectedMonth, setSelectedMonth] = useState<number | null>(null);
+  const [selectedMemberId, setSelectedMemberId] = useState<string>(initialMemberParam);
+  const [selectedYear, setSelectedYear] = useState<number | null>(initialYearParam);
+  const [selectedMonth, setSelectedMonth] = useState<number | null>(initialMonthParam);
+
+  // Admin publication / note editor state
+  const [noteDraft, setNoteDraft] = useState('');
+  const [actionBusy, setActionBusy] = useState<'' | 'save' | 'publish' | 'unpublish'>('');
+  const [actionMessage, setActionMessage] = useState<{
+    kind: 'ok' | 'err';
+    text: string;
+  } | null>(null);
 
   const fetchPayslip = useCallback(
     async (opts?: { memberId?: string; year?: number | null; month?: number | null }) => {
       setLoading(true);
       setError('');
+      setActionMessage(null);
       try {
         const qs = new URLSearchParams();
         if (opts?.memberId) qs.set('memberId', opts.memberId);
@@ -154,6 +182,7 @@ export function PayslipView() {
           return;
         }
         setData(payload);
+        setNoteDraft(payload.publication?.adminNote ?? '');
         if (payload.member?.id && !opts?.memberId) {
           setSelectedMemberId(payload.member.id);
         }
@@ -174,7 +203,13 @@ export function PayslipView() {
   );
 
   useEffect(() => {
-    void fetchPayslip();
+    void fetchPayslip({
+      memberId: initialMemberParam || undefined,
+      year: initialYearParam,
+      month: initialMonthParam,
+    });
+    // Only run on initial mount with URL params
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchPayslip]);
 
   // Distinct available years (only years where this user has payslips)
@@ -184,7 +219,7 @@ export function PayslipView() {
     return Array.from(set).sort((a, b) => b - a);
   }, [data?.availablePeriods]);
 
-  // Available months for the currently selected year (only months where this user has payslips)
+  // Available months for the currently selected year
   const availableMonthsForYear = useMemo(() => {
     if (!selectedYear) return [];
     return (data?.availablePeriods ?? [])
@@ -222,9 +257,123 @@ export function PayslipView() {
     void fetchPayslip({ memberId });
   }
 
+  async function handleSaveDraftNote() {
+    if (!data?.isAdmin || !data.member || !data.selectedPeriod) return;
+    setActionBusy('save');
+    setActionMessage(null);
+    try {
+      const res = await fetch('/api/payslips/publication', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          memberId: data.member.id,
+          year: data.selectedPeriod.year,
+          month: data.selectedPeriod.month,
+          adminNote: noteDraft,
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        publication?: PayslipPublicationView;
+        error?: string;
+      };
+      if (!res.ok || !json.publication) {
+        setActionMessage({ kind: 'err', text: json.error || 'ذخیره توضیحات ناموفق بود.' });
+        return;
+      }
+      const nextPub = json.publication;
+      setNoteDraft(nextPub.adminNote);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              publication: nextPub,
+              availablePeriods: prev.availablePeriods.map((p) =>
+                p.year === prev.selectedPeriod?.year && p.month === prev.selectedPeriod?.month
+                  ? { ...p, publicationStatus: nextPub.status }
+                  : p,
+              ),
+            }
+          : prev,
+      );
+      setActionMessage({ kind: 'ok', text: 'توضیحات مدیر ذخیره شد.' });
+    } catch {
+      setActionMessage({ kind: 'err', text: 'خطا در ارتباط با سرور هنگام ذخیره توضیحات.' });
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function handlePublish(action: 'publish' | 'unpublish') {
+    if (!data?.isAdmin || !data.member || !data.selectedPeriod) return;
+    setActionBusy(action);
+    setActionMessage(null);
+    try {
+      const res = await fetch('/api/payslips/publish', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          memberId: data.member.id,
+          year: data.selectedPeriod.year,
+          month: data.selectedPeriod.month,
+          adminNote: noteDraft,
+          action,
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        publication?: PayslipPublicationView;
+        notificationSent?: boolean;
+        notificationDetails?: { message?: string };
+        error?: string;
+      };
+      if (!res.ok || !json.publication) {
+        setActionMessage({
+          kind: 'err',
+          text: json.error || (action === 'publish' ? 'انتشار فیش ناموفق بود.' : 'لغو انتشار ناموفق بود.'),
+        });
+        return;
+      }
+      const nextPub = json.publication;
+      setNoteDraft(nextPub.adminNote);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              publication: nextPub,
+              availablePeriods: prev.availablePeriods.map((p) =>
+                p.year === prev.selectedPeriod?.year && p.month === prev.selectedPeriod?.month
+                  ? { ...p, publicationStatus: nextPub.status }
+                  : p,
+              ),
+            }
+          : prev,
+      );
+      if (action === 'publish') {
+        setActionMessage({
+          kind: 'ok',
+          text: json.notificationDetails?.message || 'فیش حقوقی با موفقیت منتشر شد.',
+        });
+      } else {
+        setActionMessage({
+          kind: 'ok',
+          text: 'انتشار فیش لغو شد و دیگر برای همکار نمایش داده نمی‌شود.',
+        });
+      }
+    } catch {
+      setActionMessage({ kind: 'err', text: 'خطا در ارتباط با سرور.' });
+    } finally {
+      setActionBusy('');
+    }
+  }
+
   const payslip = data?.payslip ?? null;
+  const publication = data?.publication ?? null;
   const bank = data?.tarazPerson?.bankAccount ?? null;
   const hasBank = Boolean(bank && (bank.bankName || bank.cardNumber || bank.iban));
+
+  // Admin sees live preview of what they type in the note box; employee sees published adminNote
+  const displayedAdminNote = (data?.isAdmin ? noteDraft : publication?.adminNote ?? '').trim();
 
   const presentGroupCount = payslip
     ? [
@@ -237,9 +386,9 @@ export function PayslipView() {
 
   return (
     <div className="payslip-print-root flex flex-col gap-5">
-      {/* A4 Print Header (only visible in print/PDF) */}
+      {/* A4 Print Header (only visible in print/PDF, identical on mobile & desktop) */}
       {payslip ? (
-        <div className="hidden items-center justify-between border-b-2 border-[#3A1FA6] pb-3 print:flex">
+        <div className="payslip-print-header hidden items-center justify-between border-b-2 border-[#3A1FA6] px-1 pb-3 print:flex">
           <div className="flex items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/dibino-logo-light.png" alt="دیبینو" className="h-7 w-auto" />
@@ -248,111 +397,288 @@ export function PayslipView() {
             <img src="/loop-wordmark.svg" alt="Loop" className="h-6 w-auto" />
           </div>
           <div className="text-left">
-            <div className="text-base font-extrabold text-[#14102B]">
-              فیش حقوقی · {payslip.monthName} {toPersianDigits(payslip.year)}
+            <div className="text-sm font-extrabold text-[#14102b]">
+              فیش حقوقی — {payslip.monthName} {toPersianDigits(payslip.year)}
             </div>
-            <div className="text-xs text-[#6E6A85]">دوره: {payslip.periodRange}</div>
+            <div className="text-[11px] text-slate-600">
+              {data?.member?.name || data?.tarazPerson?.name || ''}
+              {data?.member?.title ? ` · ${data.member.title}` : ''}
+            </div>
           </div>
         </div>
       ) : null}
 
-      {/* Top Controls Bar (hidden in print) */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between print:hidden">
+      {/* Top Page Header & Controls (hidden in print) */}
+      <div
+        className="payslip-no-print flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between print:hidden"
+        data-print-hide="1"
+      >
         <div className="flex items-center gap-3">
-          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent">
+          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#3A1FA6]/10 text-[#3A1FA6]">
             <ReceiptText className="size-5" />
           </span>
           <div>
-            <h1 className="text-xl font-extrabold tracking-tight text-fg">فیش حقوقی</h1>
-            <p className="text-xs text-muted">منابع انسانی · فیش‌های ماهانهٔ شما (مبالغ به تومان)</p>
+            <h1 className="text-lg font-extrabold tracking-tight text-fg sm:text-xl">فیش حقوقی</h1>
+            <p className="text-xs text-muted">
+              {payslip
+                ? `دوره ${payslip.monthName} ${toPersianDigits(payslip.year)} (${payslip.periodRange})`
+                : data?.isAdmin
+                  ? 'بررسی، افزودن توضیحات و انتشار فیش حقوقی اعضای تیم'
+                  : 'مشاهده و چاپ فیش‌های حقوقی منتشرشده شما'}
+            </p>
           </div>
         </div>
 
+        {/* Selectors & Print button */}
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Admin-only member selector */}
           {data?.isAdmin && data.members && data.members.length > 0 ? (
-            <div className="flex items-center gap-1.5">
-              <label htmlFor="payslip-member" className="sr-only">
-                انتخاب همکار
-              </label>
+            <label className="flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs">
+              <UserRound className="size-3.5 text-muted" />
+              <span className="text-muted">همکار:</span>
               <select
-                id="payslip-member"
-                className="field min-w-[165px] text-xs font-semibold"
-                value={selectedMemberId}
+                value={selectedMemberId || data.member?.id || ''}
                 onChange={(e) => handleMemberChange(e.target.value)}
-                disabled={loading}
+                className="bg-transparent font-bold text-fg outline-none"
+                aria-label="انتخاب همکار"
+                data-testid="payslip-member-select"
               >
                 {data.members.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
-                    {m.title ? ` · ${m.title}` : ''}
                   </option>
                 ))}
               </select>
-            </div>
+            </label>
           ) : null}
 
-          {/* Year selector (only years with payslips) */}
-          <div className="flex items-center gap-1.5">
-            <label htmlFor="payslip-year" className="sr-only">
-              انتخاب سال
-            </label>
-            <select
-              id="payslip-year"
-              className="field min-w-[104px] text-xs font-semibold"
-              value={selectedYear ?? ''}
-              onChange={(e) => handleYearChange(Number(e.target.value))}
-              disabled={loading || availableYears.length === 0}
-            >
-              {availableYears.length === 0 ? (
-                <option value="">سال</option>
-              ) : (
-                availableYears.map((y) => (
-                  <option key={y} value={y}>
-                    سال {toPersianDigits(y)}
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
+          {availableYears.length > 0 ? (
+            <>
+              <label className="flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs">
+                <Calendar className="size-3.5 text-muted" />
+                <span className="text-muted">سال:</span>
+                <select
+                  value={selectedYear ?? ''}
+                  onChange={(e) => handleYearChange(Number(e.target.value))}
+                  className="bg-transparent font-bold text-fg outline-none"
+                  aria-label="انتخاب سال"
+                  data-testid="payslip-year-select"
+                >
+                  {availableYears.map((y) => (
+                    <option key={y} value={y}>
+                      {toPersianDigits(y)}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-          {/* Month selector (only months in selected year with payslips) */}
-          <div className="flex items-center gap-1.5">
-            <label htmlFor="payslip-month" className="sr-only">
-              انتخاب ماه
-            </label>
-            <select
-              id="payslip-month"
-              className="field min-w-[120px] text-xs font-semibold"
-              value={selectedMonth ?? ''}
-              onChange={(e) => handleMonthChange(Number(e.target.value))}
-              disabled={loading || availableMonthsForYear.length === 0}
-            >
-              {availableMonthsForYear.length === 0 ? (
-                <option value="">ماه</option>
-              ) : (
-                availableMonthsForYear.map((p) => (
-                  <option key={`${p.year}-${p.month}`} value={p.month}>
-                    {p.monthName}
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
+              <label className="flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs">
+                <span className="text-muted">ماه:</span>
+                <select
+                  value={selectedMonth ?? ''}
+                  onChange={(e) => handleMonthChange(Number(e.target.value))}
+                  className="bg-transparent font-bold text-fg outline-none"
+                  aria-label="انتخاب ماه"
+                  data-testid="payslip-month-select"
+                >
+                  {availableMonthsForYear.map((p) => (
+                    <option key={`${p.year}-${p.month}`} value={p.month}>
+                      {p.monthName}
+                      {data?.isAdmin
+                        ? p.publicationStatus === 'published'
+                          ? ' ✓ منتشرشده'
+                          : p.publicationStatus === 'draft'
+                            ? ' (پیش‌نویس)'
+                            : ' (در انتظار تأیید)'
+                        : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          ) : null}
 
-          <Button
-            variant="secondary"
-            icon={Printer}
-            disabled={!payslip || loading}
-            onClick={() => window.print()}
-          >
-            چاپ / ذخیره PDF
-          </Button>
+          {payslip ? (
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => window.print()}
+              className="gap-2 rounded-xl bg-[#3A1FA6] text-white hover:bg-[#311a8f]"
+              data-testid="payslip-print-btn"
+            >
+              <Printer className="size-4" />
+              چاپ / دانلود PDF
+            </Button>
+          ) : null}
         </div>
       </div>
 
+      {/* Admin Approval, Manager Note & Publish Control Panel (hidden in print & for employees) */}
+      {data?.isAdmin && payslip && data.selectedPeriod ? (
+        <section
+          className="payslip-no-print card border-accent/30 bg-surface p-4 sm:p-5 print:hidden"
+          data-print-hide="1"
+          data-testid="payslip-admin-panel"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-extrabold text-fg">وضعیت صدور و انتشار فیش:</span>
+              {publication?.status === 'published' ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#BDE8CD] bg-[#E8F7EE] px-3 py-1 text-xs font-bold text-[#15803D]">
+                  <CheckCircle2 className="size-3.5" />
+                  منتشرشده{publication.publishedAtJalali ? ` در ${publication.publishedAtJalali}` : ''}
+                </span>
+              ) : publication?.status === 'draft' ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F2D299] bg-[#FFF4E0] px-3 py-1 text-xs font-bold text-[#B45309]">
+                  <Clock className="size-3.5" />
+                  پیش‌نویس (منتشر نشده برای همکار)
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F2D299] bg-[#FFF4E0] px-3 py-1 text-xs font-bold text-[#B45309]">
+                  <Clock className="size-3.5" />
+                  در انتظار تأیید و انتشار مدیر
+                </span>
+              )}
+
+              {publication?.hasTarazChanges ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                  <RefreshCw className="size-3" />
+                  ارقام تراز پس از انتشار تغییر کرده است
+                </span>
+              ) : null}
+            </div>
+
+            <div className="text-[11px] text-muted">
+              تراز فقط منبع اطلاعات است؛ تا زمانی که فیش را منتشر نکنید برای همکار نمایش داده نمی‌شود.
+            </div>
+          </div>
+
+          <div className="mt-3.5">
+            <label className="block">
+              <span className="mb-1.5 flex items-center justify-between text-xs font-bold text-fg">
+                <span className="inline-flex items-center gap-1.5">
+                  <MessageSquareText className="size-3.5 text-[#3A1FA6]" />
+                  توضیحات مدیر (نمایش در فیش حقوقی همکار)
+                </span>
+                <span className="text-[11px] font-normal text-muted">
+                  {toPersianDigits(noteDraft.length)} / {toPersianDigits(MAX_ADMIN_NOTE_LENGTH)}
+                </span>
+              </span>
+              <textarea
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value.slice(0, MAX_ADMIN_NOTE_LENGTH))}
+                rows={2}
+                placeholder="مثلاً توضیح پاداش، کسر یا اضافه، زمان تسویه یا پیام برای همکار قبل از انتشار فیش…"
+                className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-fg placeholder:text-muted/70 focus:border-[#3A1FA6] focus:outline-none"
+                data-testid="payslip-admin-note-input"
+              />
+            </label>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={Boolean(actionBusy)}
+                onClick={() => void handleSaveDraftNote()}
+                className="gap-1.5 rounded-xl"
+                data-testid="payslip-save-draft-btn"
+              >
+                {actionBusy === 'save' ? (
+                  <LoaderCircle className="size-4 animate-spin" />
+                ) : (
+                  <Save className="size-4" />
+                )}
+                ذخیره پیش‌نویس توضیحات
+              </Button>
+
+              {publication?.status === 'published' ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    disabled={Boolean(actionBusy)}
+                    onClick={() => void handlePublish('publish')}
+                    className="gap-1.5 rounded-xl bg-[#3A1FA6] text-white hover:bg-[#311a8f]"
+                    data-testid="payslip-republish-btn"
+                  >
+                    {actionBusy === 'publish' ? (
+                      <LoaderCircle className="size-4 animate-spin" />
+                    ) : (
+                      <RefreshCw className="size-4" />
+                    )}
+                    به‌روزرسانی و انتشار مجدد
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={Boolean(actionBusy)}
+                    onClick={() => void handlePublish('unpublish')}
+                    className="gap-1.5 rounded-xl text-red-700 hover:bg-red-50"
+                    data-testid="payslip-unpublish-btn"
+                  >
+                    {actionBusy === 'unpublish' ? (
+                      <LoaderCircle className="size-4 animate-spin" />
+                    ) : (
+                      <EyeOff className="size-4" />
+                    )}
+                    لغو انتشار
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={Boolean(actionBusy)}
+                  onClick={() => void handlePublish('publish')}
+                  className="gap-1.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700"
+                  data-testid="payslip-publish-btn"
+                >
+                  {actionBusy === 'publish' ? (
+                    <LoaderCircle className="size-4 animate-spin" />
+                  ) : (
+                    <Send className="size-4" />
+                  )}
+                  تأیید و انتشار فیش + ارسال اعلان
+                </Button>
+              )}
+            </div>
+
+            {publication?.notifiedAt ? (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+                <BellRing className="size-3.5" />
+                اعلان انتشار برای همکار ارسال شده است
+              </span>
+            ) : null}
+          </div>
+
+          {actionMessage ? (
+            <div
+              className={cx(
+                'mt-3 flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold',
+                actionMessage.kind === 'ok'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-red-200 bg-red-50 text-red-800',
+              )}
+              role="status"
+            >
+              {actionMessage.kind === 'ok' ? (
+                <CheckCircle2 className="size-4 shrink-0" />
+              ) : (
+                <AlertCircle className="size-4 shrink-0" />
+              )}
+              <span>{actionMessage.text}</span>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {/* Error */}
       {error ? (
-        <div className="flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 print:hidden">
+        <div
+          className="payslip-no-print flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 print:hidden"
+          data-print-hide="1"
+        >
           <AlertCircle className="size-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -360,30 +686,26 @@ export function PayslipView() {
 
       {/* Loading skeleton */}
       {loading ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="card h-28 animate-pulse p-5">
-              <div className="h-3 w-24 rounded bg-surface-2" />
-              <div className="mt-4 h-7 w-36 rounded bg-surface-2" />
-            </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="card h-28 animate-pulse bg-surface-2/60" />
           ))}
         </div>
-      ) : !data?.connected ? (
+      ) : !data ? null : !data.connected ? (
         <div className="card flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
-          <span className="grid size-14 place-items-center rounded-2xl bg-accent-soft text-accent">
+          <span className="grid size-14 place-items-center rounded-2xl bg-[#3A1FA6]/10 text-[#3A1FA6]">
             <Link2 className="size-7" />
           </span>
-          <h2 className="text-base font-bold text-fg">اتصال سامانه تراز هنوز برقرار نشده است</h2>
+          <h2 className="text-base font-bold text-fg">اتصال تراز هنوز برقرار نشده است</h2>
           <p className="max-w-md text-sm text-muted">
-            برای مشاهده فیش‌های حقوقی، مدیر سامانه باید ابتدا از بخش تنظیمات، اتصال OAuth تراز را
-            فعال کند.
+            برای مشاهده و صدور فیش حقوقی، مدیر سامانه ابتدا باید اتصال لوپ به تراز را از بخش تنظیمات
+            برقرار کند.
           </p>
-          {data?.isAdmin ? (
+          {data.isAdmin ? (
             <Link
               href="/settings?tab=taraz"
               className="mt-1 inline-flex items-center gap-2 rounded-xl bg-accent bg-brand px-4 py-2.5 text-sm font-semibold text-on-accent"
             >
-              <Link2 className="size-4" />
               رفتن به تنظیمات اتصال تراز
             </Link>
           ) : null}
@@ -394,11 +716,13 @@ export function PayslipView() {
             <UserRound className="size-7" />
           </span>
           <h2 className="text-base font-bold text-fg">
-            حساب شما هنوز با پرسنل تراز تطبیق داده نشده است
+            {data.isAdmin && data.member
+              ? `حساب «${data.member.name}» هنوز با پرسنل تراز تطبیق داده نشده است`
+              : 'حساب شما هنوز با پرسنل تراز تطبیق داده نشده است'}
           </h2>
           <p className="max-w-md text-sm text-muted">
             تطبیق به‌صورت خودکار از طریق شماره موبایل یا ایمیل انجام می‌شود. لطفاً از مدیر سامانه
-            بخواهید اطلاعات تماس یا نگاشت دستی شما را در تنظیمات تراز بررسی کند.
+            بخواهید اطلاعات تماس یا نگاشت دستی را در تنظیمات تراز بررسی کند.
           </p>
           {data.isAdmin ? (
             <Link
@@ -414,19 +738,24 @@ export function PayslipView() {
           <span className="grid size-14 place-items-center rounded-2xl bg-surface-2 text-muted">
             <ReceiptText className="size-7" />
           </span>
-          <h2 className="text-base font-bold text-fg">هنوز فیش حقوقی برای شما ثبت نشده است.</h2>
+          <h2 className="text-base font-bold text-fg">
+            {data.isAdmin
+              ? 'هنوز فیش حقوقی برای این همکار در تراز ثبت نشده است.'
+              : 'هنوز فیش حقوقی منتشرشده‌ای برای شما وجود ندارد.'}
+          </h2>
           <p className="max-w-md text-sm text-muted">
-            به محض ثبت اولین رکورد حقوق و دستمزد در تراز، فیش ماهانه شما در این صفحه قابل مشاهده و
-            چاپ خواهد بود.
+            {data.isAdmin
+              ? 'به محض ثبت رکورد حقوق و دستمزد برای این همکار در تراز، می‌توانید آن را بررسی و منتشر کنید.'
+              : 'پس از بررسی و انتشار فیش حقوقی ماهانه توسط مدیر، اعلان آن برای شما ارسال می‌شود و در این صفحه قابل مشاهده و چاپ خواهد بود.'}
           </p>
         </div>
       ) : (
         <>
           {/* KPI Strip (Option B: 4 cards) */}
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4 print:grid-cols-4 print:gap-2.5">
+          <div className="payslip-print-kpi-grid grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
             {/* 1. Primary Gradient KPI: Total Payable */}
             <div
-              className="payslip-card rounded-[20px] p-5 text-white shadow-sm"
+              className="payslip-card payslip-print-kpi-card payslip-print-kpi-primary rounded-[20px] p-5 text-white shadow-sm"
               style={{ background: 'linear-gradient(135deg, #3A1FA6 0%, #7B4DFF 100%)' }}
             >
               <div className="flex items-center justify-between text-xs font-semibold text-white/80">
@@ -434,22 +763,22 @@ export function PayslipView() {
                 <Wallet className="size-4 text-white/80" />
               </div>
               <div className="mt-3">
-                <Amount value={payslip.totalToman} size="xl" inverted />
+                <Amount value={payslip.totalToman} size="xl" inverted kpi />
               </div>
               <div className="mt-2 text-[11px] text-white/80">
-                {payslip.monthName} {toPersianDigits(payslip.year)} · {toPersianDigits(payslip.recordCount)}{' '}
-                رکورد
+                {payslip.monthName} {toPersianDigits(payslip.year)} ·{' '}
+                {toPersianDigits(payslip.recordCount)} رکورد
               </div>
             </div>
 
             {/* 2. Paid */}
-            <div className="payslip-card card p-5">
+            <div className="payslip-card payslip-print-kpi-card card p-5">
               <div className="flex items-center justify-between text-xs font-semibold text-muted">
                 <span>پرداخت‌شده</span>
                 <CreditCard className="size-4 text-emerald-600" />
               </div>
               <div className="mt-3 text-fg">
-                <Amount value={payslip.paidToman} size="xl" />
+                <Amount value={payslip.paidToman} size="xl" kpi />
               </div>
               <div className="mt-2 text-[11px] text-muted">
                 {payslip.lastPaidAtJalali
@@ -461,9 +790,9 @@ export function PayslipView() {
             {/* 3. Remaining (Amber highlight when > 0) */}
             <div
               className={cx(
-                'payslip-card rounded-[20px] border p-5',
+                'payslip-card payslip-print-kpi-card rounded-[20px] border p-5',
                 payslip.remainingToman > 0
-                  ? 'border-[#F2D299] bg-[#FFF7E8] text-[#B45309]'
+                  ? 'payslip-print-kpi-amber border-[#F2D299] bg-[#FFF7E8] text-[#B45309]'
                   : 'card text-fg',
               )}
             >
@@ -477,12 +806,14 @@ export function PayslipView() {
                 <Calendar className="size-4 opacity-75" />
               </div>
               <div className="mt-3">
-                <Amount value={payslip.remainingToman} size="xl" />
+                <Amount value={payslip.remainingToman} size="xl" kpi />
               </div>
               <div
                 className={cx(
                   'mt-2 text-[11px]',
-                  payslip.remainingToman > 0 ? 'text-[#B45309]/85' : 'text-emerald-700 font-medium',
+                  payslip.remainingToman > 0
+                    ? 'text-[#B45309]/85'
+                    : 'font-medium text-emerald-700',
                 )}
               >
                 {payslip.remainingToman > 0 ? 'در انتظار تسویه' : 'تسویه شده'}
@@ -490,7 +821,7 @@ export function PayslipView() {
             </div>
 
             {/* 4. Payment Status */}
-            <div className="payslip-card card flex flex-col justify-between p-5">
+            <div className="payslip-card payslip-print-kpi-card card flex flex-col justify-between p-5">
               <div className="text-xs font-semibold text-muted">وضعیت پرداخت</div>
               <div className="mt-2.5">
                 <StatusPill status={payslip.status} />
@@ -501,21 +832,22 @@ export function PayslipView() {
             </div>
           </div>
 
-          {/* 2-Column Option B Grid: Main Cards + Sidebar (320px) */}
-          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px] print:grid-cols-[minmax(0,1fr)_235px] print:gap-3.5">
-            {/* Main Column: Modular Record Cards */}
+          {/* 2-Column Option B Grid: Main Cards + Sidebar */}
+          <div className="payslip-print-main-grid grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+            {/* Main Column: Modular Record Cards + Manager Note */}
             <div
               className={cx(
-                'grid grid-cols-1 gap-4',
+                'payslip-print-cards-grid grid grid-cols-1 gap-4',
                 presentGroupCount > 1 ? 'md:grid-cols-2' : 'md:grid-cols-1',
               )}
+              data-single={presentGroupCount <= 1 ? '1' : '0'}
             >
               {/* Monthly Card */}
               {payslip.groups.monthly.length > 0 ? (
                 <section
                   className={cx(
-                    'payslip-card card flex flex-col justify-between p-5',
-                    presentGroupCount === 1 ? 'md:col-span-2' : '',
+                    'payslip-card payslip-print-card card flex flex-col justify-between p-5',
+                    presentGroupCount === 1 ? 'payslip-print-span-2 md:col-span-2' : '',
                   )}
                 >
                   <div>
@@ -534,12 +866,12 @@ export function PayslipView() {
                     <div className="space-y-2.5">
                       {payslip.groups.monthly.map((item) => (
                         <div key={item.id} className="space-y-2">
-                          <div className="flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
+                          <div className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
                             <span className="text-muted">مبلغ پایه ماهانه</span>
                             <Amount value={item.baseToman} size="sm" />
                           </div>
                           {item.bonusToman > 0 ? (
-                            <div className="flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
+                            <div className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
                               <span className="text-muted">
                                 {item.bonusDescription ? `پاداش (${item.bonusDescription})` : 'پاداش'}
                               </span>
@@ -562,8 +894,8 @@ export function PayslipView() {
               {payslip.groups.hourly.length > 0 ? (
                 <section
                   className={cx(
-                    'payslip-card card flex flex-col justify-between p-5',
-                    presentGroupCount === 1 ? 'md:col-span-2' : '',
+                    'payslip-card payslip-print-card card flex flex-col justify-between p-5',
+                    presentGroupCount === 1 ? 'payslip-print-span-2 md:col-span-2' : '',
                   )}
                 >
                   <div>
@@ -582,14 +914,14 @@ export function PayslipView() {
                         <div key={item.id} className="space-y-2.5">
                           {item.atraHours > 0 ? (
                             <div className="grid grid-cols-2 gap-2.5">
-                              <div className="rounded-xl border border-line bg-surface-2/60 p-3">
+                              <div className="payslip-print-row rounded-xl border border-line bg-surface-2/60 p-3">
                                 <div className="text-[11px] text-muted">ساعت کارکرد آترا</div>
                                 <div className="mt-1 text-base font-extrabold tabular-nums text-fg">
                                   {toPersianDigits(String(item.atraHours).replace('.', '٫'))}{' '}
                                   <span className="text-xs font-medium text-muted">ساعت</span>
                                 </div>
                               </div>
-                              <div className="rounded-xl border border-line bg-surface-2/60 p-3">
+                              <div className="payslip-print-row rounded-xl border border-line bg-surface-2/60 p-3">
                                 <div className="text-[11px] text-muted">نرخ هر ساعت</div>
                                 <div className="mt-1 text-fg">
                                   <Amount value={item.hourlyRateToman} size="md" />
@@ -598,13 +930,13 @@ export function PayslipView() {
                             </div>
                           ) : null}
 
-                          <div className="flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
+                          <div className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
                             <span className="text-muted">مبلغ کارکرد ساعتی</span>
                             <Amount value={item.baseToman} size="sm" />
                           </div>
 
                           {item.bonusToman > 0 ? (
-                            <div className="flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
+                            <div className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
                               <span className="text-muted">
                                 {item.bonusDescription ? `پاداش (${item.bonusDescription})` : 'پاداش'}
                               </span>
@@ -623,12 +955,12 @@ export function PayslipView() {
                 </section>
               ) : null}
 
-              {/* Bonus Card (comes before Project in Option B so full-width Project is last) */}
+              {/* Bonus Card */}
               {payslip.groups.bonus.length > 0 ? (
                 <section
                   className={cx(
-                    'payslip-card card flex flex-col justify-between p-5',
-                    presentGroupCount === 1 ? 'md:col-span-2' : '',
+                    'payslip-card payslip-print-card card flex flex-col justify-between p-5',
+                    presentGroupCount === 1 ? 'payslip-print-span-2 md:col-span-2' : '',
                   )}
                 >
                   <div>
@@ -646,81 +978,77 @@ export function PayslipView() {
                       {payslip.groups.bonus.map((item) => (
                         <div
                           key={item.id}
-                          className="flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm"
+                          className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm"
                         >
                           <span className="text-fg">{item.bonusDescription || 'پاداش'}</span>
-                          <Amount value={item.bonusToman} size="sm" />
+                          <Amount value={item.totalToman} size="sm" />
                         </div>
                       ))}
                     </div>
                   </div>
 
                   <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
-                    <span className="text-xs font-bold text-muted">جمع پاداش</span>
+                    <span className="text-xs font-bold text-muted">جمع پاداش‌ها</span>
                     <Amount value={payslip.summary.bonusToman} size="md" />
                   </div>
                 </section>
               ) : null}
 
-              {/* Project Share Card (full-width in Option B) */}
+              {/* Project Share Card (full-width inside main column) */}
               {payslip.groups.project.length > 0 ? (
-                <section className="payslip-card card flex flex-col justify-between p-5 md:col-span-2">
-                  <div>
-                    <div className="mb-4 flex items-center gap-2.5">
-                      <span className="grid size-9 place-items-center rounded-xl bg-violet-50 text-violet-700">
-                        <FolderKanban className="size-4" />
-                      </span>
-                      <div>
-                        <h2 className="text-sm font-extrabold text-fg">سهم پروژه‌ها</h2>
-                        <p className="text-[11px] text-muted">ریز سفارش‌ها و سهم پروژه‌ای این دوره</p>
-                      </div>
+                <section className="payslip-card payslip-print-card payslip-print-span-2 card p-5 md:col-span-2">
+                  <div className="mb-4 flex items-center gap-2.5">
+                    <span className="grid size-9 place-items-center rounded-xl bg-amber-50 text-amber-700">
+                      <FolderKanban className="size-4" />
+                    </span>
+                    <div>
+                      <h2 className="text-sm font-extrabold text-fg">سهم پروژه‌ها</h2>
+                      <p className="text-[11px] text-muted">ریز پروژه‌ها و سفارش‌های تسویه‌شده در این ماه</p>
                     </div>
+                  </div>
 
-                    <div className="space-y-2.5">
-                      {payslip.groups.project.map((item) => (
-                        <div key={item.id} className="space-y-2">
-                          {item.coverages.length > 0 ? (
-                            item.coverages.map((cov, idx) => (
-                              <div
-                                key={`${item.id}-${cov.orderId || idx}`}
-                                className="flex flex-col gap-1.5 rounded-xl bg-surface-2/60 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
-                              >
-                                <div className="flex flex-wrap items-center gap-2 text-sm">
-                                  {cov.orderCode ? (
-                                    <span
-                                      dir="ltr"
-                                      className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-[#3A1FA6] ring-1 ring-line"
-                                    >
-                                      {cov.orderCode}
-                                    </span>
-                                  ) : null}
-                                  <span className="font-medium text-fg">
-                                    {cov.orderTitle || cov.orderCode || `سفارش ${cov.orderId}`}
+                  <div className="space-y-2">
+                    {payslip.groups.project.map((item) => (
+                      <div key={item.id} className="space-y-2">
+                        {item.coverages.length > 0 ? (
+                          item.coverages.map((cov, idx) => (
+                            <div
+                              key={`${item.id}-${cov.orderId || idx}`}
+                              className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm"
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                {cov.orderCode ? (
+                                  <span
+                                    dir="ltr"
+                                    className="shrink-0 rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-[11px] font-semibold text-muted"
+                                  >
+                                    {cov.orderCode}
                                   </span>
-                                </div>
-                                <Amount value={cov.amountToman} size="sm" />
+                                ) : null}
+                                <span className="truncate font-medium text-fg">
+                                  {cov.orderTitle || 'سهم پروژه'}
+                                </span>
                               </div>
-                            ))
-                          ) : (
-                            <div className="flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3.5 py-2.5 text-sm">
-                              <span className="text-muted">مبلغ پروژه‌ها</span>
-                              <Amount value={item.baseToman} size="sm" />
+                              <Amount value={cov.amountToman} size="sm" />
                             </div>
-                          )}
+                          ))
+                        ) : (
+                          <div className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
+                            <span className="text-muted">سهم پروژه‌های ماه</span>
+                            <Amount value={item.baseToman} size="sm" />
+                          </div>
+                        )}
 
-                          {item.bonusToman > 0 ? (
-                            <div className="flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3.5 py-2.5 text-sm">
-                              <span className="text-muted">
-                                {item.bonusDescription
-                                  ? `پاداش پروژه (${item.bonusDescription})`
-                                  : 'پاداش پروژه'}
-                              </span>
-                              <Amount value={item.bonusToman} size="sm" />
-                            </div>
-                          ) : null}
-                        </div>
-                      ))}
-                    </div>
+                        {item.bonusToman > 0 ? (
+                          <div className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
+                            <span className="text-muted">
+                              {item.bonusDescription ? `پاداش (${item.bonusDescription})` : 'پاداش پروژه'}
+                            </span>
+                            <Amount value={item.bonusToman} size="sm" />
+                          </div>
+                        ) : null}
+                      </div>
+                    ))}
                   </div>
 
                   <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
@@ -729,29 +1057,48 @@ export function PayslipView() {
                   </div>
                 </section>
               ) : null}
+
+              {/* Manager Note Card (visible on screen AND in A4 print when non-empty) */}
+              {displayedAdminNote ? (
+                <section
+                  className="payslip-card payslip-print-note payslip-print-span-2 rounded-[20px] border border-accent/25 bg-accent-soft/50 p-5 md:col-span-2"
+                  data-testid="payslip-manager-note-card"
+                >
+                  <div className="mb-2 flex items-center gap-2 text-xs font-extrabold text-accent">
+                    <MessageSquareText className="size-4" />
+                    <span>توضیحات مدیر</span>
+                  </div>
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg">
+                    {displayedAdminNote}
+                  </p>
+                </section>
+              ) : null}
             </div>
 
-            {/* Sidebar Column (320px on desktop) */}
-            <aside className="flex flex-col gap-4">
-              {/* 1. Employee Details Card */}
-              <div className="payslip-card card p-5">
-                <div className="mb-3.5 flex items-center gap-3">
-                  <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#EEEAFC] text-base font-extrabold text-[#3A1FA6]">
-                    {(data.member?.name || data.tarazPerson?.name || '؟').slice(0, 1)}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-extrabold text-fg">
-                      {data.member?.name || data.tarazPerson?.name}
-                    </div>
-                    {data.member?.title ? (
-                      <div className="truncate text-xs text-muted">{data.member.title}</div>
-                    ) : null}
-                  </div>
+            {/* Sidebar Column (320px desktop, 215px A4 print) */}
+            <aside className="payslip-print-sidebar flex flex-col gap-4">
+              {/* Employee Details */}
+              <div className="payslip-card payslip-print-card card p-5">
+                <div className="mb-3 flex items-center gap-2 text-xs font-extrabold text-fg">
+                  <UserRound className="size-4 text-[#3A1FA6]" />
+                  <span>مشخصات همکار</span>
                 </div>
-                <dl className="space-y-2 border-t border-line pt-3 text-xs">
+                <dl className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-muted">نام و نام خانوادگی</dt>
+                    <dd className="font-bold text-fg">
+                      {data.member?.name || data.tarazPerson?.name || '—'}
+                    </dd>
+                  </div>
+                  {data.member?.title ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-muted">سمت</dt>
+                      <dd className="font-semibold text-fg">{data.member.title}</dd>
+                    </div>
+                  ) : null}
                   {data.member?.department ? (
                     <div className="flex items-center justify-between gap-2">
-                      <dt className="text-muted">دپارتمان</dt>
+                      <dt className="text-muted">واحد</dt>
                       <dd className="font-semibold text-fg">{data.member.department}</dd>
                     </div>
                   ) : null}
@@ -764,43 +1111,45 @@ export function PayslipView() {
                     </dd>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <dt className="text-muted">دوره</dt>
+                    <dt className="text-muted">دوره محاسبه</dt>
                     <dd className="font-semibold text-fg">{payslip.periodRange}</dd>
                   </div>
                 </dl>
               </div>
 
-              {/* 2. Bank Transfer Card (only rendered if bank details exist) */}
+              {/* Bank Account */}
               {hasBank && bank ? (
-                <div className="payslip-card card p-5">
+                <div className="payslip-card payslip-print-card card p-5">
                   <div className="mb-3 flex items-center gap-2 text-xs font-extrabold text-fg">
                     <Building2 className="size-4 text-[#3A1FA6]" />
-                    <span>اطلاعات واریز بانکی</span>
+                    <span>اطلاعات حساب واریزی</span>
                   </div>
                   <dl className="space-y-2.5 text-xs">
                     {bank.bankName ? (
-                      <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between print:flex-col print:items-start">
+                      <div className="flex items-center justify-between gap-2">
                         <dt className="text-muted">بانک</dt>
-                        <dd className="font-semibold text-fg">{bank.bankName}</dd>
+                        <dd className="font-bold text-fg">{bank.bankName}</dd>
                       </div>
                     ) : null}
                     {bank.cardNumber ? (
-                      <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between print:flex-col print:items-start">
+                      <div className="flex flex-col gap-1">
                         <dt className="text-muted">شماره کارت</dt>
-                        <dd className="font-mono font-semibold text-fg">
-                          <span dir="ltr" className="whitespace-nowrap [unicode-bidi:isolate]">
-                            {formatCardNumber(bank.cardNumber)}
-                          </span>
+                        <dd
+                          dir="ltr"
+                          className="payslip-print-row rounded-lg bg-surface-2/70 px-2.5 py-1.5 text-left font-mono text-[11px] font-bold tracking-wider text-fg"
+                        >
+                          {formatCardNumber(bank.cardNumber)}
                         </dd>
                       </div>
                     ) : null}
                     {bank.iban ? (
-                      <div className="flex flex-col gap-0.5 print:flex-col print:items-start">
+                      <div className="flex flex-col gap-1">
                         <dt className="text-muted">شماره شبا</dt>
-                        <dd className="font-mono text-[11px] font-semibold text-fg">
-                          <span dir="ltr" className="whitespace-nowrap [unicode-bidi:isolate]">
-                            {formatIban(bank.iban)}
-                          </span>
+                        <dd
+                          dir="ltr"
+                          className="payslip-print-row break-all rounded-lg bg-surface-2/70 px-2.5 py-1.5 text-left font-mono text-[10.5px] font-semibold text-fg"
+                        >
+                          {formatIban(bank.iban)}
                         </dd>
                       </div>
                     ) : null}
@@ -808,11 +1157,11 @@ export function PayslipView() {
                 </div>
               ) : null}
 
-              {/* 3. Items Summary Card */}
-              <div className="payslip-card card p-5">
+              {/* Monthly Summary */}
+              <div className="payslip-card payslip-print-card card p-5">
                 <div className="mb-3 flex items-center gap-2 text-xs font-extrabold text-fg">
                   <Layers className="size-4 text-[#3A1FA6]" />
-                  <span>خلاصه اقلام</span>
+                  <span>خلاصه ماه</span>
                 </div>
                 <dl className="space-y-2 text-xs">
                   {payslip.summary.monthlyToman > 0 ? (
@@ -858,8 +1207,8 @@ export function PayslipView() {
             </aside>
           </div>
 
-          <p className="text-center text-[11px] text-muted">
-            این فیش به‌صورت خودکار از سامانه مالی تراز دیبینو دریافت شده و صرفاً جهت اطلاع‌رسانی همکار است.
+          <p className="payslip-print-footer text-center text-[11px] text-muted">
+            این فیش حقوقی پس از تأیید مدیر در سامانه لوپ دیبینو صادر شده و صرفاً جهت اطلاع‌رسانی همکار است.
           </p>
         </>
       )}

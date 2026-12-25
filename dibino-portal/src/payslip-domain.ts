@@ -506,3 +506,184 @@ export function cooperationTypeLabel(raw?: string | null): string {
   if (v === 'project') return 'پروژه‌ای';
   return raw?.trim() || '—';
 }
+
+export type PayslipPublicationStatus = 'published' | 'draft' | 'unpublished';
+
+export type PayslipPeriodWithStatus = PayslipPeriod & {
+  publicationStatus?: PayslipPublicationStatus;
+};
+
+export type PayslipSnapshotMember = {
+  id: string;
+  name: string;
+  title: string;
+  department: string;
+  cooperationType: string;
+};
+
+export type PayslipSnapshotTarazPerson = {
+  id: string;
+  name: string;
+  cooperationType: string;
+  bankAccount: {
+    bankName: string;
+    cardNumber: string;
+    iban: string;
+  } | null;
+};
+
+export type PayslipPublishedSnapshot = {
+  payslip: MonthlyPayslip;
+  member: PayslipSnapshotMember;
+  tarazPerson: PayslipSnapshotTarazPerson;
+};
+
+export type PayslipPublicationRecord = {
+  workspaceId: string;
+  memberId: string;
+  year: number;
+  month: number;
+  status: 'draft' | 'published';
+  adminNote: string;
+  publishedAt: Date | string | null;
+  publishedBy: string | null;
+  publishedSnapshot: PayslipPublishedSnapshot | null;
+  notifiedAt: Date | string | null;
+  updatedAt: Date | string;
+  updatedBy: string;
+};
+
+export type PayslipPublicationView = {
+  status: PayslipPublicationStatus;
+  adminNote: string;
+  publishedAt: string | null;
+  publishedAtJalali: string | null;
+  publishedBy: string | null;
+  notifiedAt: string | null;
+  hasTarazChanges: boolean;
+};
+
+export const MAX_ADMIN_NOTE_LENGTH = 2000;
+
+export function sanitizeAdminNote(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/\r\n/g, '\n').trim().slice(0, MAX_ADMIN_NOTE_LENGTH);
+}
+
+export function payslipPeriodKey(year: number, month: number): string {
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+export function jalaliMonthName(month: number): string {
+  return JALALI_MONTHS[month - 1] ?? String(month);
+}
+
+export function havePayslipNumbersChanged(
+  published: MonthlyPayslip | null | undefined,
+  live: MonthlyPayslip | null | undefined,
+): boolean {
+  if (!published || !live) return false;
+  if (
+    published.totalToman !== live.totalToman ||
+    published.paidToman !== live.paidToman ||
+    published.remainingToman !== live.remainingToman ||
+    published.status !== live.status ||
+    published.recordCount !== live.recordCount
+  ) {
+    return true;
+  }
+  return (
+    JSON.stringify(published.summary) !== JSON.stringify(live.summary) ||
+    JSON.stringify(published.groups) !== JSON.stringify(live.groups)
+  );
+}
+
+/** دوره‌های قابل مشاهده برای کارمند: فقط ماه‌های منتشرشده همان کاربر، جدیدترین اول */
+export function buildEmployeePublishedPeriods(
+  publications: PayslipPublicationRecord[],
+): PayslipPeriodWithStatus[] {
+  return publications
+    .filter((p) => p.status === 'published' && Boolean(p.publishedSnapshot?.payslip))
+    .map((p) => ({
+      year: p.year,
+      month: p.month,
+      monthName: p.publishedSnapshot?.payslip.monthName || jalaliMonthName(p.month),
+      publicationStatus: 'published' as const,
+    }))
+    .sort((a, b) => (b.year !== a.year ? b.year - a.year : b.month - a.month));
+}
+
+/** ترکیب دوره‌های زنده تراز با وضعیت انتشار در لوپ برای نمایش مدیر */
+export function mergeAdminPeriodsWithPublications(
+  tarazPeriods: PayslipPeriod[],
+  publications: PayslipPublicationRecord[],
+): PayslipPeriodWithStatus[] {
+  const pubMap = new Map<string, PayslipPublicationRecord>();
+  for (const pub of publications) {
+    pubMap.set(payslipPeriodKey(pub.year, pub.month), pub);
+  }
+
+  const outMap = new Map<string, PayslipPeriodWithStatus>();
+  for (const period of tarazPeriods) {
+    const key = payslipPeriodKey(period.year, period.month);
+    const pub = pubMap.get(key);
+    outMap.set(key, {
+      ...period,
+      publicationStatus: pub ? pub.status : 'unpublished',
+    });
+  }
+
+  for (const pub of publications) {
+    if (pub.status !== 'published' || !pub.publishedSnapshot?.payslip) continue;
+    const key = payslipPeriodKey(pub.year, pub.month);
+    if (!outMap.has(key)) {
+      outMap.set(key, {
+        year: pub.year,
+        month: pub.month,
+        monthName: pub.publishedSnapshot.payslip.monthName || jalaliMonthName(pub.month),
+        publicationStatus: 'published',
+      });
+    }
+  }
+
+  return Array.from(outMap.values()).sort((a, b) =>
+    b.year !== a.year ? b.year - a.year : b.month - a.month,
+  );
+}
+
+function toIsoOrNull(val: Date | string | null | undefined): string | null {
+  if (!val) return null;
+  if (val instanceof Date) return Number.isNaN(val.getTime()) ? null : val.toISOString();
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+export function buildPayslipPublicationView(
+  pub: PayslipPublicationRecord | null,
+  livePayslip?: MonthlyPayslip | null,
+): PayslipPublicationView {
+  if (!pub) {
+    return {
+      status: 'unpublished',
+      adminNote: '',
+      publishedAt: null,
+      publishedAtJalali: null,
+      publishedBy: null,
+      notifiedAt: null,
+      hasTarazChanges: false,
+    };
+  }
+  const publishedAt = toIsoOrNull(pub.publishedAt);
+  return {
+    status: pub.status,
+    adminNote: pub.adminNote ?? '',
+    publishedAt,
+    publishedAtJalali: formatJalaliLongDate(publishedAt),
+    publishedBy: pub.publishedBy ?? null,
+    notifiedAt: toIsoOrNull(pub.notifiedAt),
+    hasTarazChanges:
+      pub.status === 'published' && Boolean(livePayslip)
+        ? havePayslipNumbersChanged(pub.publishedSnapshot?.payslip, livePayslip)
+        : false,
+  };
+}

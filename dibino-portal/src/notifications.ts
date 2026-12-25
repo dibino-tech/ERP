@@ -14,7 +14,7 @@ import { formatJalaliHuman, getTodayIsoTehran, toPersianDigits } from './jalali'
 import type { ProjectAction } from './project-domain';
 import type { PortalProject, WorkspaceMember, WorkspacePayload } from './types';
 
-export const NOTIFICATION_CATEGORIES = ['actions', 'deadlines', 'projects', 'meetings', 'hr', 'vault'] as const;
+export const NOTIFICATION_CATEGORIES = ['actions', 'deadlines', 'projects', 'meetings', 'hr', 'vault', 'payslips'] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
 export const NOTIFICATION_CATEGORY_INFO: Record<NotificationCategory, { label: string; description: string }> = {
@@ -24,6 +24,7 @@ export const NOTIFICATION_CATEGORY_INFO: Record<NotificationCategory, { label: s
   meetings: { label: 'جلسات و تقویم', description: 'دعوت به جلسه، تغییر یا لغو جلسه و یادآور ۱۵ دقیقه قبل از شروع' },
   hr: { label: 'منابع انسانی', description: 'درخواست مرخصی/اصلاح تردد (برای مدیر)، نتیجهٔ بررسی، ابطال تردد و یادآور گزارش پایان روز' },
   vault: { label: 'گاوصندوق', description: 'وقتی به یک اعتبارنامه به شما دسترسی داده می‌شود' },
+  payslips: { label: 'فیش حقوقی', description: 'وقتی فیش حقوقی ماهانه شما توسط مدیر تأیید و منتشر می‌شود' },
 };
 
 export type NotificationPreferences = Record<NotificationCategory, boolean>;
@@ -530,4 +531,24 @@ export function collectDueReminders(ws: WorkspacePayload, now: Date = new Date()
   }
 
   return events.filter((e) => e.recipients.length > 0);
+}
+
+export function buildPayslipPublishedEvent(input: {
+  memberId: string;
+  year: number;
+  month: number;
+  monthName: string;
+}): NotificationEvent {
+  const yearFa = toPersianDigits(input.year);
+  return {
+    category: 'payslips',
+    recipients: [input.memberId],
+    urgent: true,
+    payload: {
+      title: `فیش حقوقی ${input.monthName} ${yearFa} منتشر شد`,
+      body: `فیش حقوقی شما برای ${input.monthName} ${yearFa} توسط مدیر تأیید و در لوپ منتشر شد.`,
+      url: `/payslips?year=${input.year}&month=${input.month}`,
+      tag: `payslip-${input.memberId}-${input.year}-${String(input.month).padStart(2, '0')}`,
+    },
+  };
 }

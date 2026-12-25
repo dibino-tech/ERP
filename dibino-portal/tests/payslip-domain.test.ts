@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildEmployeePublishedPeriods,
+  buildPayslipPublicationView,
+  havePayslipNumbersChanged,
+  MAX_ADMIN_NOTE_LENGTH,
+  mergeAdminPeriodsWithPublications,
+  sanitizeAdminNote,
+  type MonthlyPayslip,
+  type PayslipPublicationRecord,
+} from '../src/payslip-domain';
+import {
+  buildPayslipPublishedEvent,
+  defaultNotificationPreferences,
+  NOTIFICATION_CATEGORIES,
+  normalizeNotificationPreferences,
+} from '../src/notifications';
+import {
   buildMonthlyPayslips,
   formatCardNumber,
   formatIban,
@@ -208,4 +224,157 @@ test('formatCardNumber and formatIban format cleanly', () => {
     formatIban('ir060560080180001234567801'),
     'IR 0605 6008 0180 0012 3456 7801',
   );
+});
+
+
+function makeSampleMonthlyPayslip(overrides: Partial<MonthlyPayslip> = {}): MonthlyPayslip {
+  return {
+    year: 1405,
+    month: 9,
+    monthName: 'آذر',
+    periodRange: '۱ تا ۳۰ آذر ۱۴۰۵',
+    totalToman: 50_000_000,
+    paidToman: 50_000_000,
+    remainingToman: 0,
+    status: 'paid',
+    lastPaidAt: '2026-12-20T10:00:00.000Z',
+    lastPaidAtJalali: '۲۹ آذر ۱۴۰۵',
+    recordCount: 1,
+    groups: { monthly: [], hourly: [], bonus: [], project: [] },
+    summary: { monthlyToman: 50_000_000, hourlyToman: 0, bonusToman: 0, projectToman: 0 },
+    ...overrides,
+  };
+}
+
+function makePubRecord(overrides: Partial<PayslipPublicationRecord> = {}): PayslipPublicationRecord {
+  const payslip = makeSampleMonthlyPayslip({
+    year: overrides.year ?? 1405,
+    month: overrides.month ?? 9,
+  });
+  return {
+    workspaceId: 'default',
+    memberId: 'mem-negar',
+    year: 1405,
+    month: 9,
+    status: 'published',
+    adminNote: 'بابت عملکرد عالی این ماه پاداش اضافه شد.',
+    publishedAt: '2026-12-22T09:00:00.000Z',
+    publishedBy: 'کامیار',
+    publishedSnapshot: {
+      payslip,
+      member: {
+        id: 'mem-negar',
+        name: 'نگار کاظم‌پور',
+        title: 'طراح محصول',
+        department: 'طراحی',
+        cooperationType: 'monthly',
+      },
+      tarazPerson: {
+        id: 'tp-negar',
+        name: 'نگار کاظم‌پور',
+        cooperationType: 'monthly',
+        bankAccount: null,
+      },
+    },
+    notifiedAt: null,
+    updatedAt: '2026-12-22T09:00:00.000Z',
+    updatedBy: 'کامیار',
+    ...overrides,
+  };
+}
+
+test('buildEmployeePublishedPeriods returns ONLY published payslips sorted newest first', () => {
+  const pubs: PayslipPublicationRecord[] = [
+    makePubRecord({ year: 1405, month: 8, status: 'published' }),
+    makePubRecord({ year: 1405, month: 9, status: 'draft', publishedSnapshot: null }),
+    makePubRecord({ year: 1405, month: 10, status: 'published' }),
+  ];
+
+  const periods = buildEmployeePublishedPeriods(pubs);
+  assert.equal(periods.length, 2);
+  assert.equal(periods[0]?.year, 1405);
+  assert.equal(periods[0]?.month, 10);
+  assert.equal(periods[0]?.publicationStatus, 'published');
+  assert.equal(periods[1]?.month, 8);
+});
+
+test('unpublishing a payslip hides it from employee periods while preserving adminNote', () => {
+  const published = makePubRecord({
+    year: 1405,
+    month: 9,
+    status: 'published',
+    adminNote: 'توضیح مهم مدیر برای آذر',
+  });
+  assert.equal(buildEmployeePublishedPeriods([published]).length, 1);
+
+  const unpublished: PayslipPublicationRecord = {
+    ...published,
+    status: 'draft',
+  };
+  assert.equal(buildEmployeePublishedPeriods([unpublished]).length, 0);
+  const view = buildPayslipPublicationView(unpublished);
+  assert.equal(view.status, 'draft');
+  assert.equal(view.adminNote, 'توضیح مهم مدیر برای آذر');
+});
+
+test('mergeAdminPeriodsWithPublications annotates unpublished, draft, and published periods', () => {
+  const tarazPeriods = [
+    { year: 1405, month: 9, monthName: 'آذر' },
+    { year: 1405, month: 8, monthName: 'آبان' },
+    { year: 1405, month: 7, monthName: 'مهر' },
+  ];
+  const pubs: PayslipPublicationRecord[] = [
+    makePubRecord({ year: 1405, month: 8, status: 'published' }),
+    makePubRecord({ year: 1405, month: 9, status: 'draft', publishedSnapshot: null }),
+  ];
+
+  const merged = mergeAdminPeriodsWithPublications(tarazPeriods, pubs);
+  assert.equal(merged.length, 3);
+  assert.equal(merged[0]?.month, 9);
+  assert.equal(merged[0]?.publicationStatus, 'draft');
+  assert.equal(merged[1]?.month, 8);
+  assert.equal(merged[1]?.publicationStatus, 'published');
+  assert.equal(merged[2]?.month, 7);
+  assert.equal(merged[2]?.publicationStatus, 'unpublished');
+});
+
+test('havePayslipNumbersChanged detects Taraz changes after publication', () => {
+  const published = makeSampleMonthlyPayslip({ totalToman: 50_000_000 });
+  const unchanged = makeSampleMonthlyPayslip({ totalToman: 50_000_000 });
+  const changed = makeSampleMonthlyPayslip({ totalToman: 55_000_000 });
+
+  assert.equal(havePayslipNumbersChanged(published, unchanged), false);
+  assert.equal(havePayslipNumbersChanged(published, changed), true);
+
+  const pubRec = makePubRecord({ status: 'published' });
+  assert.equal(buildPayslipPublicationView(pubRec, changed).hasTarazChanges, true);
+  assert.equal(buildPayslipPublicationView(pubRec, unchanged).hasTarazChanges, false);
+});
+
+test('sanitizeAdminNote trims, normalizes newlines, and enforces max length', () => {
+  assert.equal(sanitizeAdminNote('  سلام\r\nدنیا  '), 'سلام\nدنیا');
+  assert.equal(sanitizeAdminNote(null), '');
+  assert.equal(sanitizeAdminNote('الف'.repeat(MAX_ADMIN_NOTE_LENGTH + 50)).length, MAX_ADMIN_NOTE_LENGTH);
+});
+
+test('payslips notification category is enabled by default and buildPayslipPublishedEvent targets member', () => {
+  assert.ok(NOTIFICATION_CATEGORIES.includes('payslips'));
+  const defaults = defaultNotificationPreferences();
+  assert.equal(defaults.payslips, true);
+  // Existing users without payslips key in DB still get true by default
+  const normalized = normalizeNotificationPreferences({ actions: false });
+  assert.equal(normalized.actions, false);
+  assert.equal(normalized.payslips, true);
+
+  const event = buildPayslipPublishedEvent({
+    memberId: 'mem-negar',
+    year: 1405,
+    month: 9,
+    monthName: 'آذر',
+  });
+  assert.equal(event.category, 'payslips');
+  assert.deepEqual(event.recipients, ['mem-negar']);
+  assert.equal(event.payload.url, '/payslips?year=1405&month=9');
+  assert.ok(event.payload.title.includes('آذر'));
+  assert.ok(event.payload.title.includes('۱۴۰۵'));
 });

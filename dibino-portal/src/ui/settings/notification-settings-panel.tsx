@@ -12,6 +12,7 @@ import {
   KeyRound,
   ListTodo,
   LoaderCircle,
+  ReceiptText,
   Send,
   Share,
   Smartphone,
@@ -46,6 +47,7 @@ const CATEGORY_ICONS: Record<NotificationCategory, ComponentType<LucideProps>> =
   meetings: Video,
   hr: UserCheck,
   vault: KeyRound,
+  payslips: ReceiptText,
 };
 
 type DeviceState = 'loading' | 'unsupported' | 'ios-install' | 'server-off' | 'denied' | 'off' | 'on';
