@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -377,15 +377,6 @@ export function PayslipView() {
   // Admin sees live preview of what they type in the note box; employee sees published adminNote
   const displayedAdminNote = (data?.isAdmin ? noteDraft : publication?.adminNote ?? '').trim();
 
-  const presentGroupCount = payslip
-    ? [
-        payslip.groups.monthly.length > 0,
-        payslip.groups.hourly.length > 0,
-        payslip.groups.bonus.length > 0,
-        payslip.groups.project.length > 0,
-        (payslip.groups.fixedDecrees?.length ?? 0) > 0,
-      ].filter(Boolean).length
-    : 0;
 
   return (
     <div className="payslip-print-root flex flex-col gap-5">
@@ -837,280 +828,286 @@ export function PayslipView() {
 
           {/* 2-Column Option B Grid: Main Cards + Sidebar */}
           <div className="payslip-print-main-grid grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-            {/* Main Column: Modular Record Cards + Manager Note */}
-            <div
-              className={cx(
-                'payslip-print-cards-grid grid grid-cols-1 gap-4',
-                presentGroupCount > 1 ? 'md:grid-cols-2' : 'md:grid-cols-1',
-              )}
-              data-single={presentGroupCount <= 1 ? '1' : '0'}
-            >
-              {/* Monthly Card */}
-              {payslip.groups.monthly.length > 0 ? (
-                <section
-                  className={cx(
-                    'payslip-card payslip-print-card card flex flex-col justify-between p-5',
-                    presentGroupCount === 1 ? 'payslip-print-span-2 md:col-span-2' : '',
-                  )}
-                >
-                  <div>
-                    <div className="mb-4 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <span className="grid size-9 place-items-center rounded-xl bg-[#EEEAFC] text-[#3A1FA6]">
-                          <Briefcase className="size-4" />
+            {/* Main Column: Unified Payroll Items Box + Manager Note */}
+            <div className="payslip-print-cards-grid grid grid-cols-1 gap-4" data-single="1">
+              {/* Unified «اقلام حقوق و مزایا» Card — all earning categories in one shared box */}
+              <section
+                className="payslip-card payslip-print-card payslip-print-span-2 card p-5"
+                data-testid="payslip-unified-items-card"
+              >
+                <div className="mb-4 flex items-center gap-2.5">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#EEEAFC] text-[#3A1FA6]">
+                    <ReceiptText className="size-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-extrabold text-fg">اقلام حقوق و مزایا</h2>
+                    <p className="text-[11px] text-muted">ریز اقلام محاسبه‌شده در این دوره</p>
+                  </div>
+                </div>
+
+                {(() => {
+                  const monthly = payslip.groups.monthly;
+                  const hourly = payslip.groups.hourly;
+                  const project = payslip.groups.project;
+                  const fixedDecrees = payslip.groups.fixedDecrees ?? [];
+                  const bonusRows: { id: string; label: string; amountToman: number }[] = [
+                    ...monthly
+                      .filter((i) => i.bonusToman > 0)
+                      .map((i) => ({
+                        id: `m-${i.id}`,
+                        label: i.bonusDescription ? `پاداش (${i.bonusDescription})` : 'پاداش حقوق ماهانه',
+                        amountToman: i.bonusToman,
+                      })),
+                    ...hourly
+                      .filter((i) => i.bonusToman > 0)
+                      .map((i) => ({
+                        id: `h-${i.id}`,
+                        label: i.bonusDescription ? `پاداش (${i.bonusDescription})` : 'پاداش کارکرد ساعتی',
+                        amountToman: i.bonusToman,
+                      })),
+                    ...project
+                      .filter((i) => i.bonusToman > 0)
+                      .map((i) => ({
+                        id: `p-${i.id}`,
+                        label: i.bonusDescription ? `پاداش (${i.bonusDescription})` : 'پاداش پروژه',
+                        amountToman: i.bonusToman,
+                      })),
+                    ...payslip.groups.bonus.map((i) => ({
+                      id: `b-${i.id}`,
+                      label: i.bonusDescription || 'پاداش',
+                      amountToman: i.totalToman,
+                    })),
+                  ];
+                  const bonusTotalToman = bonusRows.reduce((s, r) => s + r.amountToman, 0);
+                  const monthlyBaseToman = monthly.reduce((s, i) => s + i.baseToman, 0);
+                  const hourlyBaseToman = hourly.reduce((s, i) => s + i.baseToman, 0);
+                  const projectBaseToman = project.reduce((s, i) => s + i.baseToman, 0);
+                  const fixedTotalToman = payslip.summary.fixedDecreesToman ?? 0;
+                  const hasAnyItems =
+                    monthly.length > 0 ||
+                    hourly.length > 0 ||
+                    project.length > 0 ||
+                    fixedDecrees.length > 0 ||
+                    bonusRows.length > 0;
+
+                  const sectionHead = (
+                    icon: ReactNode,
+                    iconCls: string,
+                    title: string,
+                    subtotal: number,
+                  ) => (
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className={cx('grid size-7 shrink-0 place-items-center rounded-lg', iconCls)}>
+                          {icon}
                         </span>
-                        <div>
-                          <h2 className="text-sm font-extrabold text-fg">حقوق ماهانه</h2>
-                          <p className="text-[11px] text-muted">دوره {payslip.periodRange}</p>
-                        </div>
+                        <h3 className="truncate text-xs font-extrabold text-fg">{title}</h3>
                       </div>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      {payslip.groups.monthly.map((item) => (
-                        <div key={item.id} className="space-y-2">
-                          <div className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
-                            <span className="text-muted">مبلغ پایه ماهانه</span>
-                            <Amount value={item.baseToman} size="sm" />
-                          </div>
-                          {item.bonusToman > 0 ? (
-                            <div className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
-                              <span className="text-muted">
-                                {item.bonusDescription ? `پاداش (${item.bonusDescription})` : 'پاداش'}
-                              </span>
-                              <Amount value={item.bonusToman} size="sm" />
-                            </div>
-                          ) : null}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
-                    <span className="text-xs font-bold text-muted">جمع حقوق ماهانه</span>
-                    <Amount value={payslip.summary.monthlyToman} size="md" />
-                  </div>
-                </section>
-              ) : null}
-
-              {/* Fixed Decrees Card */}
-              {(payslip.groups.fixedDecrees?.length ?? 0) > 0 ? (
-                <section
-                  className={cx(
-                    'payslip-card payslip-print-card card flex flex-col justify-between p-5',
-                    presentGroupCount === 1 ? 'payslip-print-span-2 md:col-span-2' : '',
-                  )}
-                >
-                  <div>
-                    <div className="mb-4 flex items-center gap-2.5">
-                      <span className="grid size-9 place-items-center rounded-xl bg-indigo-50 text-indigo-700">
-                        <FileText className="size-4" />
+                      <span className="shrink-0 text-fg">
+                        <Amount value={subtotal} size="sm" />
                       </span>
-                      <div>
-                        <h2 className="text-sm font-extrabold text-fg">احکام ثابت</h2>
-                        <p className="text-[11px] text-muted">احکام مستمر ماهانه و یک‌باره اعمال‌شده در این دوره</p>
+                    </div>
+                  );
+
+                  if (!hasAnyItems) {
+                    return (
+                      <div className="rounded-xl border border-dashed border-line bg-surface-2/40 px-4 py-8 text-center text-xs text-muted">
+                        قلمی برای این دوره ثبت نشده است.
                       </div>
-                    </div>
+                    );
+                  }
 
-                    <div className="space-y-2.5">
-                      {(payslip.groups.fixedDecrees ?? []).map((dec) => (
-                        <div
-                          key={dec.id}
-                          className="payslip-print-row rounded-xl border border-line bg-surface-2/60 p-3"
-                        >
-                          <div className="flex items-center justify-between gap-2 text-sm">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-bold text-fg">{dec.title}</span>
-                              <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
-                                {dec.kind === 'recurring' ? 'مستمر' : 'یک‌باره'}
-                              </span>
-                            </div>
-                            <Amount value={dec.appliedToman} size="sm" />
-                          </div>
-                          {dec.overrideNote ? (
-                            <p className="mt-1.5 text-[11px] text-amber-700">
-                              توضیح تغییر: {dec.overrideNote}
-                            </p>
-                          ) : null}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
-                    <span className="text-xs font-bold text-muted">جمع احکام ثابت</span>
-                    <Amount value={payslip.summary.fixedDecreesToman ?? 0} size="md" />
-                  </div>
-                </section>
-              ) : null}
-
-              {/* Hourly Card */}
-              {payslip.groups.hourly.length > 0 ? (
-                <section
-                  className={cx(
-                    'payslip-card payslip-print-card card flex flex-col justify-between p-5',
-                    presentGroupCount === 1 ? 'payslip-print-span-2 md:col-span-2' : '',
-                  )}
-                >
-                  <div>
-                    <div className="mb-4 flex items-center gap-2.5">
-                      <span className="grid size-9 place-items-center rounded-xl bg-sky-50 text-sky-700">
-                        <Clock className="size-4" />
-                      </span>
-                      <div>
-                        <h2 className="text-sm font-extrabold text-fg">کارکرد ساعتی</h2>
-                        <p className="text-[11px] text-muted">محاسبه بر اساس ساعت کارکرد ثبت شده</p>
-                      </div>
-                    </div>
-
-                    <div className="space-y-3">
-                      {payslip.groups.hourly.map((item) => (
-                        <div key={item.id} className="space-y-2.5">
-                          {item.atraHours > 0 ? (
-                            <div className="grid grid-cols-2 gap-2.5">
-                              <div className="payslip-print-row rounded-xl border border-line bg-surface-2/60 p-3">
-                                <div className="text-[11px] text-muted">ساعت کارکرد ثبت شده</div>
-                                <div className="mt-1 text-base font-extrabold tabular-nums text-fg">
-                                  {formatHoursPersian(item.atraHours)}{' '}
-                                  <span className="text-xs font-medium text-muted">ساعت</span>
-                                </div>
-                              </div>
-                              <div className="payslip-print-row rounded-xl border border-line bg-surface-2/60 p-3">
-                                <div className="text-[11px] text-muted">نرخ هر ساعت</div>
-                                <div className="mt-1 text-fg">
-                                  <Amount value={item.hourlyRateToman} size="md" />
-                                </div>
-                              </div>
-                            </div>
-                          ) : null}
-
-                          <div className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
-                            <span className="text-muted">مبلغ کارکرد ساعتی</span>
-                            <Amount value={item.baseToman} size="sm" />
-                          </div>
-
-                          {item.bonusToman > 0 ? (
-                            <div className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
-                              <span className="text-muted">
-                                {item.bonusDescription ? `پاداش (${item.bonusDescription})` : 'پاداش'}
-                              </span>
-                              <Amount value={item.bonusToman} size="sm" />
-                            </div>
-                          ) : null}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
-                    <span className="text-xs font-bold text-muted">جمع کارکرد ساعتی</span>
-                    <Amount value={payslip.summary.hourlyToman} size="md" />
-                  </div>
-                </section>
-              ) : null}
-
-              {/* Bonus Card */}
-              {payslip.groups.bonus.length > 0 ? (
-                <section
-                  className={cx(
-                    'payslip-card payslip-print-card card flex flex-col justify-between p-5',
-                    presentGroupCount === 1 ? 'payslip-print-span-2 md:col-span-2' : '',
-                  )}
-                >
-                  <div>
-                    <div className="mb-4 flex items-center gap-2.5">
-                      <span className="grid size-9 place-items-center rounded-xl bg-emerald-50 text-emerald-700">
-                        <Gift className="size-4" />
-                      </span>
-                      <div>
-                        <h2 className="text-sm font-extrabold text-fg">پاداش جداگانه</h2>
-                        <p className="text-[11px] text-muted">پاداش‌های ثبت‌شده در این ماه</p>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      {payslip.groups.bonus.map((item) => (
-                        <div
-                          key={item.id}
-                          className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm"
-                        >
-                          <span className="text-fg">{item.bonusDescription || 'پاداش'}</span>
-                          <Amount value={item.totalToman} size="sm" />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
-                    <span className="text-xs font-bold text-muted">جمع پاداش‌ها</span>
-                    <Amount value={payslip.summary.bonusToman} size="md" />
-                  </div>
-                </section>
-              ) : null}
-
-              {/* Project Share Card (full-width inside main column) */}
-              {payslip.groups.project.length > 0 ? (
-                <section className="payslip-card payslip-print-card payslip-print-span-2 card p-5 md:col-span-2">
-                  <div className="mb-4 flex items-center gap-2.5">
-                    <span className="grid size-9 place-items-center rounded-xl bg-amber-50 text-amber-700">
-                      <FolderKanban className="size-4" />
-                    </span>
-                    <div>
-                      <h2 className="text-sm font-extrabold text-fg">سهم پروژه‌ها</h2>
-                      <p className="text-[11px] text-muted">ریز پروژه‌ها و سفارش‌های تسویه‌شده در این ماه</p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    {payslip.groups.project.map((item) => (
-                      <div key={item.id} className="space-y-2">
-                        {item.coverages.length > 0 ? (
-                          item.coverages.map((cov, idx) => (
-                            <div
-                              key={`${item.id}-${cov.orderId || idx}`}
-                              className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm"
-                            >
-                              <div className="flex min-w-0 items-center gap-2">
-                                {cov.orderCode ? (
-                                  <span
-                                    dir="ltr"
-                                    className="shrink-0 rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-[11px] font-semibold text-muted"
-                                  >
-                                    {cov.orderCode}
-                                  </span>
+                  return (
+                    <div className="divide-y divide-line">
+                      {/* کارکرد ساعتی */}
+                      {hourly.length > 0 ? (
+                        <div className="payslip-items-section py-3 first:pt-0">
+                          {sectionHead(
+                            <Clock className="size-3.5" />,
+                            'bg-sky-50 text-sky-700',
+                            'کارکرد ساعتی',
+                            hourlyBaseToman,
+                          )}
+                          <div className="space-y-2">
+                            {hourly.map((item) => (
+                              <div key={item.id} className="space-y-2">
+                                {item.atraHours > 0 ? (
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <div className="payslip-print-row min-w-0 rounded-xl border border-line bg-surface-2/60 p-3">
+                                      <div className="text-[11px] text-muted">ساعت کارکرد ثبت شده</div>
+                                      <div className="mt-1 text-base font-extrabold tabular-nums text-fg">
+                                        {formatHoursPersian(item.atraHours)}{' '}
+                                        <span className="text-xs font-medium text-muted">ساعت</span>
+                                      </div>
+                                    </div>
+                                    <div className="payslip-print-row min-w-0 rounded-xl border border-line bg-surface-2/60 p-3">
+                                      <div className="text-[11px] text-muted">نرخ هر ساعت</div>
+                                      <div className="mt-1 text-fg">
+                                        <Amount value={item.hourlyRateToman} size="md" />
+                                      </div>
+                                    </div>
+                                  </div>
                                 ) : null}
-                                <span className="truncate font-medium text-fg">
-                                  {cov.orderTitle || 'سهم پروژه'}
+                                <div className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
+                                  <span className="text-muted">مبلغ کارکرد ساعتی</span>
+                                  <span className="shrink-0">
+                                    <Amount value={item.baseToman} size="sm" />
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {/* سهم پروژه‌ها */}
+                      {project.length > 0 ? (
+                        <div className="payslip-items-section py-3 first:pt-0">
+                          {sectionHead(
+                            <FolderKanban className="size-3.5" />,
+                            'bg-amber-50 text-amber-700',
+                            'سهم پروژه‌ها',
+                            projectBaseToman,
+                          )}
+                          <div className="space-y-2">
+                            {project.map((item) =>
+                              item.coverages.length > 0 ? (
+                                item.coverages.map((cov, idx) => (
+                                  <div
+                                    key={`${item.id}-${cov.orderId || idx}`}
+                                    className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm"
+                                  >
+                                    <div className="flex min-w-0 items-center gap-2">
+                                      {cov.orderCode ? (
+                                        <span
+                                          dir="ltr"
+                                          className="shrink-0 rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-[11px] font-semibold text-muted"
+                                        >
+                                          {cov.orderCode}
+                                        </span>
+                                      ) : null}
+                                      <span className="truncate font-medium text-fg">
+                                        {cov.orderTitle || 'سهم پروژه'}
+                                      </span>
+                                    </div>
+                                    <span className="shrink-0">
+                                      <Amount value={cov.amountToman} size="sm" />
+                                    </span>
+                                  </div>
+                                ))
+                              ) : (
+                                <div
+                                  key={item.id}
+                                  className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm"
+                                >
+                                  <span className="text-muted">سهم پروژه‌های ماه</span>
+                                  <span className="shrink-0">
+                                    <Amount value={item.baseToman} size="sm" />
+                                  </span>
+                                </div>
+                              ),
+                            )}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {/* احکام ثابت */}
+                      {fixedDecrees.length > 0 ? (
+                        <div className="payslip-items-section py-3 first:pt-0">
+                          {sectionHead(
+                            <FileText className="size-3.5" />,
+                            'bg-indigo-50 text-indigo-700',
+                            'احکام ثابت',
+                            fixedTotalToman,
+                          )}
+                          <div className="space-y-2">
+                            {fixedDecrees.map((dec) => (
+                              <div
+                                key={dec.id}
+                                className="payslip-print-row rounded-xl border border-line bg-surface-2/60 p-3"
+                              >
+                                <div className="flex items-center justify-between gap-2 text-sm">
+                                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                    <span className="font-bold text-fg">{dec.title}</span>
+                                    <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                                      {dec.kind === 'recurring' ? 'مستمر' : 'یک‌باره'}
+                                    </span>
+                                  </div>
+                                  <span className="shrink-0">
+                                    <Amount value={dec.appliedToman} size="sm" />
+                                  </span>
+                                </div>
+                                {dec.overrideNote ? (
+                                  <p className="mt-1.5 text-[11px] text-amber-700">
+                                    توضیح تغییر: {dec.overrideNote}
+                                  </p>
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {/* حقوق پایه ماهانه */}
+                      {monthly.length > 0 ? (
+                        <div className="payslip-items-section py-3 first:pt-0">
+                          {sectionHead(
+                            <Briefcase className="size-3.5" />,
+                            'bg-[#EEEAFC] text-[#3A1FA6]',
+                            'حقوق پایه ماهانه',
+                            monthlyBaseToman,
+                          )}
+                          <div className="space-y-2">
+                            {monthly.map((item) => (
+                              <div
+                                key={item.id}
+                                className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm"
+                              >
+                                <span className="min-w-0 text-muted">مبلغ پایه ماهانه · دوره {payslip.periodRange}</span>
+                                <span className="shrink-0">
+                                  <Amount value={item.baseToman} size="sm" />
                                 </span>
                               </div>
-                              <Amount value={cov.amountToman} size="sm" />
-                            </div>
-                          ))
-                        ) : (
-                          <div className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
-                            <span className="text-muted">سهم پروژه‌های ماه</span>
-                            <Amount value={item.baseToman} size="sm" />
+                            ))}
                           </div>
-                        )}
+                        </div>
+                      ) : null}
 
-                        {item.bonusToman > 0 ? (
-                          <div className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm">
-                            <span className="text-muted">
-                              {item.bonusDescription ? `پاداش (${item.bonusDescription})` : 'پاداش پروژه'}
-                            </span>
-                            <Amount value={item.bonusToman} size="sm" />
+                      {/* پاداش */}
+                      {bonusRows.length > 0 ? (
+                        <div className="payslip-items-section py-3 first:pt-0">
+                          {sectionHead(
+                            <Gift className="size-3.5" />,
+                            'bg-emerald-50 text-emerald-700',
+                            'پاداش',
+                            bonusTotalToman,
+                          )}
+                          <div className="space-y-2">
+                            {bonusRows.map((row) => (
+                              <div
+                                key={row.id}
+                                className="payslip-print-row flex items-center justify-between gap-2 rounded-xl bg-surface-2/60 px-3 py-2.5 text-sm"
+                              >
+                                <span className="min-w-0 text-fg">{row.label}</span>
+                                <span className="shrink-0">
+                                  <Amount value={row.amountToman} size="sm" />
+                                </span>
+                              </div>
+                            ))}
                           </div>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })()}
 
-                  <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
-                    <span className="text-xs font-bold text-muted">جمع سهم پروژه‌ها</span>
-                    <Amount value={payslip.summary.projectToman} size="md" />
-                  </div>
-                </section>
-              ) : null}
+                <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-[#EEEAFC] px-3.5 py-3">
+                  <span className="text-xs font-extrabold text-[#3A1FA6]">جمع کل اقلام حقوق</span>
+                  <span className="text-[#3A1FA6]">
+                    <Amount value={payslip.totalToman} size="md" />
+                  </span>
+                </div>
+              </section>
 
               {/* Manager Note Card (visible on screen AND in A4 print when non-empty) */}
               {displayedAdminNote ? (
