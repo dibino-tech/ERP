@@ -18,6 +18,8 @@ import {
 } from '../src/notifications';
 import {
   buildMonthlyPayslips,
+  formatHoursPersian,
+  roundHours,
   formatCardNumber,
   formatIban,
   matchMemberToTarazPerson,
@@ -377,4 +379,60 @@ test('payslips notification category is enabled by default and buildPayslipPubli
   assert.equal(event.payload.url, '/payslips?year=1405&month=9');
   assert.ok(event.payload.title.includes('آذر'));
   assert.ok(event.payload.title.includes('۱۴۰۵'));
+});
+
+test('roundHours and formatHoursPersian cap at 2 decimals without trailing zeros', () => {
+  assert.equal(roundHours(87.61666666666666), 87.62);
+  assert.equal(formatHoursPersian(87.61666666666666), '۸۷٫۶۲');
+  assert.equal(formatHoursPersian(42.5), '۴۲٫۵');
+  assert.equal(formatHoursPersian(40), '۴۰');
+});
+
+test('buildMonthlyPayslips extracts fixedDecreeItems and rounds hourly hours', () => {
+  const { byPeriodKey } = buildMonthlyPayslips([
+    {
+      _id: 'p1',
+      kind: 'project',
+      fromDate: '2026-10-23',
+      toDate: '2026-11-21',
+      baseAmountMinor: 200_000_000,
+      bonusMinor: 0,
+      fixedAmountMinor: 50_000_000,
+      fixedDecreeItems: [
+        {
+          decreeId: 'd1',
+          title: 'حقوق ثابت پشتیبانی',
+          kind: 'recurring',
+          scheduledAmountMinor: 80_000_000,
+          appliedAmountMinor: 50_000_000,
+          overrideNote: 'کسر بابت مرخصی',
+        },
+      ],
+      totalMinor: 250_000_000,
+      paidMinor: 250_000_000,
+      status: 'paid',
+      coverages: [{ orderId: 'o1', amountMinor: 200_000_000 }],
+    },
+    {
+      _id: 'h1',
+      kind: 'hourly',
+      fromDate: '2026-10-23',
+      toDate: '2026-11-21',
+      atraHours: 87.61666666666666,
+      baseAmountMinor: 100_000_000,
+      totalMinor: 100_000_000,
+      paidMinor: 0,
+      status: 'created',
+    },
+  ]);
+  const slip = byPeriodKey.get('1405-08')!;
+  assert.ok(slip);
+  assert.equal(slip.groups.hourly[0].atraHours, 87.62);
+  assert.equal(slip.groups.fixedDecrees?.length, 1);
+  assert.equal(slip.groups.fixedDecrees?.[0].title, 'حقوق ثابت پشتیبانی');
+  assert.equal(slip.groups.fixedDecrees?.[0].appliedToman, 5_000_000);
+  assert.equal(slip.groups.fixedDecrees?.[0].overrideNote, 'کسر بابت مرخصی');
+  assert.equal(slip.summary.fixedDecreesToman, 5_000_000);
+  assert.equal(slip.summary.projectToman, 20_000_000);
+  assert.equal(slip.totalToman, 35_000_000);
 });

@@ -3,6 +3,7 @@ import { jsonError } from '../../../../../lib/http';
 import {
   fetchTarazEmployees,
   getTarazIntegration,
+  registerLoopCallbackWithTaraz,
   requireAdminApi,
   TarazApiError,
 } from '../../../../../lib/taraz-client';
@@ -24,7 +25,10 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const employees = await fetchTarazEmployees(doc);
+    const [employees] = await Promise.all([
+      fetchTarazEmployees(doc),
+      registerLoopCallbackWithTaraz(request, doc),
+    ]);
     const mappings = doc.memberMappings ?? {};
 
     const members = auth.workspace.members

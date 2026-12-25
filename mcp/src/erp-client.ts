@@ -9,7 +9,7 @@ export class ErpApiError extends Error {
 
 export type Erp = {
   get<T = any>(path: string, query?: Record<string, string | undefined>): Promise<T>;
-  send<T = any>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T>;
+  send<T = any>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T>;
 };
 
 export function createErp(config: McpConfig): Erp {

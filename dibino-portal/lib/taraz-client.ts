@@ -37,6 +37,7 @@ export type TarazIntegrationDoc = {
   connectedAt: Date | null;
   connectedBy: string;
   memberMappings: Record<string, string>;
+  loopIntegrationTokenEnc?: string;
   pendingOAuth?: PendingTarazOAuth | null;
   updatedAt?: Date;
 };
@@ -301,5 +302,48 @@ export async function fetchTarazOrdersLookup(
     return lookup;
   } catch {
     return {};
+  }
+}
+
+export async function ensureLoopIntegrationToken(
+  doc: TarazIntegrationDoc,
+): Promise<string> {
+  if (!isVaultConfigured()) {
+    throw new TarazApiError(503, 'VAULT_ENCRYPTION_KEY روی سرور تنظیم نشده است.');
+  }
+  if (doc.loopIntegrationTokenEnc) {
+    const existing = decryptSecret(doc.loopIntegrationTokenEnc);
+    if (existing && existing.length >= 16) return existing;
+  }
+  const fresh = 'loop_tr_' + crypto.randomBytes(32).toString('base64url');
+  await upsertTarazIntegration({
+    loopIntegrationTokenEnc: encryptSecret(fresh),
+  });
+  return fresh;
+}
+
+export async function registerLoopCallbackWithTaraz(
+  request: NextRequest,
+  doc: TarazIntegrationDoc,
+  explicitAccessToken?: string,
+): Promise<{ ok: boolean }> {
+  try {
+    const loopIntegrationToken = await ensureLoopIntegrationToken(doc);
+    const accessToken =
+      explicitAccessToken || (await getValidTarazAccessToken(doc)).accessToken;
+    const loopBaseUrl = getPublicOrigin(request);
+    const res = await fetch(`${doc.tarazUrl}/api/oauth/loop-callback-config`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ loopBaseUrl, loopIntegrationToken }),
+      cache: 'no-store',
+    });
+    return { ok: res.ok };
+  } catch {
+    return { ok: false };
   }
 }

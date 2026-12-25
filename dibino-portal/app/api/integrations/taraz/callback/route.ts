@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   getPublicOrigin,
   getTarazIntegration,
+  registerLoopCallbackWithTaraz,
   requireAdminApi,
   upsertTarazIntegration,
 } from '../../../../../lib/taraz-client';
@@ -102,7 +103,7 @@ export async function GET(request: NextRequest) {
   }
 
   const expiresAt = new Date(Date.now() + (Number(tokenData.expires_in) || 3600) * 1000);
-  await upsertTarazIntegration({
+  const savedDoc = await upsertTarazIntegration({
     tarazUrl: pending.tarazUrl,
     clientId: pending.clientId,
     accessTokenEnc: encryptSecret(tokenData.access_token),
@@ -114,6 +115,8 @@ export async function GET(request: NextRequest) {
     connectedBy: auth.user.username,
     pendingOAuth: null,
   });
+
+  await registerLoopCallbackWithTaraz(request, savedDoc, tokenData.access_token);
 
   return redirectSettings(request, { connected: '1' });
 }

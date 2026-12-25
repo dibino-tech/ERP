@@ -30,6 +30,15 @@ export type TarazPerson = {
   bankAccounts?: TarazBankAccount[] | null;
 };
 
+export type TarazFixedDecreeItem = {
+  decreeId?: string | null;
+  title?: string | null;
+  kind?: 'recurring' | 'one_time' | string | null;
+  scheduledAmountMinor?: number | null;
+  appliedAmountMinor?: number | null;
+  overrideNote?: string | null;
+};
+
 export type TarazPayrollCoverage = {
   orderId?: string | null;
   orderCode?: string | null;
@@ -48,6 +57,10 @@ export type TarazPayrollRecord = {
   baseAmountMinor?: number | null;
   bonusMinor?: number | null;
   bonusDescription?: string | null;
+  fixedAmountMinor?: number | null;
+  fixedPeriodMonth?: string | null;
+  fixedDecreeItems?: TarazFixedDecreeItem[] | null;
+  fixedOverrideNote?: string | null;
   atraHours?: number | null;
   hourlyRateMinor?: number | null;
   coverages?: TarazPayrollCoverage[] | null;
@@ -107,6 +120,16 @@ export type PayslipProjectCoverageItem = {
   amountToman: number;
 };
 
+export type PayslipFixedDecreeItem = {
+  id: string;
+  decreeId: string;
+  title: string;
+  kind: 'recurring' | 'one_time';
+  scheduledToman: number;
+  appliedToman: number;
+  overrideNote: string;
+};
+
 export type PayslipProjectItem = {
   id: string;
   coverages: PayslipProjectCoverageItem[];
@@ -135,12 +158,14 @@ export type MonthlyPayslip = {
     hourly: PayslipHourlyItem[];
     bonus: PayslipBonusItem[];
     project: PayslipProjectItem[];
+    fixedDecrees?: PayslipFixedDecreeItem[];
   };
   summary: {
     monthlyToman: number;
     hourlyToman: number;
     bonusToman: number;
     projectToman: number;
+    fixedDecreesToman?: number;
   };
 };
 
@@ -150,6 +175,22 @@ export type MemberMatchResult = {
 };
 
 /** تبدیل ریال تراز (*Minor) به تومان */
+/** Round work hours to at most 2 decimal places. */
+export function roundHours(hours?: number | null): number {
+  const n = Number(hours ?? 0);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.round(n * 100) / 100;
+}
+
+/** Format work hours in Persian digits with at most 2 decimal places (no trailing .00). */
+export function formatHoursPersian(hours?: number | null): string {
+  const rounded = roundHours(hours);
+  const str = Number.isInteger(rounded)
+    ? String(rounded)
+    : rounded.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+  return toPersianDigits(str.replace('.', '٫'));
+}
+
 export function rialToToman(amountMinor: number | null | undefined): number {
   if (typeof amountMinor !== 'number' || !Number.isFinite(amountMinor)) return 0;
   return Math.round(amountMinor / 10);
@@ -313,6 +354,7 @@ export function buildMonthlyPayslips(
     const hourly: PayslipHourlyItem[] = [];
     const bonus: PayslipBonusItem[] = [];
     const project: PayslipProjectItem[] = [];
+    const fixedDecrees: PayslipFixedDecreeItem[] = [];
 
     let totalMinor = 0;
     let paidMinor = 0;
@@ -326,6 +368,7 @@ export function buildMonthlyPayslips(
       const id = String(rec.id || rec._id || '');
       const recBaseMinor = Number(rec.baseAmountMinor ?? 0) || 0;
       const recBonusMinor = Number(rec.bonusMinor ?? 0) || 0;
+      const recFixedMinor = Number(rec.fixedAmountMinor ?? 0) || 0;
       const recTotalMinor =
         typeof rec.totalMinor === 'number' && Number.isFinite(rec.totalMinor)
           ? rec.totalMinor
@@ -364,10 +407,40 @@ export function buildMonthlyPayslips(
 
       const baseToman = rialToToman(recBaseMinor);
       const bonusToman = rialToToman(recBonusMinor);
-      const totalToman = rialToToman(recTotalMinor);
+      const fixedToman = rialToToman(recFixedMinor);
+      const totalToman = Math.max(0, rialToToman(recTotalMinor) - fixedToman);
       const paidToman = rialToToman(recPaidMinor);
       const bonusDescription = (rec.bonusDescription ?? rec.note ?? '').trim();
       const status = (rec.status ?? 'created').toLowerCase();
+
+      if (Array.isArray(rec.fixedDecreeItems) && rec.fixedDecreeItems.length > 0) {
+        for (const item of rec.fixedDecreeItems) {
+          const appliedToman = rialToToman(item.appliedAmountMinor);
+          const scheduledToman = rialToToman(item.scheduledAmountMinor);
+          const overrideNote = String(item.overrideNote ?? rec.fixedOverrideNote ?? '').trim();
+          if (appliedToman > 0 || overrideNote) {
+            fixedDecrees.push({
+              id: `${id}-${item.decreeId || fixedDecrees.length}`,
+              decreeId: String(item.decreeId ?? ''),
+              title: String(item.title ?? 'حکم ثابت').trim() || 'حکم ثابت',
+              kind: item.kind === 'one_time' ? 'one_time' : 'recurring',
+              scheduledToman,
+              appliedToman,
+              overrideNote,
+            });
+          }
+        }
+      } else if (recFixedMinor > 0) {
+        fixedDecrees.push({
+          id: `${id}-fixed`,
+          decreeId: '',
+          title: 'حکم ثابت ماهانه',
+          kind: 'recurring',
+          scheduledToman: rialToToman(recFixedMinor),
+          appliedToman: rialToToman(recFixedMinor),
+          overrideNote: String(rec.fixedOverrideNote ?? '').trim(),
+        });
+      }
 
       if (rec.kind === 'monthly') {
         monthly.push({
@@ -380,7 +453,7 @@ export function buildMonthlyPayslips(
           status,
         });
       } else if (rec.kind === 'hourly') {
-        const hours = Number(rec.atraHours ?? 0) || 0;
+        const hours = roundHours(rec.atraHours);
         const rateToman =
           typeof rec.hourlyRateMinor === 'number' && rec.hourlyRateMinor > 0
             ? rialToToman(rec.hourlyRateMinor)
@@ -455,6 +528,7 @@ export function buildMonthlyPayslips(
       hourlyToman: hourly.reduce((s, r) => s + r.totalToman, 0),
       bonusToman: bonus.reduce((s, r) => s + r.totalToman, 0),
       projectToman: project.reduce((s, r) => s + r.totalToman, 0),
+      fixedDecreesToman: fixedDecrees.reduce((s, r) => s + r.appliedToman, 0),
     };
 
     byPeriodKey.set(key, {
@@ -469,7 +543,7 @@ export function buildMonthlyPayslips(
       lastPaidAt,
       lastPaidAtJalali: formatJalaliLongDate(lastPaidAt),
       recordCount: items.length,
-      groups: { monthly, hourly, bonus, project },
+      groups: { monthly, hourly, bonus, project, fixedDecrees },
       summary,
     });
   }
