@@ -436,3 +436,24 @@ test('buildMonthlyPayslips extracts fixedDecreeItems and rounds hourly hours', (
   assert.equal(slip.summary.projectToman, 20_000_000);
   assert.equal(slip.totalToman, 35_000_000);
 });
+
+test('payslip view renders one unified «اقلام حقوق و مزایا» box instead of separate earning cards', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const src = fs.readFileSync(path.join(process.cwd(), 'src/ui/payslips/payslip-view.tsx'), 'utf8');
+  assert.equal((src.match(/data-testid="payslip-unified-items-card"/g) || []).length, 1);
+  assert.ok(src.includes('اقلام حقوق و مزایا'));
+  assert.ok(src.includes('ریز اقلام محاسبه‌شده در این دوره'));
+  assert.ok(src.includes('جمع کل اقلام حقوق'));
+  assert.ok(src.includes('ساعت کارکرد ثبت شده'));
+  assert.equal((src.match(/پاداش جداگانه/g) || []).length, 1); // only the sidebar «خلاصه ماه» row
+  assert.ok(!src.includes('جمع سهم پروژه‌ها'));
+  assert.ok(!src.includes('جمع احکام ثابت'));
+  assert.ok(!/آترا|اترا/.test(src));
+  const order = ['{/* کارکرد ساعتی */}', '{/* سهم پروژه‌ها */}', '{/* احکام ثابت */}', '{/* حقوق پایه ماهانه */}', '{/* پاداش */}'].map((m) => src.indexOf(m));
+  assert.ok(order.every((i) => i > 0));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.ok(src.includes('data-testid="payslip-manager-note-card"'));
+  const css = fs.readFileSync(path.join(process.cwd(), 'app/globals.css'), 'utf8');
+  assert.ok(css.includes('color-scheme: light !important'));
+});
