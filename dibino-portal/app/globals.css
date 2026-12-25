@@ -582,26 +582,47 @@ input[dir='ltr']:placeholder-shown {
 @media print {
   @page {
     size: A4 portrait;
-    margin: 10mm;
+    margin: 12mm;
   }
 
+  /* همیشه تم روشن در چاپ، حتی اگر رابط لوپ روی تم تیره باشد. */
   :root,
   html,
-  html.dark,
+  html[data-theme='dark'],
+  html[data-theme='light'],
   body {
+    color-scheme: light !important;
     --bg: #ffffff !important;
+    --bg-accent: none !important;
     --surface: #ffffff !important;
     --surface-2: #f6f7fb !important;
     --fg: #14102b !important;
     --muted: #5b5870 !important;
     --line: #e4e2ee !important;
     --accent: #3a1fa6 !important;
+    --accent-strong: #7b4dff !important;
+    --accent-soft: rgba(123, 77, 255, 0.12) !important;
+    --on-accent: #ffffff !important;
+    --brand-gradient: linear-gradient(90deg, #3a1fa6, #7b4dff) !important;
+    --glass: #ffffff !important;
+    --glass-line: #e4e2ee !important;
+    --glass-shadow: none !important;
+    --ok: #1f8a5b !important;
+    --ok-soft: rgba(31, 138, 91, 0.12) !important;
+    --warn: #b26a00 !important;
+    --warn-soft: rgba(214, 140, 20, 0.14) !important;
+    --danger: #c0392b !important;
+    --danger-soft: rgba(192, 57, 43, 0.12) !important;
+    --shadow-card: none !important;
+    --shadow-card-hover: none !important;
     width: 100% !important;
     min-width: 0 !important;
     max-width: none !important;
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
+    background-color: #ffffff !important;
+    background-image: none !important;
     color: #14102b !important;
     font-size: 11.5px !important;
     line-height: 1.45 !important;
@@ -621,11 +642,16 @@ input[dir='ltr']:placeholder-shown {
 
   /* Neutralize AppShell desktop/mobile wrappers & padding */
   .lg\:pr-\[17\.5rem\],
-  main {
+  main,
+  #__next {
     padding: 0 !important;
     margin: 0 !important;
     max-width: none !important;
     width: 100% !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    background-image: none !important;
+    color: #14102b !important;
   }
 
   /* Viewport-independent single-page A4 Payslip layout (identical on 390px mobile & 1440px desktop) */
@@ -634,11 +660,13 @@ input[dir='ltr']:placeholder-shown {
     max-width: none !important;
     display: flex !important;
     flex-direction: column !important;
-    gap: 10px !important;
-    padding: 0 !important;
+    gap: 12px !important;
+    padding: 2mm 1mm 0 !important;
     margin: 0 !important;
     color: #14102b !important;
     background: #ffffff !important;
+    background-color: #ffffff !important;
+    box-sizing: border-box !important;
   }
 
   .payslip-print-header {
@@ -648,8 +676,8 @@ input[dir='ltr']:placeholder-shown {
     justify-content: space-between !important;
     gap: 12px !important;
     border-bottom: 2px solid #3a1fa6 !important;
-    padding-bottom: 8px !important;
-    margin-bottom: 0 !important;
+    padding: 2px 4px 10px !important;
+    margin-bottom: 2px !important;
   }
 
   .payslip-print-header img {
@@ -660,11 +688,11 @@ input[dir='ltr']:placeholder-shown {
   .payslip-print-kpi-grid {
     display: grid !important;
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-    gap: 8px !important;
+    gap: 10px !important;
   }
 
   .payslip-print-kpi-card {
-    padding: 10px 11px !important;
+    padding: 12px 14px !important;
     border-radius: 12px !important;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
@@ -677,8 +705,6 @@ input[dir='ltr']:placeholder-shown {
     color: #14102b !important;
   }
 
-
-
   .payslip-print-kpi-amount {
     font-size: 14.5px !important;
     line-height: 1.25 !important;
@@ -686,15 +712,15 @@ input[dir='ltr']:placeholder-shown {
 
   .payslip-print-main-grid {
     display: grid !important;
-    grid-template-columns: minmax(0, 1fr) 215px !important;
-    gap: 10px !important;
+    grid-template-columns: minmax(0, 1fr) 228px !important;
+    gap: 12px !important;
     align-items: start !important;
   }
 
   .payslip-print-cards-grid {
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 8px !important;
+    gap: 10px !important;
   }
 
   .payslip-print-cards-grid[data-single='1'] {
@@ -708,7 +734,7 @@ input[dir='ltr']:placeholder-shown {
   .payslip-print-sidebar {
     display: flex !important;
     flex-direction: column !important;
-    gap: 8px !important;
+    gap: 10px !important;
   }
 
   .payslip-card,
@@ -716,10 +742,15 @@ input[dir='ltr']:placeholder-shown {
     background: #ffffff !important;
     border: 1px solid #e4e2ee !important;
     border-radius: 12px !important;
-    padding: 10px 12px !important;
+    padding: 14px 16px !important;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
     box-shadow: none !important;
+    color: #14102b !important;
+  }
+
+  .payslip-card.payslip-print-kpi-card {
+    padding: 12px 14px !important;
   }
 
   .payslip-card.payslip-print-kpi-primary {
@@ -738,21 +769,24 @@ input[dir='ltr']:placeholder-shown {
     background: #f8f6ff !important;
     border: 1px solid #d9d0fa !important;
     border-radius: 12px !important;
-    padding: 10px 12px !important;
+    padding: 14px 16px !important;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
     box-shadow: none !important;
+    color: #14102b !important;
   }
 
   .payslip-print-row {
     background: #f6f7fb !important;
     border-radius: 8px !important;
-    padding: 6px 8px !important;
+    padding: 8px 12px !important;
     font-size: 11px !important;
+    color: #14102b !important;
   }
 
   .payslip-print-footer {
-    margin-top: 2px !important;
+    margin-top: 4px !important;
+    padding: 0 8px !important;
     font-size: 9.5px !important;
     color: #64748b !important;
     text-align: center !important;
