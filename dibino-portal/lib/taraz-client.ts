@@ -102,20 +102,19 @@ export async function upsertTarazIntegration(
 ): Promise<TarazIntegrationDoc> {
   const col = await getTarazCollection();
   const now = new Date();
-  await col.updateOne(
-    { _id: DEFAULT_WORKSPACE_ID },
-    {
-      $set: {
-        ...update,
-        workspaceId: DEFAULT_WORKSPACE_ID,
-        updatedAt: now,
-      },
-      $setOnInsert: {
-        memberMappings: {},
-      },
-    },
-    { upsert: true },
-  );
+  const setFields: Partial<TarazIntegrationDoc> = {
+    ...update,
+    workspaceId: DEFAULT_WORKSPACE_ID,
+    updatedAt: now,
+  };
+  const updateOp: {
+    $set: Partial<TarazIntegrationDoc>;
+    $setOnInsert?: Partial<TarazIntegrationDoc>;
+  } = { $set: setFields };
+  if (update.memberMappings === undefined) {
+    updateOp.$setOnInsert = { memberMappings: {} };
+  }
+  await col.updateOne({ _id: DEFAULT_WORKSPACE_ID }, updateOp, { upsert: true });
   const doc = await col.findOne({ _id: DEFAULT_WORKSPACE_ID });
   if (!doc) throw new Error('Failed to load taraz_integrations doc');
   return doc;
