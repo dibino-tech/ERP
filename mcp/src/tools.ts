@@ -326,4 +326,96 @@ export function registerTools(server: McpServer, erp: Erp): void {
     ev.sort((x, y) => (x.date + (x.time || '')).localeCompare(y.date + (y.time || '')));
     return page(ev, 200);
   });
+
+  /* ---------------- payslips & recorded hours ---------------- */
+  def('payslip_periods', 'List available payslip periods (Jalali year/month) for self or a specific member (admin only).', {
+    memberId: z.string().optional(),
+  }, async (a) => {
+    const res = await erp.get('/api/payslips', clean({ memberId: a.memberId }) as any);
+    return {
+      connected: res.connected,
+      matched: res.matched,
+      isAdmin: res.isAdmin,
+      member: res.member,
+      availablePeriods: res.availablePeriods ?? [],
+      selectedPeriod: res.selectedPeriod ?? null,
+    };
+  });
+
+  def('payslip_get', 'Get a member payslip for a Jalali year and month (employees see only their own published payslips; admins can view any member).', {
+    memberId: z.string().optional(),
+    year: z.number().int().min(1300).max(1500).optional(),
+    month: z.number().int().min(1).max(12).optional(),
+  }, async (a) => {
+    const res = await erp.get('/api/payslips', clean({
+      memberId: a.memberId,
+      year: a.year != null ? String(a.year) : undefined,
+      month: a.month != null ? String(a.month) : undefined,
+    }) as any);
+    return {
+      connected: res.connected,
+      matched: res.matched,
+      member: res.member,
+      selectedPeriod: res.selectedPeriod ?? null,
+      payslip: res.payslip ?? null,
+      publication: res.publication ?? null,
+    };
+  });
+
+  def('payslip_save_note', 'Admin: save a draft manager note on a member payslip before publishing.', {
+    memberId: z.string(),
+    year: z.number().int().min(1300).max(1500),
+    month: z.number().int().min(1).max(12),
+    adminNote: z.string(),
+  }, async (a) => erp.send('PUT', '/api/payslips/publication', a));
+
+  def('payslip_publish', 'Admin: approve and publish (or unpublish) a member payslip and optionally send a push notification.', {
+    memberId: z.string(),
+    year: z.number().int().min(1300).max(1500),
+    month: z.number().int().min(1).max(12),
+    adminNote: z.string().optional(),
+    action: z.enum(['publish', 'unpublish']).optional(),
+    notify: z.boolean().optional(),
+  }, async (a) => erp.send('POST', '/api/payslips/publish', clean(a)));
+
+  def('hr_member_hours', 'Compute total recorded work hours (rounded to 2 decimals) for a member in a Gregorian date range (YYYY-MM-DD).', {
+    memberId: z.string(),
+    from: date('From'),
+    to: date('To'),
+  }, async (a) => {
+    const parseSec = (ts: string): number | null => {
+      const m = ts.trim().match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/);
+      if (!m) return null;
+      return Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] ?? 0)) / 1000);
+    };
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const list = (await items('/api/hr/attendance'))
+      .filter((w) => w.memberId === a.memberId && w.date >= a.from && w.date <= a.to)
+      .sort((x, y) => x.date.localeCompare(y.date));
+    let totalSeconds = 0;
+    const days: { date: string; hours: number }[] = [];
+    for (const w of list) {
+      const entries = [...(w.entries ?? [])].sort((x: any, y: any) => String(x.at).localeCompare(String(y.at)));
+      let daySec = 0;
+      let openStart: number | null = null;
+      for (const e of entries) {
+        const sec = parseSec(String(e.at ?? ''));
+        if (sec === null) continue;
+        if (e.type === 'check-in') openStart = sec;
+        else if (e.type === 'check-out' && openStart !== null) {
+          if (sec > openStart) daySec += sec - openStart;
+          openStart = null;
+        }
+      }
+      totalSeconds += daySec;
+      if (daySec > 0) days.push({ date: w.date, hours: round2(daySec / 3600) });
+    }
+    return {
+      memberId: a.memberId,
+      from: a.from,
+      to: a.to,
+      totalHours: round2(totalSeconds / 3600),
+      days,
+    };
+  });
 }

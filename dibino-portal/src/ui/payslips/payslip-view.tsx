@@ -11,6 +11,7 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  FileText,
   CreditCard,
   EyeOff,
   FolderKanban,
@@ -28,6 +29,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { toPersianDigits } from '../../jalali';
+import { formatHoursPersian } from '../../payslip-domain';
 import {
   cooperationTypeLabel,
   formatCardNumber,
@@ -381,6 +383,7 @@ export function PayslipView() {
         payslip.groups.hourly.length > 0,
         payslip.groups.bonus.length > 0,
         payslip.groups.project.length > 0,
+        (payslip.groups.fixedDecrees?.length ?? 0) > 0,
       ].filter(Boolean).length
     : 0;
 
@@ -890,7 +893,58 @@ export function PayslipView() {
                 </section>
               ) : null}
 
-              {/* Hourly (Atra) Card */}
+              {/* Fixed Decrees Card */}
+              {(payslip.groups.fixedDecrees?.length ?? 0) > 0 ? (
+                <section
+                  className={cx(
+                    'payslip-card payslip-print-card card flex flex-col justify-between p-5',
+                    presentGroupCount === 1 ? 'payslip-print-span-2 md:col-span-2' : '',
+                  )}
+                >
+                  <div>
+                    <div className="mb-4 flex items-center gap-2.5">
+                      <span className="grid size-9 place-items-center rounded-xl bg-indigo-50 text-indigo-700">
+                        <FileText className="size-4" />
+                      </span>
+                      <div>
+                        <h2 className="text-sm font-extrabold text-fg">احکام ثابت</h2>
+                        <p className="text-[11px] text-muted">احکام مستمر ماهانه و یک‌باره اعمال‌شده در این دوره</p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {(payslip.groups.fixedDecrees ?? []).map((dec) => (
+                        <div
+                          key={dec.id}
+                          className="payslip-print-row rounded-xl border border-line bg-surface-2/60 p-3"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-sm">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-bold text-fg">{dec.title}</span>
+                              <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                                {dec.kind === 'recurring' ? 'مستمر' : 'یک‌باره'}
+                              </span>
+                            </div>
+                            <Amount value={dec.appliedToman} size="sm" />
+                          </div>
+                          {dec.overrideNote ? (
+                            <p className="mt-1.5 text-[11px] text-amber-700">
+                              توضیح تغییر: {dec.overrideNote}
+                            </p>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
+                    <span className="text-xs font-bold text-muted">جمع احکام ثابت</span>
+                    <Amount value={payslip.summary.fixedDecreesToman ?? 0} size="md" />
+                  </div>
+                </section>
+              ) : null}
+
+              {/* Hourly Card */}
               {payslip.groups.hourly.length > 0 ? (
                 <section
                   className={cx(
@@ -904,8 +958,8 @@ export function PayslipView() {
                         <Clock className="size-4" />
                       </span>
                       <div>
-                        <h2 className="text-sm font-extrabold text-fg">کارکرد ساعتی آترا</h2>
-                        <p className="text-[11px] text-muted">محاسبه بر اساس ساعات ثبت‌شده در آترا</p>
+                        <h2 className="text-sm font-extrabold text-fg">کارکرد ساعتی</h2>
+                        <p className="text-[11px] text-muted">محاسبه بر اساس ساعت کارکرد ثبت شده</p>
                       </div>
                     </div>
 
@@ -915,9 +969,9 @@ export function PayslipView() {
                           {item.atraHours > 0 ? (
                             <div className="grid grid-cols-2 gap-2.5">
                               <div className="payslip-print-row rounded-xl border border-line bg-surface-2/60 p-3">
-                                <div className="text-[11px] text-muted">ساعت کارکرد آترا</div>
+                                <div className="text-[11px] text-muted">ساعت کارکرد ثبت شده</div>
                                 <div className="mt-1 text-base font-extrabold tabular-nums text-fg">
-                                  {toPersianDigits(String(item.atraHours).replace('.', '٫'))}{' '}
+                                  {formatHoursPersian(item.atraHours)}{' '}
                                   <span className="text-xs font-medium text-muted">ساعت</span>
                                 </div>
                               </div>
@@ -1174,7 +1228,7 @@ export function PayslipView() {
                   ) : null}
                   {payslip.summary.hourlyToman > 0 ? (
                     <div className="flex items-center justify-between gap-2">
-                      <dt className="text-muted">کارکرد ساعتی آترا</dt>
+                      <dt className="text-muted">کارکرد ساعتی</dt>
                       <dd>
                         <Amount value={payslip.summary.hourlyToman} size="sm" />
                       </dd>
@@ -1193,6 +1247,14 @@ export function PayslipView() {
                       <dt className="text-muted">سهم پروژه‌ها</dt>
                       <dd>
                         <Amount value={payslip.summary.projectToman} size="sm" />
+                      </dd>
+                    </div>
+                  ) : null}
+                  {(payslip.summary.fixedDecreesToman ?? 0) > 0 ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-muted">احکام ثابت</dt>
+                      <dd>
+                        <Amount value={payslip.summary.fixedDecreesToman ?? 0} size="sm" />
                       </dd>
                     </div>
                   ) : null}
