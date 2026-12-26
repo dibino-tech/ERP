@@ -625,6 +625,10 @@ export type PayslipPublicationRecord = {
   notifiedAt: Date | string | null;
   updatedAt: Date | string;
   updatedBy: string;
+  /** اختیاری؛ اسناد قدیمی بدون رسید همچنان معتبرند */
+  hasReceipt?: boolean;
+  receiptFileName?: string | null;
+  receiptContentType?: string | null;
 };
 
 export type PayslipPublicationView = {
@@ -635,7 +639,176 @@ export type PayslipPublicationView = {
   publishedBy: string | null;
   notifiedAt: string | null;
   hasTarazChanges: boolean;
+  hasReceipt: boolean;
+  receiptFileName: string | null;
+  receiptContentType: string | null;
 };
+
+export const MAX_PAYSLIP_RECEIPT_BYTES = 5 * 1024 * 1024;
+export const PAYSLIP_RECEIPT_CONTENT_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+] as const;
+export type PayslipReceiptContentType = (typeof PAYSLIP_RECEIPT_CONTENT_TYPES)[number];
+
+export function detectPayslipReceiptContentType(
+  bytes: Uint8Array,
+): PayslipReceiptContentType | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0x25 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x44 &&
+    bytes[3] === 0x46
+  ) {
+    return 'application/pdf';
+  }
+  return null;
+}
+
+export function sanitizePayslipReceiptFileName(
+  raw: unknown,
+  contentType: PayslipReceiptContentType,
+): string {
+  const fallbackExt =
+    contentType === 'image/jpeg'
+      ? 'jpg'
+      : contentType === 'image/png'
+        ? 'png'
+        : contentType === 'image/webp'
+          ? 'webp'
+          : 'pdf';
+  const base = typeof raw === 'string' ? raw : '';
+  const cleaned = base
+    .replace(/[/\\?%*:|"<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 180);
+  if (!cleaned) return `receipt.${fallbackExt}`;
+  const lower = cleaned.toLowerCase();
+  const hasExt =
+    (contentType === 'image/jpeg' && (lower.endsWith('.jpg') || lower.endsWith('.jpeg'))) ||
+    (contentType === 'image/png' && lower.endsWith('.png')) ||
+    (contentType === 'image/webp' && lower.endsWith('.webp')) ||
+    (contentType === 'application/pdf' && lower.endsWith('.pdf'));
+  return hasExt ? cleaned : `${cleaned}.${fallbackExt}`;
+}
+
+export function validatePayslipReceiptUpload(input: {
+  bytes: Uint8Array;
+  fileName?: string | null;
+  declaredType?: string | null;
+}):
+  | { ok: true; contentType: PayslipReceiptContentType; fileName: string; size: number }
+  | { ok: false; error: string } {
+  const size = input.bytes.byteLength;
+  if (size <= 0) {
+    return { ok: false, error: 'فایل رسید خالی است.' };
+  }
+  if (size > MAX_PAYSLIP_RECEIPT_BYTES) {
+    return { ok: false, error: 'حجم فایل رسید نباید بیشتر از ۵ مگابایت باشد.' };
+  }
+  const contentType = detectPayslipReceiptContentType(input.bytes);
+  if (!contentType) {
+    return { ok: false, error: 'فقط تصویر JPEG، PNG، WebP یا فایل PDF مجاز است.' };
+  }
+  const declared = (input.declaredType ?? '').trim().toLowerCase();
+  if (
+    declared &&
+    declared !== 'application/octet-stream' &&
+    declared !== contentType &&
+    !(contentType === 'image/jpeg' && declared === 'image/jpg')
+  ) {
+    return { ok: false, error: 'نوع فایل رسید با محتوای آن هم‌خوانی ندارد.' };
+  }
+  return {
+    ok: true,
+    contentType,
+    fileName: sanitizePayslipReceiptFileName(input.fileName, contentType),
+    size,
+  };
+}
+
+export function payslipReceiptMetadataFromRecord(
+  pub: Pick<PayslipPublicationRecord, 'hasReceipt' | 'receiptFileName' | 'receiptContentType'> | null,
+): { hasReceipt: boolean; receiptFileName: string | null; receiptContentType: string | null } {
+  const fileName = typeof pub?.receiptFileName === 'string' ? pub.receiptFileName.trim() : '';
+  const contentType =
+    typeof pub?.receiptContentType === 'string' ? pub.receiptContentType.trim() : '';
+  const hasReceipt = Boolean(pub?.hasReceipt && fileName);
+  return {
+    hasReceipt,
+    receiptFileName: hasReceipt ? fileName : null,
+    receiptContentType: hasReceipt ? contentType || null : null,
+  };
+}
+
+export function resolvePayslipReceiptAccess(input: {
+  isAdmin: boolean;
+  targetForbidden: boolean;
+  targetMemberId: string | null;
+  currentMemberId: string | null;
+  publicationStatus: PayslipPublicationStatus | null;
+  hasReceipt: boolean;
+}): { ok: true } | { ok: false; status: 403 | 404; error: string } {
+  if (input.targetForbidden) {
+    return { ok: false, status: 403, error: 'شما فقط مجاز به مشاهده رسید فیش خودتان هستید.' };
+  }
+  if (!input.targetMemberId) {
+    return { ok: false, status: 404, error: 'رسید فیش حقوقی یافت نشد.' };
+  }
+  if (!input.isAdmin && input.currentMemberId !== input.targetMemberId) {
+    return { ok: false, status: 403, error: 'شما فقط مجاز به مشاهده رسید فیش خودتان هستید.' };
+  }
+  if (!input.hasReceipt) {
+    return { ok: false, status: 404, error: 'رسید فیش حقوقی یافت نشد.' };
+  }
+  if (!input.isAdmin && input.publicationStatus !== 'published') {
+    return { ok: false, status: 404, error: 'رسید فیش حقوقی یافت نشد.' };
+  }
+  return { ok: true };
+}
+
+export function canShowPayslipReceiptDownload(input: {
+  isAdmin: boolean;
+  hasReceipt: boolean;
+  publicationStatus: PayslipPublicationStatus | null | undefined;
+}): boolean {
+  if (!input.hasReceipt) return false;
+  if (input.isAdmin) return true;
+  return input.publicationStatus === 'published';
+}
 
 export const MAX_ADMIN_NOTE_LENGTH = 2000;
 
@@ -745,9 +918,13 @@ export function buildPayslipPublicationView(
       publishedBy: null,
       notifiedAt: null,
       hasTarazChanges: false,
+      hasReceipt: false,
+      receiptFileName: null,
+      receiptContentType: null,
     };
   }
   const publishedAt = toIsoOrNull(pub.publishedAt);
+  const receipt = payslipReceiptMetadataFromRecord(pub);
   return {
     status: pub.status,
     adminNote: pub.adminNote ?? '',
@@ -759,5 +936,8 @@ export function buildPayslipPublicationView(
       pub.status === 'published' && Boolean(livePayslip)
         ? havePayslipNumbersChanged(pub.publishedSnapshot?.payslip, livePayslip)
         : false,
+    hasReceipt: receipt.hasReceipt,
+    receiptFileName: receipt.receiptFileName,
+    receiptContentType: receipt.receiptContentType,
   };
 }

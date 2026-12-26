@@ -126,11 +126,13 @@ export function TarazSettingsPanel() {
   }, [loadEmployees]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- mount-only Taraz status fetch
     void loadStatus();
   }, [loadStatus]);
 
   useEffect(() => {
     if (callbackConnected) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- OAuth callback query flags
       setNotice('اتصال OAuth به تراز با موفقیت برقرار شد.');
     } else if (callbackError) {
       setError(OAUTH_ERROR_LABELS[callbackError] || `خطا در اتصال تراز: ${callbackError}`);

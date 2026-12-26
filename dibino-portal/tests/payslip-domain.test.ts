@@ -3,10 +3,14 @@ import test from 'node:test';
 import {
   buildEmployeePublishedPeriods,
   buildPayslipPublicationView,
+  canShowPayslipReceiptDownload,
   havePayslipNumbersChanged,
   MAX_ADMIN_NOTE_LENGTH,
+  MAX_PAYSLIP_RECEIPT_BYTES,
   mergeAdminPeriodsWithPublications,
+  resolvePayslipReceiptAccess,
   sanitizeAdminNote,
+  validatePayslipReceiptUpload,
   type MonthlyPayslip,
   type PayslipPublicationRecord,
 } from '../src/payslip-domain';
@@ -437,6 +441,135 @@ test('buildMonthlyPayslips extracts fixedDecreeItems and rounds hourly hours', (
   assert.equal(slip.totalToman, 35_000_000);
 });
 
+test('legacy payslip publications without receipt metadata stay compatible', () => {
+  const legacy = makePubRecord();
+  delete (legacy as { hasReceipt?: boolean }).hasReceipt;
+  delete (legacy as { receiptFileName?: string | null }).receiptFileName;
+  delete (legacy as { receiptContentType?: string | null }).receiptContentType;
+
+  const view = buildPayslipPublicationView(legacy);
+  assert.equal(view.hasReceipt, false);
+  assert.equal(view.receiptFileName, null);
+  assert.equal(view.receiptContentType, null);
+  assert.equal(buildPayslipPublicationView(null).hasReceipt, false);
+
+  const withReceipt = buildPayslipPublicationView(
+    makePubRecord({
+      hasReceipt: true,
+      receiptFileName: 'receipt-azar.pdf',
+      receiptContentType: 'application/pdf',
+    }),
+  );
+  assert.equal(withReceipt.hasReceipt, true);
+  assert.equal(withReceipt.receiptFileName, 'receipt-azar.pdf');
+  assert.equal(withReceipt.receiptContentType, 'application/pdf');
+});
+
+test('validatePayslipReceiptUpload accepts jpeg/png/webp/pdf and rejects bad type or size', () => {
+  const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+  const webp = Uint8Array.from([
+    0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+  ]);
+  const pdf = Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]);
+  const txt = Uint8Array.from([0x48, 0x65, 0x6c, 0x6c, 0x6f]);
+
+  assert.equal(validatePayslipReceiptUpload({ bytes: jpeg, fileName: 'a.jpg' }).ok, true);
+  assert.equal(validatePayslipReceiptUpload({ bytes: png, fileName: 'a.png' }).ok, true);
+  assert.equal(validatePayslipReceiptUpload({ bytes: webp, fileName: 'a.webp' }).ok, true);
+  const pdfOk = validatePayslipReceiptUpload({ bytes: pdf, fileName: 'رسید' });
+  assert.equal(pdfOk.ok, true);
+  if (pdfOk.ok) assert.equal(pdfOk.fileName, 'رسید.pdf');
+
+  assert.equal(validatePayslipReceiptUpload({ bytes: txt, fileName: 'a.txt' }).ok, false);
+  assert.equal(
+    validatePayslipReceiptUpload({
+      bytes: jpeg,
+      fileName: 'a.jpg',
+      declaredType: 'application/pdf',
+    }).ok,
+    false,
+  );
+
+  const huge = new Uint8Array(MAX_PAYSLIP_RECEIPT_BYTES + 1);
+  huge[0] = 0xff;
+  huge[1] = 0xd8;
+  huge[2] = 0xff;
+  assert.equal(validatePayslipReceiptUpload({ bytes: huge, fileName: 'big.jpg' }).ok, false);
+});
+
+test('payslip receipt access: admin sees member receipt; employee only own published receipt', () => {
+  const ownPublished = resolvePayslipReceiptAccess({
+    isAdmin: false,
+    targetForbidden: false,
+    targetMemberId: 'm1',
+    currentMemberId: 'm1',
+    publicationStatus: 'published',
+    hasReceipt: true,
+  });
+  assert.equal(ownPublished.ok, true);
+
+  const otherMember = resolvePayslipReceiptAccess({
+    isAdmin: false,
+    targetForbidden: true,
+    targetMemberId: null,
+    currentMemberId: 'm1',
+    publicationStatus: 'published',
+    hasReceipt: true,
+  });
+  assert.equal(otherMember.ok, false);
+  if (!otherMember.ok) assert.equal(otherMember.status, 403);
+
+  const unpublished = resolvePayslipReceiptAccess({
+    isAdmin: false,
+    targetForbidden: false,
+    targetMemberId: 'm1',
+    currentMemberId: 'm1',
+    publicationStatus: 'draft',
+    hasReceipt: true,
+  });
+  assert.equal(unpublished.ok, false);
+  if (!unpublished.ok) assert.equal(unpublished.status, 404);
+
+  const missing = resolvePayslipReceiptAccess({
+    isAdmin: false,
+    targetForbidden: false,
+    targetMemberId: 'm1',
+    currentMemberId: 'm1',
+    publicationStatus: 'published',
+    hasReceipt: false,
+  });
+  assert.equal(missing.ok, false);
+  if (!missing.ok) assert.equal(missing.status, 404);
+
+  const adminDraft = resolvePayslipReceiptAccess({
+    isAdmin: true,
+    targetForbidden: false,
+    targetMemberId: 'm2',
+    currentMemberId: 'm1',
+    publicationStatus: 'draft',
+    hasReceipt: true,
+  });
+  assert.equal(adminDraft.ok, true);
+
+  assert.equal(
+    canShowPayslipReceiptDownload({ isAdmin: true, hasReceipt: true, publicationStatus: 'draft' }),
+    true,
+  );
+  assert.equal(
+    canShowPayslipReceiptDownload({
+      isAdmin: false,
+      hasReceipt: true,
+      publicationStatus: 'published',
+    }),
+    true,
+  );
+  assert.equal(
+    canShowPayslipReceiptDownload({ isAdmin: false, hasReceipt: true, publicationStatus: 'draft' }),
+    false,
+  );
+});
+
 test('payslip view renders one unified «اقلام حقوق و مزایا» box instead of separate earning cards', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
@@ -454,6 +587,12 @@ test('payslip view renders one unified «اقلام حقوق و مزایا» box
   assert.ok(order.every((i) => i > 0));
   assert.deepEqual([...order].sort((a, b) => a - b), order);
   assert.ok(src.includes('data-testid="payslip-manager-note-card"'));
+  assert.ok(src.includes('data-testid="payslip-receipt-input"'));
+  assert.ok(src.includes('data-testid="payslip-receipt-download-btn"'));
+  assert.ok(src.includes('data-testid="payslip-print-receipt"'));
+  assert.ok(src.includes('دانلود رسید'));
   const css = fs.readFileSync(path.join(process.cwd(), 'app/globals.css'), 'utf8');
   assert.ok(css.includes('color-scheme: light !important'));
+  assert.ok(css.includes('page-break-before: always'));
+  assert.ok(css.includes('.payslip-print-receipt'));
 });

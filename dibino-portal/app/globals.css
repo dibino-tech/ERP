@@ -579,6 +579,10 @@ input[dir='ltr']:placeholder-shown {
   }
 }
 
+.payslip-print-receipt {
+  display: none;
+}
+
 @media print {
   @page {
     size: A4 portrait;
@@ -790,5 +794,51 @@ input[dir='ltr']:placeholder-shown {
     font-size: 9.5px !important;
     color: #64748b !important;
     text-align: center !important;
+  }
+
+  .payslip-print-receipt {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    page-break-before: always !important;
+    break-before: page !important;
+    width: 100% !important;
+    min-height: 250mm !important;
+    padding: 2mm 1mm 0 !important;
+    color: #14102b !important;
+    background: #ffffff !important;
+    box-sizing: border-box !important;
+  }
+
+  .payslip-print-receipt-header {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    border-bottom: 2px solid #3a1fa6 !important;
+    padding-bottom: 8px !important;
+  }
+
+  .payslip-print-receipt-body {
+    flex: 1 1 auto !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-height: 230mm !important;
+  }
+
+  .payslip-print-receipt-body img {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 230mm !important;
+    object-fit: contain !important;
+  }
+
+  .payslip-print-receipt-body iframe,
+  .payslip-print-receipt-body object {
+    display: block !important;
+    width: 100% !important;
+    height: 230mm !important;
+    border: 0 !important;
   }
 }
