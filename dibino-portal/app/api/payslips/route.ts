@@ -5,6 +5,7 @@ import {
   fetchLiveTarazPayslipsForMember,
   listMemberPayslipPublications,
 } from '../../../lib/payslip-publications';
+import { getPayslipReceiptMeta } from '../../../lib/payslip-receipts';
 import { getWorkspaceRepository } from '../../../lib/storage';
 import { getTarazIntegration, TarazApiError } from '../../../lib/taraz-client';
 import { effectiveUser, resolveMember } from '../../../src/access';
@@ -14,12 +15,32 @@ import {
   mergeAdminPeriodsWithPublications,
   payslipPeriodKey,
   resolveTargetMemberForPayslip,
+  type PayslipPublicationView,
 } from '../../../src/payslip-domain';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const noStore = { 'Cache-Control': 'no-store' };
+
+async function withReceiptMetadata(
+  view: PayslipPublicationView | null,
+  memberId: string,
+  year: number,
+  month: number,
+): Promise<PayslipPublicationView | null> {
+  if (!view) return null;
+  const meta = await getPayslipReceiptMeta(memberId, year, month);
+  if (!meta) {
+    return { ...view, hasReceipt: false, receiptFileName: null, receiptContentType: null };
+  }
+  return {
+    ...view,
+    hasReceipt: true,
+    receiptFileName: meta.fileName,
+    receiptContentType: meta.contentType,
+  };
+}
 
 export async function GET(request: NextRequest) {
   let sessionUser;
@@ -91,6 +112,14 @@ export async function GET(request: NextRequest) {
       : null;
 
     const snap = selectedDoc?.publishedSnapshot ?? null;
+    const publication = selectedDoc
+      ? await withReceiptMetadata(
+          buildPayslipPublicationView(selectedDoc),
+          target.member.id,
+          selectedDoc.year,
+          selectedDoc.month,
+        )
+      : null;
 
     return NextResponse.json(
       {
@@ -108,7 +137,7 @@ export async function GET(request: NextRequest) {
         availablePeriods,
         selectedPeriod,
         payslip: snap?.payslip ?? null,
-        publication: selectedDoc ? buildPayslipPublicationView(selectedDoc) : null,
+        publication,
       },
       { headers: noStore },
     );
@@ -225,7 +254,12 @@ export async function GET(request: NextRequest) {
         selectedPeriod,
         payslip,
         publication: selectedPeriod
-          ? buildPayslipPublicationView(selectedPub, livePayslip)
+          ? await withReceiptMetadata(
+              buildPayslipPublicationView(selectedPub, livePayslip),
+              target.member.id,
+              selectedPeriod.year,
+              selectedPeriod.month,
+            )
           : null,
         members: adminMembers,
       },

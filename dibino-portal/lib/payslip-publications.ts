@@ -191,6 +191,79 @@ export async function markPayslipNotified(
   );
 }
 
+export async function setPayslipReceiptMetadata(input: {
+  memberId: string;
+  year: number;
+  month: number;
+  fileName: string;
+  contentType: string;
+  updatedBy: string;
+}): Promise<PayslipPublicationDoc> {
+  const col = await getPayslipPublicationsCollection();
+  const now = new Date();
+  const filter = {
+    workspaceId: DEFAULT_WORKSPACE_ID,
+    memberId: input.memberId,
+    year: input.year,
+    month: input.month,
+  };
+  await col.updateOne(
+    filter,
+    {
+      $set: {
+        hasReceipt: true,
+        receiptFileName: input.fileName,
+        receiptContentType: input.contentType,
+        updatedAt: now,
+        updatedBy: input.updatedBy,
+      },
+      $setOnInsert: {
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        memberId: input.memberId,
+        year: input.year,
+        month: input.month,
+        status: 'draft',
+        adminNote: '',
+        publishedAt: null,
+        publishedBy: null,
+        publishedSnapshot: null,
+        notifiedAt: null,
+      },
+    },
+    { upsert: true },
+  );
+  const doc = await col.findOne(filter);
+  if (!doc) throw new Error('Failed to load payslip publication after receipt save');
+  return doc;
+}
+
+export async function clearPayslipReceiptMetadata(input: {
+  memberId: string;
+  year: number;
+  month: number;
+  updatedBy: string;
+}): Promise<PayslipPublicationDoc | null> {
+  const col = await getPayslipPublicationsCollection();
+  const filter = {
+    workspaceId: DEFAULT_WORKSPACE_ID,
+    memberId: input.memberId,
+    year: input.year,
+    month: input.month,
+  };
+  const existing = await col.findOne(filter);
+  if (!existing) return null;
+  await col.updateOne(filter, {
+    $set: {
+      hasReceipt: false,
+      receiptFileName: null,
+      receiptContentType: null,
+      updatedAt: new Date(),
+      updatedBy: input.updatedBy,
+    },
+  });
+  return col.findOne(filter);
+}
+
 export async function unpublishPayslipRecord(input: {
   memberId: string;
   year: number;

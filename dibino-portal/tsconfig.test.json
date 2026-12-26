@@ -48,6 +48,11 @@
     "tests/**/*.ts",
     "lib/mcp-keys.ts",
     "lib/mcp-oauth.ts",
+    "lib/payslip-publications.ts",
+    "lib/payslip-receipts.ts",
+    "src/payslip-domain.ts",
+    "src/notifications.ts",
+    "src/jalali.ts",
     "app/.well-known/**/*.ts"
   ]
 }

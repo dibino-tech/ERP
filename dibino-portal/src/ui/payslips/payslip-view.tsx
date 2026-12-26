@@ -11,6 +11,7 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  Download,
   FileText,
   CreditCard,
   EyeOff,
@@ -20,22 +21,27 @@ import {
   Link2,
   LoaderCircle,
   MessageSquareText,
+  Paperclip,
   Printer,
   ReceiptText,
   RefreshCw,
   Save,
   Send,
+  Trash2,
+  Upload,
   UserRound,
   Wallet,
 } from 'lucide-react';
 import { toPersianDigits } from '../../jalali';
 import { formatHoursPersian } from '../../payslip-domain';
 import {
+  canShowPayslipReceiptDownload,
   cooperationTypeLabel,
   formatCardNumber,
   formatIban,
   formatToman,
   MAX_ADMIN_NOTE_LENGTH,
+  MAX_PAYSLIP_RECEIPT_BYTES,
   type MonthlyPayslip,
   type PayslipPeriodWithStatus,
   type PayslipPublicationView,
@@ -112,6 +118,10 @@ function StatusPill({ status }: { status: PayslipStatus }) {
   );
 }
 
+function publicationFileName(publication: PayslipPublicationView | null | undefined): string {
+  return publication?.receiptFileName?.trim() || 'payslip-receipt';
+}
+
 function Amount({
   value,
   size = 'md',
@@ -156,17 +166,20 @@ export function PayslipView() {
 
   // Admin publication / note editor state
   const [noteDraft, setNoteDraft] = useState('');
-  const [actionBusy, setActionBusy] = useState<'' | 'save' | 'publish' | 'unpublish'>('');
+  const [actionBusy, setActionBusy] = useState<'' | 'save' | 'publish' | 'unpublish' | 'receipt' | 'receipt-delete' | 'download'>('');
   const [actionMessage, setActionMessage] = useState<{
     kind: 'ok' | 'err';
     text: string;
   } | null>(null);
+  const [receiptError, setReceiptError] = useState('');
+  const [printBusy, setPrintBusy] = useState(false);
 
   const fetchPayslip = useCallback(
     async (opts?: { memberId?: string; year?: number | null; month?: number | null }) => {
       setLoading(true);
       setError('');
       setActionMessage(null);
+      setReceiptError('');
       try {
         const qs = new URLSearchParams();
         if (opts?.memberId) qs.set('memberId', opts.memberId);
@@ -205,6 +218,8 @@ export function PayslipView() {
   );
 
   useEffect(() => {
+    // Initial load from URL params; fetchPayslip updates local view state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- mount-only payslip fetch
     void fetchPayslip({
       memberId: initialMemberParam || undefined,
       year: initialYearParam,
@@ -369,10 +384,152 @@ export function PayslipView() {
     }
   }
 
+  function receiptQuery(inline = false): string | null {
+    if (!data?.member || !data.selectedPeriod) return null;
+    const qs = new URLSearchParams({
+      memberId: data.member.id,
+      year: String(data.selectedPeriod.year),
+      month: String(data.selectedPeriod.month),
+    });
+    if (inline) qs.set('inline', '1');
+    return `/api/payslips/receipt?${qs.toString()}`;
+  }
+
+  async function handleReceiptFileChange(file: File | null) {
+    if (!file || !data?.isAdmin || !data.member || !data.selectedPeriod) return;
+    setReceiptError('');
+    if (file.size > MAX_PAYSLIP_RECEIPT_BYTES) {
+      setReceiptError('حجم فایل رسید نباید بیشتر از ۵ مگابایت باشد.');
+      return;
+    }
+    setActionBusy('receipt');
+    setActionMessage(null);
+    try {
+      const form = new FormData();
+      form.set('memberId', data.member.id);
+      form.set('year', String(data.selectedPeriod.year));
+      form.set('month', String(data.selectedPeriod.month));
+      form.set('file', file);
+      const res = await fetch('/api/payslips/receipt', { method: 'POST', body: form });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        publication?: PayslipPublicationView;
+        error?: string;
+      };
+      if (!res.ok || !json.publication) {
+        setReceiptError(json.error || 'آپلود رسید ناموفق بود.');
+        return;
+      }
+      const nextPub = json.publication;
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              publication: nextPub,
+              availablePeriods: prev.availablePeriods.map((p) =>
+                p.year === prev.selectedPeriod?.year && p.month === prev.selectedPeriod?.month
+                  ? { ...p, publicationStatus: nextPub.status }
+                  : p,
+              ),
+            }
+          : prev,
+      );
+      setActionMessage({ kind: 'ok', text: 'رسید این ماه ذخیره شد.' });
+    } catch {
+      setReceiptError('خطا در ارتباط با سرور هنگام آپلود رسید.');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function handleDeleteReceipt() {
+    if (!data?.isAdmin || !data.member || !data.selectedPeriod) return;
+    const qs = receiptQuery();
+    if (!qs) return;
+    setActionBusy('receipt-delete');
+    setActionMessage(null);
+    setReceiptError('');
+    try {
+      const res = await fetch(qs, { method: 'DELETE' });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        publication?: PayslipPublicationView;
+        error?: string;
+      };
+      if (!res.ok) {
+        setReceiptError(json.error || 'حذف رسید ناموفق بود.');
+        return;
+      }
+      const nextPub = json.publication ?? null;
+      setData((prev) => (prev ? { ...prev, publication: nextPub } : prev));
+      setActionMessage({ kind: 'ok', text: 'رسید این ماه حذف شد.' });
+    } catch {
+      setReceiptError('خطا در ارتباط با سرور هنگام حذف رسید.');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function handleDownloadReceipt() {
+    const qs = receiptQuery();
+    if (!qs) return;
+    setActionBusy('download');
+    try {
+      const res = await fetch(qs, { cache: 'no-store' });
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(json.error || 'دانلود رسید ناموفق بود.');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = publicationFileName(data?.publication);
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setError('خطا در ارتباط با سرور هنگام دانلود رسید.');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function handlePrintPayslip() {
+    setPrintBusy(true);
+    try {
+      if (data?.publication?.hasReceipt) {
+        const qs = receiptQuery(true);
+        if (qs) {
+          await fetch(qs, { cache: 'no-store' }).catch(() => undefined);
+        }
+        const img = document.querySelector<HTMLImageElement>('[data-testid="payslip-print-receipt-image"]');
+        if (img && !img.complete) {
+          await new Promise<void>((resolve) => {
+            img.addEventListener('load', () => resolve(), { once: true });
+            img.addEventListener('error', () => resolve(), { once: true });
+          });
+        }
+      }
+      window.print();
+    } finally {
+      setPrintBusy(false);
+    }
+  }
+
   const payslip = data?.payslip ?? null;
   const publication = data?.publication ?? null;
   const bank = data?.tarazPerson?.bankAccount ?? null;
   const hasBank = Boolean(bank && (bank.bankName || bank.cardNumber || bank.iban));
+  const showReceiptDownload = canShowPayslipReceiptDownload({
+    isAdmin: Boolean(data?.isAdmin),
+    hasReceipt: Boolean(publication?.hasReceipt),
+    publicationStatus: publication?.status,
+  });
+  const receiptPreviewUrl = publication?.hasReceipt ? receiptQuery(true) : null;
+  const receiptIsPdf = (publication?.receiptContentType || '').includes('pdf');
 
   // Admin sees live preview of what they type in the note box; employee sees published adminNote
   const displayedAdminNote = (data?.isAdmin ? noteDraft : publication?.adminNote ?? '').trim();
@@ -495,12 +652,31 @@ export function PayslipView() {
             <Button
               type="button"
               variant="primary"
-              onClick={() => window.print()}
+              disabled={printBusy}
+              onClick={() => void handlePrintPayslip()}
               className="gap-2 rounded-xl bg-[#3A1FA6] text-white hover:bg-[#311a8f]"
               data-testid="payslip-print-btn"
             >
-              <Printer className="size-4" />
+              {printBusy ? <LoaderCircle className="size-4 animate-spin" /> : <Printer className="size-4" />}
               چاپ / دانلود PDF
+            </Button>
+          ) : null}
+
+          {payslip && showReceiptDownload ? (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={actionBusy === 'download'}
+              onClick={() => void handleDownloadReceipt()}
+              className="gap-2 rounded-xl"
+              data-testid="payslip-receipt-download-btn"
+            >
+              {actionBusy === 'download' ? (
+                <LoaderCircle className="size-4 animate-spin" />
+              ) : (
+                <Download className="size-4" />
+              )}
+              دانلود رسید
             </Button>
           ) : null}
         </div>
@@ -566,6 +742,60 @@ export function PayslipView() {
                 data-testid="payslip-admin-note-input"
               />
             </label>
+          </div>
+
+          <div className="mt-3.5">
+            <label className="block" htmlFor="payslip-receipt-file">
+              <span className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-fg">
+                <Paperclip className="size-3.5 text-[#3A1FA6]" />
+                رسید این ماه (اختیاری)
+              </span>
+              <input
+                id="payslip-receipt-file"
+                name="payslip-receipt-file"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
+                disabled={Boolean(actionBusy)}
+                onChange={(e) => {
+                  const file = e.target.files?.[0] ?? null;
+                  e.target.value = '';
+                  void handleReceiptFileChange(file);
+                }}
+                className="block w-full text-xs text-fg file:me-3 file:rounded-lg file:border-0 file:bg-[#EEEAFC] file:px-3 file:py-2 file:text-xs file:font-bold file:text-[#3A1FA6]"
+                data-testid="payslip-receipt-input"
+              />
+            </label>
+            <p className="mt-1.5 text-[11px] text-muted">
+              JPEG، PNG، WebP یا PDF تا ۵ مگابایت. نبودن رسید مانع انتشار نمی‌شود. رسید پیش از انتشار فقط برای مدیر دیده می‌شود.
+            </p>
+            {publication?.hasReceipt ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-2 px-2.5 py-1 text-[11px] font-semibold text-fg">
+                  <Upload className="size-3.5 text-[#3A1FA6]" />
+                  {publication.receiptFileName || 'رسید ذخیره‌شده'}
+                </span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={Boolean(actionBusy)}
+                  onClick={() => void handleDeleteReceipt()}
+                  className="gap-1.5 rounded-xl text-red-700 hover:bg-red-50"
+                  data-testid="payslip-receipt-delete-btn"
+                >
+                  {actionBusy === 'receipt-delete' ? (
+                    <LoaderCircle className="size-4 animate-spin" />
+                  ) : (
+                    <Trash2 className="size-4" />
+                  )}
+                  حذف رسید
+                </Button>
+              </div>
+            ) : null}
+            {receiptError ? (
+              <p role="alert" className="mt-1.5 text-xs font-medium text-danger">
+                {receiptError}
+              </p>
+            ) : null}
           </div>
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5">
@@ -1269,6 +1499,38 @@ export function PayslipView() {
           <p className="payslip-print-footer text-center text-[11px] text-muted">
             این فیش حقوقی پس از تأیید مدیر در سامانه لوپ دیبینو صادر شده و صرفاً جهت اطلاع‌رسانی همکار است.
           </p>
+
+          {showReceiptDownload && receiptPreviewUrl ? (
+            <section
+              className="payslip-print-receipt hidden print:flex"
+              data-testid="payslip-print-receipt"
+            >
+              <div className="payslip-print-receipt-header">
+                <div className="text-sm font-extrabold text-[#14102b]">
+                  رسید پرداخت — {payslip.monthName} {toPersianDigits(payslip.year)}
+                </div>
+                <div className="text-[11px] text-slate-600">
+                  {publication?.receiptFileName || data?.member?.name || ''}
+                </div>
+              </div>
+              <div className="payslip-print-receipt-body">
+                {receiptIsPdf ? (
+                  <iframe
+                    title="پیش‌نمایش رسید PDF"
+                    src={receiptPreviewUrl}
+                    data-testid="payslip-print-receipt-pdf"
+                  />
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={receiptPreviewUrl}
+                    alt={`رسید ${payslip.monthName} ${payslip.year}`}
+                    data-testid="payslip-print-receipt-image"
+                  />
+                )}
+              </div>
+            </section>
+          ) : null}
         </>
       )}
     </div>
