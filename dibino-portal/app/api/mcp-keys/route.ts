@@ -3,7 +3,7 @@ import { SessionStoreError, getRequestUser } from '../../../lib/auth';
 import { BodyError, isSameOrigin, jsonError, readJsonBody } from '../../../lib/http';
 import { createMcpKey, listMcpKeys } from '../../../lib/mcp-keys';
 import { getWorkspaceRepository } from '../../../lib/storage';
-import { effectiveUser } from '../../../src/access';
+import { effectiveUser, hasPermission } from '../../../src/access';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -13,8 +13,8 @@ async function requireAdmin(request: NextRequest) {
   const sessionUser = await getRequestUser(request);
   if (!sessionUser) return { error: jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.') };
   const ws = await getWorkspaceRepository().read();
-  const user = effectiveUser(sessionUser, ws.members);
-  if (user.role !== 'admin') return { error: jsonError(403, 'فقط مدیر سامانه به کلیدهای MCP دسترسی دارد.') };
+  const user = effectiveUser(sessionUser, ws.members, ws.roles);
+  if (!hasPermission(user, 'mcp.manage')) return { error: jsonError(403, 'نقش شما مجوز مدیریت کلیدهای MCP را ندارد.') };
   return { user };
 }
 

@@ -28,8 +28,8 @@ import {
 } from '../../../../src/hr-domain';
 import type { WeeklyWorkDay } from '../../../../src/hr-domain';
 import { formatJalaliHuman, getTodayIsoTehran, toPersianDigits } from '../../../../src/jalali';
-import { ACCESS_LEVEL_OPTIONS } from '../../../../src/labels';
-import type { UserRole } from '../../../../src/types';
+import { roleSelectOptions } from '../../../../src/labels';
+import { ALL_PERMISSIONS, findRoleById } from '../../../../src/roles';
 import { Combobox } from '../../../../src/ui/combobox';
 import { EmptyState } from '../../../../src/ui/empty-state';
 import { AttendanceCalendar } from '../../../../src/ui/hr/attendance-calendar';
@@ -43,7 +43,6 @@ import { useToast } from '../../../../src/ui/toast';
 import { useWorkspace } from '../../../../src/ui/workspace-context';
 
 type ProfileTab = 'profile' | 'attendance' | 'leaves';
-const toAccessLevel = (v: string): UserRole | '' => (v === 'admin' || v === 'editor' || v === 'viewer' ? v : '');
 
 export default function MemberDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -52,7 +51,11 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
 }
 
 function MemberDetailContent({ memberId }: { memberId: string }) {
-  const { workspace, update, isAdmin, canEdit, me } = useWorkspace();
+  const { workspace, update, me, can } = useWorkspace();
+  const canManageMembers = can('members.manage');
+  const canManageHr = can('hr.manage');
+  const canViewTeamHr = can('hr.view_team') || canManageHr;
+  const canEditSelf = can('hr.self');
   const search = useSearchParams();
   const toast = useToast();
 
@@ -69,12 +72,11 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
   const [username, setUsername] = useState(member?.username ?? '');
   const [email, setEmail] = useState(member?.email ?? '');
   const [phone, setPhone] = useState(member?.phone ?? '');
-  const [title, setTitle] = useState(member?.title ?? '');
+  const [roleId, setRoleId] = useState(member?.roleId ?? '');
   const [department, setDepartment] = useState(member?.department ?? '');
   const [cooperationType, setCooperationType] = useState(member?.cooperationType ?? '');
   const [employmentStatus, setEmploymentStatus] = useState(member?.employmentStatus ?? 'فعال');
-  const [accessLevel, setAccessLevel] = useState<string>(member?.accessLevel ?? '');
-  const [startDate, setStartDate] = useState(member?.startDate ?? '');
+    const [startDate, setStartDate] = useState(member?.startDate ?? '');
   const [notes, setNotes] = useState(member?.notes ?? '');
   const [weeklySchedule, setWeeklySchedule] = useState<WeeklyWorkDay[]>(member?.weeklySchedule ?? []);
   const [nameError, setNameError] = useState('');
@@ -118,10 +120,12 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
 
   const hrSettings = workspace.hrSettings ?? createDefaultHrSettings();
   const todayIso = getTodayIsoTehran();
-  const canViewAttendance = isAdmin || isOwnProfile;
+  const canViewAttendance = canViewTeamHr || isOwnProfile;
+  const selectedRoleDef = findRoleById(workspace.roles, roleId);
+  const roleOptions = roleSelectOptions(workspace.roles);
 
   const saveProfile = () => {
-    if (isAdmin && !name.trim()) {
+    if (canManageMembers && !name.trim()) {
       setNameError('نام کامل همکار الزامی است.');
       return;
     }
@@ -130,22 +134,23 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
     update((ws) => {
       const target = ws.members.find((m) => m.id === member.id);
       if (!target) return;
-      if (isAdmin) {
+      if (canManageMembers) {
+        const pickedRole = findRoleById(ws.roles, roleId.trim());
         target.name = name.trim();
         target.username = username.trim();
         target.email = email.trim();
         target.phone = phone.trim();
-        target.title = title.trim();
+        target.roleId = pickedRole?.id ?? '';
+        target.title = pickedRole?.name ?? '';
         target.department = department.trim();
         target.cooperationType = cooperationType.trim();
         target.employmentStatus = employmentStatus.trim() || 'فعال';
         target.active = target.employmentStatus !== 'معلق' && target.employmentStatus !== 'خاتمه‌یافته';
-        target.accessLevel = toAccessLevel(accessLevel);
         target.startDate = startDate;
         target.notes = notes.trim();
         target.weeklySchedule = weeklySchedule;
         if (scheduleHours > 0) target.weeklyCapacityHours = scheduleHours;
-      } else if (isOwnProfile && canEdit) {
+      } else if (isOwnProfile && canEditSelf) {
         target.email = email.trim();
         target.phone = phone.trim();
       }
@@ -178,12 +183,12 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {isAdmin ? (
+            {canManageHr ? (
               <Button variant="secondary" icon={ShieldCheck} onClick={() => setMgrEditDate(todayIso)}>
                 ثبت / اصلاح مستقیم تردد
               </Button>
             ) : null}
-            {isAdmin || (isOwnProfile && canEdit) ? (
+            {canManageMembers || (isOwnProfile && canEditSelf) ? (
               <Button variant="primary" icon={Save} onClick={saveProfile}>
                 ذخیرهٔ پرونده
               </Button>
@@ -225,7 +230,7 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
                   id="m-name"
                   name="name"
                   className="field"
-                  disabled={!isAdmin}
+                  disabled={!canManageMembers}
                   value={name}
                   onChange={(e) => {
                     setName(e.target.value);
@@ -239,23 +244,33 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
                   name="username"
                   dir="ltr"
                   className="field"
-                  disabled={!isAdmin}
+                  disabled={!canManageMembers}
                   placeholder="username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                 />
               </Field>
-              <Field label="سمت شغلی" htmlFor="m-title">
+              <Field
+                label="نقش"
+                htmlFor="m-role"
+                hint={
+                  selectedRoleDef
+                    ? selectedRoleDef.isSystemAdmin
+                      ? 'دسترسی کامل به تمام بخش‌های سامانه (نقش سیستمی قفل‌شده)'
+                      : `${toPersianDigits(selectedRoleDef.permissions.length)} از ${toPersianDigits(ALL_PERMISSIONS.length)} مجوز فعال`
+                    : 'تمام دسترسی‌های این عضو از روی نقش انتخاب‌شده تعیین می‌شود.'
+                }
+              >
                 <Combobox
-                  id="m-title"
-                  name="title"
-                  label="سمت شغلی"
-                  disabled={!isAdmin}
+                  id="m-role"
+                  name="roleId"
+                  label="نقش"
+                  disabled={!canManageMembers}
                   clearable
-                  allowCustom
-                  value={title}
-                  options={hrGroupOptions(hrSettings.positions, title)}
-                  onChange={setTitle}
+                  placeholder="نقش تعیین نشده"
+                  value={roleId}
+                  options={roleOptions}
+                  onChange={setRoleId}
                 />
               </Field>
               <Field label="بخش" htmlFor="m-dept">
@@ -263,7 +278,7 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
                   id="m-dept"
                   name="department"
                   label="بخش"
-                  disabled={!isAdmin}
+                  disabled={!canManageMembers}
                   clearable
                   value={department}
                   options={hrGroupOptions(hrSettings.departments, department)}
@@ -275,7 +290,7 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
                   id="m-coop"
                   name="cooperationType"
                   label="نوع همکاری"
-                  disabled={!isAdmin}
+                  disabled={!canManageMembers}
                   clearable
                   value={cooperationType}
                   options={hrGroupOptions(hrSettings.cooperationTypes, cooperationType)}
@@ -291,23 +306,10 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
                   id="m-status"
                   name="employmentStatus"
                   label="وضعیت همکاری"
-                  disabled={!isAdmin}
+                  disabled={!canManageMembers}
                   value={employmentStatus}
                   options={hrGroupOptions(hrSettings.employmentStatuses, employmentStatus)}
                   onChange={setEmploymentStatus}
-                />
-              </Field>
-              <Field label="نقش دسترسی سیستمی" htmlFor="m-access">
-                <Combobox
-                  id="m-access"
-                  name="accessLevel"
-                  label="نقش دسترسی سیستمی"
-                  disabled={!isAdmin}
-                  clearable
-                  placeholder="طبق حساب ورود"
-                  value={accessLevel}
-                  options={ACCESS_LEVEL_OPTIONS}
-                  onChange={setAccessLevel}
                 />
               </Field>
               <Field label="ایمیل کاری" htmlFor="m-email">
@@ -316,7 +318,7 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
                   name="email"
                   dir="ltr"
                   className="field"
-                  disabled={!isAdmin && !(isOwnProfile && canEdit)}
+                  disabled={!canManageMembers && !(isOwnProfile && canEditSelf)}
                   placeholder="name@dibino.ir"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -328,7 +330,7 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
                   name="phone"
                   dir="ltr"
                   className="field"
-                  disabled={!isAdmin && !(isOwnProfile && canEdit)}
+                  disabled={!canManageMembers && !(isOwnProfile && canEditSelf)}
                   placeholder="0912..."
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
@@ -339,7 +341,7 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
                   id="m-start"
                   label="تاریخ شروع همکاری"
                   placeholder="سال/ماه/روز"
-                  disabled={!isAdmin}
+                  disabled={!canManageMembers}
                   value={startDate}
                   onChange={setStartDate}
                 />
@@ -350,7 +352,7 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
                   name="notes"
                   rows={2}
                   className="field resize-y"
-                  disabled={!isAdmin}
+                  disabled={!canManageMembers}
                   placeholder="یادداشت غیرمحرمانه…"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
@@ -360,7 +362,7 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
           </Section>
 
           <Section title="برنامهٔ ساعت کاری هفتگی (به وقت تهران)" icon={Clock}>
-            <WeeklyScheduleEditor value={weeklySchedule} onChange={setWeeklySchedule} readOnly={!isAdmin} />
+            <WeeklyScheduleEditor value={weeklySchedule} onChange={setWeeklySchedule} readOnly={!canManageMembers} />
           </Section>
         </div>
       ) : null}
@@ -378,7 +380,7 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
             title="تقویم حضور"
             icon={CalendarDays}
             actions={
-              isAdmin ? (
+              canManageHr ? (
                 <Button size="sm" variant="primary" icon={ShieldCheck} onClick={() => setMgrEditDate(todayIso)}>
                   ثبت / اصلاح مستقیم تردد
                 </Button>
@@ -390,7 +392,7 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
               workDays={workspace.workDays ?? []}
               leaveRequests={workspace.leaveRequests ?? []}
               corrections={workspace.attendanceCorrections ?? []}
-              onDirectEditDate={isAdmin ? (d) => setMgrEditDate(d) : undefined}
+              onDirectEditDate={canManageHr ? (d) => setMgrEditDate(d) : undefined}
             />
           </Section>
 
@@ -415,7 +417,7 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
                           <span className="text-xs text-muted">
                             جمع حضور: {formatDurationHuman(computeWorkDayDurationSeconds(wd))}
                           </span>
-                          {isAdmin ? (
+                          {canManageHr ? (
                             <Button size="sm" variant="secondary" icon={ShieldCheck} onClick={() => setMgrEditDate(wd.date)}>
                               ویرایش مستقیم
                             </Button>
@@ -468,7 +470,7 @@ function MemberDetailContent({ memberId }: { memberId: string }) {
         </Section>
       ) : null}
 
-      {isAdmin && mgrEditDate ? (
+      {canManageHr && mgrEditDate ? (
         <ManagerAttendanceDialog
           key={`${member.id}-${mgrEditDate}`}
           open={Boolean(mgrEditDate)}

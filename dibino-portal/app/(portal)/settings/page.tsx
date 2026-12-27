@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ArrowLeft, Bell, FolderKanban, KeyRound, Link2, Lock, Plug, Save, Settings, Tags, UserCheck, UsersRound, Video } from 'lucide-react';
+import { ArrowLeft, Bell, FolderKanban, KeyRound, Link2, Lock, Plug, Save, Settings, ShieldCheck, Tags, UserCheck, UsersRound, Video } from 'lucide-react';
 import { LABEL_COLOR_NAMES } from '../../../src/labels';
 import type { WorkspaceLabel, WorkspaceSettings } from '../../../src/types';
 import { createProjectId } from '../../../src/project-domain';
@@ -13,12 +13,12 @@ import { Button, Field, PageHeader, Section, Segmented } from '../../../src/ui/p
 import { ModuleSettingsPanel } from '../../../src/ui/settings/module-settings-panel';
 import { McpSettingsPanel } from '../../../src/ui/settings/mcp-settings-panel';
 import { NotificationSettingsPanel } from '../../../src/ui/settings/notification-settings-panel';
+import { RolesSettingsPanel } from '../../../src/ui/settings/roles-settings-panel';
 import { TarazSettingsPanel } from '../../../src/ui/settings/taraz-settings-panel';
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
 type LabelRow = WorkspaceLabel & { id: string };
-type SettingsTab = 'general' | 'projects' | 'hr' | 'meetings' | 'vault' | 'mcp' | 'taraz' | 'notifications';
-const SETTINGS_TABS: SettingsTab[] = ['general', 'projects', 'hr', 'meetings', 'vault', 'mcp', 'taraz', 'notifications'];
+type SettingsTab = 'general' | 'roles' | 'projects' | 'hr' | 'meetings' | 'vault' | 'mcp' | 'taraz' | 'notifications';
 
 const SETTING_FIELDS: Array<{ key: keyof WorkspaceSettings; label: string; ltr?: boolean }> = [
   { key: 'workspaceName', label: 'نام فضای کاری' },
@@ -30,15 +30,38 @@ const SETTING_FIELDS: Array<{ key: keyof WorkspaceSettings; label: string; ltr?:
 ];
 
 export default function SettingsPage() {
-  const { workspace, update, isAdmin } = useWorkspace();
+  const { workspace, update, can } = useWorkspace();
   const search = useSearchParams();
+  const canManageSettings = can('settings.manage');
+  const canManageRoles = can('roles.manage');
+  const canManageMcp = can('mcp.manage');
+  const canManageTaraz = can('taraz.manage');
+
+  const availableTabs: Array<{ value: SettingsTab; label: string; icon: typeof Settings }> = [
+    ...(canManageSettings ? [{ value: 'general' as const, label: 'فضای کاری و برچسب‌ها', icon: Settings }] : []),
+    ...(canManageRoles ? [{ value: 'roles' as const, label: 'نقش‌ها و مجوزها', icon: ShieldCheck }] : []),
+    ...(canManageSettings
+      ? [
+          { value: 'projects' as const, label: 'پروژه‌ها', icon: FolderKanban },
+          { value: 'hr' as const, label: 'منابع انسانی', icon: UserCheck },
+          { value: 'meetings' as const, label: 'جلسات', icon: Video },
+          { value: 'vault' as const, label: 'گاوصندوق', icon: KeyRound },
+        ]
+      : []),
+    ...(canManageMcp ? [{ value: 'mcp' as const, label: 'MCP', icon: Plug }] : []),
+    ...(canManageTaraz ? [{ value: 'taraz' as const, label: 'اتصال تراز', icon: Link2 }] : []),
+    { value: 'notifications' as const, label: 'اعلان‌ها', icon: Bell },
+  ];
+
+  const allowedSet = new Set(availableTabs.map((t) => t.value));
   const requestedTab = search.get('tab') as SettingsTab | null;
-  const [tab, setTab] = useState<SettingsTab>(requestedTab && SETTINGS_TABS.includes(requestedTab) ? requestedTab : 'general');
+  const defaultTab: SettingsTab =
+    requestedTab && allowedSet.has(requestedTab) ? requestedTab : availableTabs[0]!.value;
+  const [tab, setTab] = useState<SettingsTab>(defaultTab);
   const [settings, setSettings] = useState(workspace.settings);
   const [error, setError] = useState('');
 
-  if (!isAdmin) {
-    // همکاران فقط تنظیمات شخصی اعلان‌ها را می‌بینند؛ بقیهٔ تنظیمات مخصوص مدیر سامانه است.
+  if (availableTabs.length === 1) {
     return (
       <>
         <PageHeader icon={Bell} title="تنظیمات" />
@@ -47,6 +70,7 @@ export default function SettingsPage() {
     );
   }
 
+  const activeTab: SettingsTab = allowedSet.has(tab) ? tab : availableTabs[0]!.value;
   const labels: LabelRow[] = workspace.labels.map((l) => ({ ...l, id: `label:${l.name}` }));
 
   return (
@@ -56,22 +80,15 @@ export default function SettingsPage() {
       <div className="mb-5">
         <Segmented<SettingsTab>
           label="ماژول‌های تنظیمات"
-          value={tab}
+          value={activeTab}
           onChange={setTab}
-          options={[
-            { value: 'general', label: 'فضای کاری و برچسب‌ها', icon: Settings },
-            { value: 'projects', label: 'پروژه‌ها', icon: FolderKanban },
-            { value: 'hr', label: 'منابع انسانی', icon: UserCheck },
-            { value: 'meetings', label: 'جلسات', icon: Video },
-            { value: 'vault', label: 'گاوصندوق', icon: KeyRound },
-            { value: 'mcp', label: 'MCP', icon: Plug },
-            { value: 'taraz', label: 'اتصال تراز', icon: Link2 },
-            { value: 'notifications', label: 'اعلان‌ها', icon: Bell },
-          ]}
+          options={availableTabs}
         />
       </div>
 
-      {tab === 'general' ? (
+      {activeTab === 'roles' && canManageRoles ? <RolesSettingsPanel /> : null}
+
+      {activeTab === 'general' ? (
         <div className="flex flex-col gap-5">
           <Section
             title="فضای کاری"
@@ -140,26 +157,26 @@ export default function SettingsPage() {
         </div>
       ) : null}
 
-      {tab === 'projects' ? (
+      {activeTab === 'projects' ? (
         <ModuleSettingsPanel
           title="تنظیمات ماژول پروژه‌ها"
           groups={['projectDepartments', 'projectStages', 'projectHealthOptions', 'tarazOrderStatuses', 'assetKinds']}
         />
       ) : null}
 
-      {tab === 'hr' ? <HrSettingsPanel /> : null}
+      {activeTab === 'hr' ? <HrSettingsPanel /> : null}
 
-      {tab === 'meetings' ? (
+      {activeTab === 'meetings' ? (
         <ModuleSettingsPanel title="تنظیمات ماژول جلسات" groups={['meetingRecurrencePatterns']} />
       ) : null}
 
-      {tab === 'vault' ? (
+      {activeTab === 'vault' ? (
         <ModuleSettingsPanel title="تنظیمات ماژول گاوصندوق" groups={['vaultCredentialKinds']} />
       ) : null}
 
-      {tab === 'mcp' ? <McpSettingsPanel /> : null}
-      {tab === 'taraz' ? <TarazSettingsPanel /> : null}
-      {tab === 'notifications' ? <NotificationSettingsPanel /> : null}
+      {activeTab === 'mcp' ? <McpSettingsPanel /> : null}
+      {activeTab === 'taraz' ? <TarazSettingsPanel /> : null}
+      {activeTab === 'notifications' ? <NotificationSettingsPanel /> : null}
     </>
   );
 }

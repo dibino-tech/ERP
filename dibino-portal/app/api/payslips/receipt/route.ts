@@ -13,8 +13,8 @@ import {
   savePayslipReceiptFile,
 } from '../../../../lib/payslip-receipts';
 import { getWorkspaceRepository } from '../../../../lib/storage';
-import { requireAdminApi } from '../../../../lib/taraz-client';
-import { effectiveUser, resolveMember } from '../../../../src/access';
+import { requirePermissionApi } from '../../../../lib/taraz-client';
+import { effectiveUser, hasPermission, resolveMember } from '../../../../src/access';
 import type { AuthUser, WorkspaceMember, WorkspacePayload } from '../../../../src/types';
 import {
   buildPayslipPublicationView,
@@ -62,11 +62,11 @@ async function loadSession(request: NextRequest): Promise<
     const sessionUser = await getRequestUser(request);
     if (!sessionUser) return { error: jsonError(401, 'لطفاً ابتدا وارد حساب کاربری شوید.') };
     const workspace = await getWorkspaceRepository().read();
-    const eff = effectiveUser(sessionUser, workspace.members);
+    const eff = effectiveUser(sessionUser, workspace.members, workspace.roles);
     return {
       user: eff,
       workspace,
-      isAdmin: eff.role === 'admin',
+      isAdmin: hasPermission(eff, 'payslips.manage'),
       currentMember: resolveMember(eff, workspace.members),
     };
   } catch (err) {
@@ -130,7 +130,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!isSameOrigin(request)) {
     return jsonError(403, 'درخواست نامعتبر است.');
   }
-  const auth = await requireAdminApi(request);
+  const auth = await requirePermissionApi(request, 'payslips.manage', 'این بخش فقط با مجوز مدیریت فیش حقوقی در دسترس است.');
   if (!auth.ok) {
     return jsonError(auth.status, auth.message);
   }
@@ -205,7 +205,7 @@ export async function DELETE(request: NextRequest): Promise<NextResponse> {
   if (!isSameOrigin(request)) {
     return jsonError(403, 'درخواست نامعتبر است.');
   }
-  const auth = await requireAdminApi(request);
+  const auth = await requirePermissionApi(request, 'payslips.manage', 'این بخش فقط با مجوز مدیریت فیش حقوقی در دسترس است.');
   if (!auth.ok) {
     return jsonError(auth.status, auth.message);
   }

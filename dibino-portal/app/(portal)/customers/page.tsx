@@ -49,7 +49,8 @@ function CustomerProject({ p, ins }: { p: PortalProject; ins: ProjectInsight | u
 }
 
 export default function CustomersPage() {
-  const { workspace, update, canEdit } = useWorkspace();
+  const { workspace, update, can } = useWorkspace();
+  const canEdit = can('customers.edit');
   const insights = useMemo(() => {
     const now = nowTehran();
     return new Map(workspace.projects.map((p) => [p.id, projectInsight(p, { now })]));

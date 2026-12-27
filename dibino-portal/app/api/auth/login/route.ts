@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
       const label = member.employmentStatus || 'غیرفعال';
       return jsonError(403, `حساب همکاری شما در وضعیت «${label}» است و اجازهٔ ورود ندارد.`);
     }
-    responseUser = effectiveUser(user, ws.members);
+    responseUser = effectiveUser(user, ws.members, ws.roles);
   } catch (error) {
     console.warn('[auth] workspace check during login skipped', error);
   }

@@ -92,7 +92,10 @@ const CORR_TONE: Record<CorrectionStatus, Tone> = {
 };
 
 export default function HrPage() {
-  const { workspace, update, user, isAdmin, canEdit, me, memberName } = useWorkspace();
+  const { workspace, update, user, me, memberName, can } = useWorkspace();
+  const isAdmin = can('hr.manage');
+  const canViewTeam = can('hr.view_team') || isAdmin;
+  const canEdit = can('hr.self') || isAdmin;
   const search = useSearchParams();
   const isMobile = useIsMobile();
   const toast = useToast();
@@ -100,7 +103,7 @@ export default function HrPage() {
   const initialTab = (() => {
     const raw = search.get('tab');
     if (raw === 'leaves' || raw === 'corrections' || raw === 'my-day') return raw;
-    if (raw === 'team' && isAdmin) return 'team';
+    if (raw === 'team' && canViewTeam) return 'team';
     return 'my-day';
   })();
 
@@ -1014,7 +1017,7 @@ export default function HrPage() {
       ) : null}
 
       {/* تب ۴: کارتابل مدیریت (بخش ۸ PRD + ابزار اصلاح مستقیم مدیریت) */}
-      {tab === 'team' && isAdmin ? (
+      {tab === 'team' && canViewTeam ? (
         <div className="flex flex-col gap-5" data-testid="hr-manager-panel">
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
             <Stat compact icon={CheckCircle2} label="ورود امروز" value={toPersianDigits(overview.checkedInTodayCount)} hint={`از ${toPersianDigits(overview.activeMembersCount)} فعال`} tone="ok" />

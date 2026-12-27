@@ -8,7 +8,7 @@ import {
   publishPayslipRecord,
   unpublishPayslipRecord,
 } from '../../../../lib/payslip-publications';
-import { getTarazIntegration, requireAdminApi, TarazApiError } from '../../../../lib/taraz-client';
+import { getTarazIntegration, requirePermissionApi, TarazApiError } from '../../../../lib/taraz-client';
 import {
   buildPayslipPublicationView,
   jalaliMonthName,
@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
   if (!isSameOrigin(request)) {
     return jsonError(403, 'درخواست نامعتبر است.');
   }
-  const auth = await requireAdminApi(request);
+  const auth = await requirePermissionApi(request, 'payslips.manage', 'این بخش فقط با مجوز مدیریت فیش حقوقی در دسترس است.');
   if (!auth.ok) {
     return jsonError(auth.status, auth.message);
   }

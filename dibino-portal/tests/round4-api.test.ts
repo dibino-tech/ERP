@@ -40,42 +40,43 @@ async function signIn(username: string, password: string, ip: string): Promise<s
   return (res.headers.get('set-cookie') || '').split(';')[0] as string;
 }
 
-type WsBody = { workspace: { revision: number; members: Array<{ id: string; accessLevel: string }> }; user: { role: string }; access: { scope: string } };
+type WsBody = { workspace: { revision: number; roles: Array<{ id: string; name: string; description: string; permissions: string[]; isSystemAdmin?: boolean }>; members: Array<{ id: string; roleId: string }> }; user: { role: string; roleId?: string; permissions?: string[] }; access: { scope: string } };
 
-test('round 4 API: access level from the members form is enforced server-side', async () => {
+test('round 4 API: dynamic role permissions are enforced server-side', async () => {
   const admin = await signIn('ad', 'ad-pass-1', '2.2.2.1');
   const editor = await signIn('ed', 'ed-pass-1', '2.2.2.2');
   const viewer = await signIn('vi', 'vi-pass-1', '2.2.2.3');
 
-  // مدیر اعضا را با سطح دسترسی ثبت می‌کند
+  // مدیر نقش فقط مشاهده می‌سازد و نقش اعضا را تعیین می‌کند
   const cur = (await (await ws.GET(req('/api/workspace', { cookie: admin }))).json()) as WsBody;
+  const roles = [...cur.workspace.roles, { id: 'role-ro', name: 'فقط مشاهده', description: '', permissions: [] }];
   const members = [
-    { id: 'm-ed', name: 'ویرایشگر', username: 'ed', active: true, accessLevel: 'viewer' },
-    { id: 'm-vi', name: 'بیننده', username: 'vi', active: true, accessLevel: 'admin' },
-    { id: 'm-ad', name: 'مدیر', username: 'ad', active: true, accessLevel: 'viewer' },
+    { id: 'm-ed', name: 'ویرایشگر', username: 'ed', active: true, roleId: 'role-ro' },
+    { id: 'm-vi', name: 'بیننده', username: 'vi', active: true, roleId: 'role-admin' },
+    { id: 'm-ad', name: 'مدیر', username: 'ad', active: true, roleId: 'role-ro' },
   ];
-  const put = await ws.PUT(req('/api/workspace', { method: 'PUT', cookie: admin, body: { workspace: { ...cur.workspace, members }, baseRevision: cur.workspace.revision } }));
+  const put = await ws.PUT(req('/api/workspace', { method: 'PUT', cookie: admin, body: { workspace: { ...cur.workspace, roles, members }, baseRevision: cur.workspace.revision } }));
   assert.equal(put.status, 200);
 
-  // ویرایشگری که در فرم «فقط مشاهده» شده نمی‌تواند بنویسد
+  // عضوی که نقشش فقط مشاهده است نمی‌تواند بنویسد
   const edGet = (await (await ws.GET(req('/api/workspace', { cookie: editor }))).json()) as WsBody;
   assert.equal(edGet.user.role, 'viewer');
   const edPut = await ws.PUT(req('/api/workspace', { method: 'PUT', cookie: editor, body: { workspace: edGet.workspace, baseRevision: edGet.workspace.revision } }));
   assert.equal(edPut.status, 403);
   assert.equal((await projects.POST(req('/api/projects', { method: 'POST', cookie: editor, body: { name: 'x', code: 'DB-1405-0700' } }))).status, 403);
 
-  // بیننده‌ای که در فرم «مدیر سامانه» شده دسترسی کامل می‌گیرد
+  // عضوی که نقشش «مدیر» شده دسترسی کامل می‌گیرد
   const viGet = (await (await ws.GET(req('/api/workspace', { cookie: viewer }))).json()) as WsBody;
   assert.equal(viGet.user.role, 'admin');
   assert.equal(viGet.access.scope, 'all');
   assert.equal((await projects.POST(req('/api/projects', { method: 'POST', cookie: viewer, body: { name: 'پروژهٔ مدیر جدید', code: 'DB-1405-0701' } }))).status, 201);
 
-  // مدیر env با «فقط مشاهده» در فرم پایین نمی‌آید
+  // مدیر env هرگز پایین نمی‌آید
   const adGet = (await (await ws.GET(req('/api/workspace', { cookie: admin }))).json()) as WsBody;
   assert.equal(adGet.user.role, 'admin');
 
-  // برگرداندن ویرایشگر به «ویرایشگر» از راه API عضو (فقط مدیر)
-  assert.equal((await member.PATCH(req('/api/members/m-ed', { method: 'PATCH', cookie: editor, body: { accessLevel: 'admin' } }), ctx({ id: 'm-ed' }))).status, 403);
-  assert.equal((await member.PATCH(req('/api/members/m-ed', { method: 'PATCH', cookie: admin, body: { accessLevel: 'editor' } }), ctx({ id: 'm-ed' }))).status, 200);
+  // برگرداندن نقش عضو از راه API عضو (فقط با مجوز مدیریت اعضا)
+  assert.equal((await member.PATCH(req('/api/members/m-ed', { method: 'PATCH', cookie: editor, body: { roleId: 'role-admin' } }), ctx({ id: 'm-ed' }))).status, 403);
+  assert.equal((await member.PATCH(req('/api/members/m-ed', { method: 'PATCH', cookie: admin, body: { roleId: 'role-developer' } }), ctx({ id: 'm-ed' }))).status, 200);
   assert.equal((await projects.POST(req('/api/projects', { method: 'POST', cookie: editor, body: { name: 'حالا مجاز', code: 'DB-1405-0702', owner: 'm-ed' } }))).status, 201);
 });

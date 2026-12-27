@@ -4,7 +4,7 @@ import type { Ctx } from '../../../../../lib/entity-route';
 import { isSameOrigin, jsonError } from '../../../../../lib/http';
 import { getWorkspaceRepository } from '../../../../../lib/storage';
 import { decryptSecret, isVaultConfigured } from '../../../../../lib/vault-crypto';
-import { effectiveUser, hasVaultGrant, identityKeys, isAdmin, resolveMember } from '../../../../../src/access';
+import { effectiveUser, hasPermission, hasVaultGrant, identityKeys, resolveMember } from '../../../../../src/access';
 import { isMemberEmploymentActive } from '../../../../../src/hr-domain';
 
 export const runtime = 'nodejs';
@@ -29,11 +29,11 @@ export async function POST(request: NextRequest, ctx: Ctx<{ id: string }>) {
     if (sessionUser.role !== 'admin' && member && !isMemberEmploymentActive(member)) {
       return jsonError(403, 'حساب همکاری شما غیرفعال است.');
     }
-    const user = effectiveUser(sessionUser, ws.members);
+    const user = effectiveUser(sessionUser, ws.members, ws.roles);
     const cred = (ws.vaultCredentials ?? []).find((c) => c.id === id);
     if (!cred) return jsonError(404, 'اعتبارنامه پیدا نشد.');
 
-    if (!isAdmin(user)) {
+    if (!hasPermission(user, 'vault.manage')) {
       const keys = identityKeys(user, ws.members);
       if (!hasVaultGrant(cred.id, ws.vaultGrants ?? [], keys)) {
         return jsonError(403, 'شما به این اعتبارنامه دسترسی ندارید.');

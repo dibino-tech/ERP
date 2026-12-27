@@ -96,7 +96,8 @@ function Avatar({ name, online = false }: { name: string; online?: boolean }) {
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() || '/dashboard';
   const router = useRouter();
-  const { user, workspace, logout, isAdmin, me } = useWorkspace();
+  const { user, workspace, logout, me, can } = useWorkspace();
+  const isAdmin = can('hr.manage');
   const title = titleFor(pathname);
   const TitleIcon = title.icon;
 

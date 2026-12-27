@@ -10,6 +10,7 @@ import {
 } from './hr-domain';
 import type { HrOptionItem, WeekdayIndex } from './hr-domain';
 import { getTodayIsoTehran, toPersianDigits } from './jalali';
+import { hasPermission } from './roles';
 import type { AuthUser, WorkspacePayload } from './types';
 
 /* ============================================================
@@ -358,7 +359,7 @@ export function buildUnifiedCalendarEvents(
   filters: UnifiedCalendarFilters,
   todayIso = getTodayIsoTehran(),
 ): UnifiedCalendarEvent[] {
-  const isAdmin = user.role === 'admin';
+  const isAdmin = hasPermission(user, 'hr.view_team') || hasPermission(user, 'hr.manage');
   const effectiveMode: UnifiedCalendarFilters['mode'] = isAdmin ? filters.mode : 'mine';
 
   const memberById = new Map(workspace.members.map((m) => [m.id, m]));

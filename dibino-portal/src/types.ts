@@ -1,4 +1,8 @@
 import type {
+  PermissionKey,
+  RoleDefinition,
+} from './roles';
+import type {
   ErpMeeting,
   ModuleSettings,
   VaultAccessGrant,
@@ -31,10 +35,14 @@ export type UserRole = 'admin' | 'editor' | 'viewer';
 export interface AuthUser {
   username: string;
   displayName: string;
-  /** سطح دسترسی که سمت سرور اعمال می‌شود. */
+  /** نقش سیستمی/سازگاری نشست (از حساب ورود یا مشتق از نقش پویا). */
   role: UserRole;
-  /** عنوان نمایشی نقش (مثلاً «مدیر سامانه»). */
+  /** شناسهٔ نقش مؤثر کاربر در workspace.roles. */
+  roleId?: string;
+  /** عنوان نمایشی نقش (مثلاً «مدیر»، «مدیر پروژه»، «برنامه‌نویس»). */
   roleLabel: string;
+  /** فهرست مجوزهای مؤثر کاربر بر اساس نقش. */
+  permissions?: PermissionKey[];
   /** اختیاری: شناسهٔ عضو تیم در workspace.members (از PORTAL_USERS_JSON). */
   memberId?: string;
 }
@@ -46,17 +54,14 @@ export interface WorkspaceMember {
   /** نام کاربری ورود؛ اگر در PORTAL_USERS_JSON memberId نباشد، با همین تطبیق داده می‌شود. */
   username: string;
   active: boolean;
-  /** سمت/نقش کاری در تیم (مثلاً «برنامه‌نویس»)؛ با نقش دسترسی ورود فرق دارد. */
+  /** شناسهٔ نقش عضو در workspace.roles (منبع واحد تعیین دسترسی و عنوان نقش). */
+  roleId: string;
+  /** عنوان نمایشی نقش عضو (همگام‌سازی‌شده از workspace.roles برای نمایش، جستجو و فیش حقوقی). */
   title: string;
   /** ظرفیت هفتگی به ساعت؛ null یعنی ثبت نشده. */
   weeklyCapacityHours: number | null;
   email: string;
   phone: string;
-  /**
-   * سطح دسترسی تعیین‌شده در فرم اعضا؛ خالی یعنی «طبق حساب ورود» (PORTAL_USERS_JSON).
-   * برای حساب‌هایی که در env مدیر هستند اعمال نمی‌شود (مدیر env هرگز از این راه پایین نمی‌آید).
-   */
-  accessLevel: UserRole | '';
   /** هش scrypt رمز ورود؛ فقط سمت سرور ذخیره می‌شود و به کلاینت برنمی‌گردد. */
   passwordHash?: string;
   /** فقط هنگام ارسال برای تعیین/تغییر رمز؛ هرگز ذخیره نمی‌شود. */
@@ -165,6 +170,8 @@ export interface PortalProject {
 export interface WorkspacePayload {
   projects: PortalProject[];
   customers: CustomerRecord[];
+  /** نقش‌های پویا و مجوزهای هر نقش. */
+  roles: RoleDefinition[];
   /** اعضای تیم. دادهٔ قدیمی بدون این فیلد با آرایهٔ خالی خوانده می‌شود. */
   members: WorkspaceMember[];
   /** پالس‌های هفتگی. دادهٔ قدیمی بدون این فیلد با آرایهٔ خالی خوانده می‌شود. */

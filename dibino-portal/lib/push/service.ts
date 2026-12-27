@@ -2,6 +2,8 @@ import webpush from 'web-push';
 import { parseConfiguredUsers } from '../auth';
 import { resolveMember, normalizeIdentity } from '../../src/access';
 import { diffWorkspaceEvents, type NotificationEvent, type NotificationPayload } from '../../src/notifications';
+import { createDefaultRoles, findRoleById, findRoleByName } from '../../src/roles';
+import type { RoleDefinition } from '../../src/roles';
 import type { AuthUser, WorkspaceMember, WorkspacePayload } from '../../src/types';
 import { getVapidConfig } from './config';
 import {
@@ -17,17 +19,24 @@ export function recipientKeyFor(user: AuthUser, members: WorkspaceMember[]): str
   return resolveMember(user, members)?.id ?? `user:${normalizeIdentity(user.username)}`;
 }
 
-/** مدیران سامانه: کاربران admin در PORTAL_USERS_JSON و اعضایی که سطح دسترسی‌شان مدیر است. */
-export function adminRecipientKeys(members: WorkspaceMember[]): string[] {
+/** دریافت‌کنندگان اعلان‌های مدیریتی: کاربران admin در PORTAL_USERS_JSON و اعضایی که نقششان مجوز notifications.admin دارد. */
+export function adminRecipientKeys(members: WorkspaceMember[], roles?: RoleDefinition[]): string[] {
   const keys = new Set<string>();
+  const effectiveRoles = roles && roles.length > 0 ? roles : createDefaultRoles();
   try {
     for (const u of parseConfiguredUsers(process.env.PORTAL_USERS_JSON)) {
       if (u.role === 'admin') keys.add(recipientKeyFor(u, members));
     }
   } catch {
-    // env نامعتبر: فقط مدیران فرم اعضا
+    // env نامعتبر: فقط اعضای دارای مجوز اعلان مدیریتی
   }
-  for (const m of members) if (m.accessLevel === 'admin' && m.active !== false) keys.add(m.id);
+  for (const m of members) {
+    if (m.active === false) continue;
+    const roleDef = findRoleById(effectiveRoles, m.roleId) ?? findRoleByName(effectiveRoles, m.title);
+    if (roleDef && (roleDef.isSystemAdmin || roleDef.permissions.includes('notifications.admin'))) {
+      keys.add(m.id);
+    }
+  }
   return [...keys];
 }
 
@@ -149,7 +158,7 @@ export async function notifyWorkspaceChangeNow(prev: WorkspacePayload, next: Wor
     prev,
     next,
     { recipientKey: recipientKeyFor(user, members), name: resolveMember(user, members)?.name || user.displayName },
-    adminRecipientKeys(members),
+    adminRecipientKeys(members, next.roles),
   );
   return deliverEvents(events);
 }

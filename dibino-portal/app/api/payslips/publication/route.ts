@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { BodyError, isSameOrigin, jsonError, readJsonBody } from '../../../../lib/http';
 import { savePayslipDraftNote } from '../../../../lib/payslip-publications';
-import { requireAdminApi } from '../../../../lib/taraz-client';
+import { requirePermissionApi } from '../../../../lib/taraz-client';
 import { buildPayslipPublicationView, sanitizeAdminNote } from '../../../../src/payslip-domain';
 
 export const runtime = 'nodejs';
@@ -13,7 +13,7 @@ export async function PUT(request: NextRequest) {
   if (!isSameOrigin(request)) {
     return jsonError(403, 'درخواست نامعتبر است.');
   }
-  const auth = await requireAdminApi(request);
+  const auth = await requirePermissionApi(request, 'payslips.manage', 'این بخش فقط با مجوز مدیریت فیش حقوقی در دسترس است.');
   if (!auth.ok) {
     return jsonError(auth.status, auth.message);
   }

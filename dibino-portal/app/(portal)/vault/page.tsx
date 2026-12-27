@@ -21,7 +21,8 @@ import {
 import { useWorkspace } from '../../../src/ui/workspace-context';
 
 export default function VaultPage() {
-  const { workspace, isAdmin, refresh, memberName } = useWorkspace();
+  const { workspace, refresh, memberName, can } = useWorkspace();
+  const isAdmin = can('vault.manage');
   const toast = useToast();
 
   const [query, setQuery] = useState('');

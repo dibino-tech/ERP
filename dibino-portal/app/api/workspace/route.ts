@@ -8,7 +8,7 @@ import {
 } from '../../../lib/member-credentials';
 import { notifyWorkspaceChange } from '../../../lib/push/service';
 import { getWorkspaceRepository, WorkspaceConflictError } from '../../../lib/storage';
-import { AccessError, effectiveUser, mergeScopedWrite, preserveVaultSecrets, resolveMember, scopeWorkspace } from '../../../src/access';
+import { AccessError, effectiveUser, hasPermission, isAdmin, mergeScopedWrite, preserveVaultSecrets, resolveMember, scopeWorkspace } from '../../../src/access';
 import { isMemberEmploymentActive } from '../../../src/hr-domain';
 import { normalizeWorkspacePayload } from '../../../src/workspace-config';
 import { validateWorkspace } from '../../../src/workspace-schema';
@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
     if (sessionUser.role !== 'admin' && member && !isMemberEmploymentActive(member)) {
       return jsonError(403, `حساب همکاری شما در وضعیت «${member.employmentStatus || 'غیرفعال'}» است.`);
     }
-    const user = effectiveUser(sessionUser, current.members);
+    const user = effectiveUser(sessionUser, current.members, current.roles);
     const etag = `"${current.revision}"`;
     // دریافت دوره‌ای: اگر نسخه همان است، بدن پاسخ فرستاده نمی‌شود.
     if (request.headers.get('if-none-match') === etag) {
@@ -68,12 +68,12 @@ export async function PUT(request: NextRequest) {
   // نقش مؤثر از سطح دسترسی تعیین‌شده در فرم اعضا (روی نسخهٔ ذخیره‌شده، نه ورودی کاربر).
   let user = sessionUser;
   try {
-    const members = (await repo.read()).members;
-    const member = resolveMember(sessionUser, members);
+    const snapshot = await repo.read();
+    const member = resolveMember(sessionUser, snapshot.members);
     if (sessionUser.role !== 'admin' && member && !isMemberEmploymentActive(member)) {
       return jsonError(403, `حساب همکاری شما در وضعیت «${member.employmentStatus || 'غیرفعال'}» است.`);
     }
-    user = effectiveUser(sessionUser, members);
+    user = effectiveUser(sessionUser, snapshot.members, snapshot.roles);
   } catch (error) {
     console.error('[workspace] read failed', error);
     return jsonError(502, 'بارگذاری داده‌های فضای کاری ناموفق بود.');
@@ -104,16 +104,14 @@ export async function PUT(request: NextRequest) {
     const current = await repo.read();
     if (current.revision !== baseRevision) throw new WorkspaceConflictError(current);
 
-    let toWrite = incoming;
-    if (user.role === 'admin') {
-      toWrite = preserveVaultSecrets(current, {
-        ...incoming,
-        members: applyMemberCredentials(incoming.members, current.members, passwords),
-      });
-    } else {
-      if (passwords.size > 0) throw new AccessError('فقط مدیر سامانه می‌تواند رمز ورود اعضا را تعیین کند.');
-      toWrite = mergeScopedWrite(current, incoming, user);
+    const canManageMembers = hasPermission(user, 'members.manage');
+    if (passwords.size > 0 && !canManageMembers) {
+      throw new AccessError('نقش شما مجوز تعیین رمز ورود اعضا را ندارد.');
     }
+    const mergedIncoming = canManageMembers
+      ? { ...incoming, members: applyMemberCredentials(incoming.members, current.members, passwords) }
+      : incoming;
+    const toWrite = mergeScopedWrite(current, mergedIncoming, user);
     const saved = await repo.write(toWrite, baseRevision);
     notifyWorkspaceChange(current, saved, user);
     const scoped = scopeWorkspace(saved, user);

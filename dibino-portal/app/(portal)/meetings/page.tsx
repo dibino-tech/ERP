@@ -52,7 +52,9 @@ const STATUS_TONE: Record<MeetingComputedStatus, Tone> = {
 };
 
 export default function MeetingsPage() {
-  const { workspace, update, isAdmin, canEdit, access, memberName } = useWorkspace();
+  const { workspace, update, access, memberName, can } = useWorkspace();
+  const isAdmin = can('meetings.manage_team');
+  const canEdit = can('projects.edit_own') || can('projects.edit_all');
   const toast = useToast();
   const todayIso = getTodayIsoTehran();
 

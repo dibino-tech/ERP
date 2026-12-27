@@ -32,7 +32,7 @@ export async function entityList(request: NextRequest, kind: EntityKind, project
     if (sessionUser.role !== 'admin' && member && !isMemberEmploymentActive(member)) {
       return jsonError(403, 'حساب همکاری شما غیرفعال است.');
     }
-    const user = effectiveUser(sessionUser, ws.members);
+    const user = effectiveUser(sessionUser, ws.members, ws.roles);
     const filter = projectId ?? request.nextUrl.searchParams.get('projectId') ?? undefined;
     const items = listEntities(ws, user, kind, filter);
     const safe = kind === 'members' ? (items as WorkspaceMember[]).map(redactMemberSecrets) : items;
@@ -59,7 +59,7 @@ export async function entityGet(request: NextRequest, kind: EntityKind, id: stri
     if (sessionUser.role !== 'admin' && member && !isMemberEmploymentActive(member)) {
       return jsonError(403, 'حساب همکاری شما غیرفعال است.');
     }
-    const user = effectiveUser(sessionUser, ws.members);
+    const user = effectiveUser(sessionUser, ws.members, ws.roles);
     const item = (listEntities(ws, user, kind, projectId) as Array<{ id: string }>).find((x) => x.id === id);
     if (!item) return jsonError(404, 'موردی پیدا نشد.');
     const safe = kind === 'members' ? redactMemberSecrets(item as WorkspaceMember) : item;
@@ -107,7 +107,7 @@ export async function entityWrite(request: NextRequest, op: Omit<EntityOp, 'data
       if (user.role !== 'admin' && member && !isMemberEmploymentActive(member)) {
         throw new EntityError(403, 'حساب همکاری شما غیرفعال است.');
       }
-      const { next, entity } = applyEntityOp(current, effectiveUser(user, current.members), { ...op, data });
+      const { next, entity } = applyEntityOp(current, effectiveUser(user, current.members, current.roles), { ...op, data });
       return { next, result: entity };
     });
     if (before) notifyWorkspaceChange(before, saved, user);
