@@ -2,11 +2,12 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Briefcase, Clock, Eye, Info, Lock, Save, UserCheck, UserRoundCog, UsersRound } from 'lucide-react';
-import { createDefaultHrSettings, hrGroupOptions, summarizeWeeklySchedule } from '../../../src/hr-domain';
+import { ArrowLeft, Briefcase, Clock, Eye, Info, Lock, Save, ShieldCheck, UserCheck, UserRoundCog, UsersRound } from 'lucide-react';
+import { summarizeWeeklySchedule } from '../../../src/hr-domain';
 import { toPersianDigits } from '../../../src/jalali';
-import { ACCESS_LEVEL_OPTIONS, memberRoleOptions } from '../../../src/labels';
-import type { UserRole, WorkspaceMember } from '../../../src/types';
+import { roleSelectOptions } from '../../../src/labels';
+import { findRoleById } from '../../../src/roles';
+import type { WorkspaceMember } from '../../../src/types';
 import { createProjectId } from '../../../src/project-domain';
 import { ExcelTable } from '../../../src/ui/excel-table';
 import { Badge, Button, Field, PageHeader, Section } from '../../../src/ui/primitives';
@@ -20,14 +21,12 @@ type MemberRow = {
   username: string;
   email: string;
   password: string;
-  accessLevel: string;
-  title: string;
+  roleId: string;
 };
 
-const toAccessLevel = (v: string): UserRole | '' => (v === 'admin' || v === 'editor' || v === 'viewer' ? v : '');
-
 function OwnProfile({ member }: { member: WorkspaceMember }) {
-  const { update, canEdit } = useWorkspace();
+  const { update, can } = useWorkspace();
+  const canEditOwn = can('hr.self');
   const [email, setEmail] = useState(member.email);
   const [phone, setPhone] = useState(member.phone);
   const save = () => {
@@ -52,7 +51,7 @@ function OwnProfile({ member }: { member: WorkspaceMember }) {
             مشاهدهٔ پروندهٔ کامل
             <ArrowLeft className="size-3.5" aria-hidden />
           </Link>
-          {canEdit ? (
+          {canEditOwn ? (
             <Button variant="primary" icon={Save} onClick={save}>
               ذخیره
             </Button>
@@ -75,7 +74,7 @@ function OwnProfile({ member }: { member: WorkspaceMember }) {
             dir="ltr"
             className="field"
             placeholder="ایمیل شما"
-            disabled={!canEdit}
+            disabled={!canEditOwn}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
@@ -87,7 +86,7 @@ function OwnProfile({ member }: { member: WorkspaceMember }) {
             dir="ltr"
             className="field"
             placeholder="شماره تماس"
-            disabled={!canEdit}
+            disabled={!canEditOwn}
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
           />
@@ -106,7 +105,10 @@ function OwnProfile({ member }: { member: WorkspaceMember }) {
 }
 
 export default function MembersPage() {
-  const { workspace, update, isAdmin, me, canEdit } = useWorkspace();
+  const { workspace, update, me, can } = useWorkspace();
+  const canManageMembers = can('members.manage');
+  const canManageRoles = can('roles.manage');
+  const canEditSelf = can('hr.self');
   const [quickMemberId, setQuickMemberId] = useState<string | null>(null);
   const rows: MemberRow[] = workspace.members.map((m) => ({
     id: m.id,
@@ -114,13 +116,10 @@ export default function MembersPage() {
     username: m.username,
     email: m.email,
     password: m.password ?? '',
-    accessLevel: m.accessLevel,
-    title: m.title,
+    roleId: m.roleId,
   }));
 
-  const hrSettings = workspace.hrSettings ?? createDefaultHrSettings();
-  const hrPosLabels = hrGroupOptions(hrSettings.positions).map((o) => o.value);
-  const roleOptions = memberRoleOptions([...hrPosLabels, ...workspace.members.map((m) => m.title)]);
+  const roleOptions = roleSelectOptions(workspace.roles);
 
   return (
     <>
@@ -129,17 +128,28 @@ export default function MembersPage() {
         title="اعضا"
         subtitle={`${toPersianDigits(workspace.members.length)} عضو`}
         actions={
-          <Link
-            href="/hr"
-            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-surface px-4 text-sm font-semibold text-fg transition-colors hover:border-accent hover:text-accent"
-          >
-            <UserCheck className="size-4 text-accent" aria-hidden />
-            منابع انسانی و حضور و غیاب
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {canManageRoles ? (
+              <Link
+                href="/settings?tab=roles"
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-surface px-4 text-sm font-semibold text-fg transition-colors hover:border-accent hover:text-accent"
+              >
+                <ShieldCheck className="size-4 text-accent" aria-hidden />
+                نقش‌ها و مجوزها
+              </Link>
+            ) : null}
+            <Link
+              href="/hr"
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-surface px-4 text-sm font-semibold text-fg transition-colors hover:border-accent hover:text-accent"
+            >
+              <UserCheck className="size-4 text-accent" aria-hidden />
+              منابع انسانی و حضور و غیاب
+            </Link>
+          </div>
         }
       />
       <div className="flex flex-col gap-5">
-        {!isAdmin && me ? (
+        {!canManageMembers && me ? (
           <OwnProfile key={`${me.id}-${me.email}-${me.phone}`} member={workspace.members.find((m) => m.id === me.id) ?? me} />
         ) : null}
 
@@ -148,16 +158,15 @@ export default function MembersPage() {
             <ExcelTable<MemberRow>
               caption="اعضای تیم"
               rows={rows}
-              readOnly={!isAdmin}
-              createRow={() => ({ id: createProjectId(), name: '', username: '', email: '', password: '', accessLevel: '', title: '' })}
+              readOnly={!canManageMembers}
+              createRow={() => ({ id: createProjectId(), name: '', username: '', email: '', password: '', roleId: '' })}
               fit
               columns={[
-                { key: 'name', label: 'نام', required: true, fitWidth: '16%' },
-                { key: 'username', label: 'نام کاربری', fitWidth: '14%', dir: 'ltr', placeholder: 'برای ورود' },
-                { key: 'email', label: 'ایمیل', fitWidth: '18%', dir: 'ltr', placeholder: 'ایمیل عضو' },
-                { key: 'password', label: 'رمز عبور', type: 'password', fitWidth: '14%', placeholder: 'خالی = بدون تغییر' },
-                { key: 'accessLevel', label: 'سطح دسترسی', type: 'select', options: ACCESS_LEVEL_OPTIONS, fitWidth: '16%', placeholder: 'طبق حساب ورود' },
-                { key: 'title', label: 'نقش', type: 'select', options: roleOptions, placeholder: 'نقش تعیین نشده' },
+                { key: 'name', label: 'نام', required: true, fitWidth: '20%' },
+                { key: 'username', label: 'نام کاربری', fitWidth: '18%', dir: 'ltr', placeholder: 'برای ورود' },
+                { key: 'email', label: 'ایمیل', fitWidth: '22%', dir: 'ltr', placeholder: 'ایمیل عضو' },
+                { key: 'password', label: 'رمز عبور', type: 'password', fitWidth: '16%', placeholder: 'خالی = بدون تغییر' },
+                { key: 'roleId', label: 'نقش', type: 'select', options: roleOptions, fitWidth: '24%', placeholder: 'نقش تعیین نشده' },
               ]}
               onChange={(next) =>
                 update((ws) => {
@@ -178,8 +187,8 @@ export default function MembersPage() {
                       weeklySchedule: prev?.weeklySchedule ?? [],
                       name: r.name.trim(),
                       email: (r.email ?? '').trim(),
-                      accessLevel: toAccessLevel(r.accessLevel ?? ''),
-                      title: (r.title ?? '').trim(),
+                      roleId: (r.roleId ?? '').trim(),
+                      title: findRoleById(ws.roles, (r.roleId ?? '').trim())?.name ?? '',
                     };
                     const password = (r.password ?? '').trim();
                     if (password) member.password = password;
@@ -191,13 +200,13 @@ export default function MembersPage() {
           </div>
           <p className="mt-2 flex items-start gap-1.5 text-xs text-muted">
             <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-            {isAdmin
-              ? 'با تعیین نام کاربری و رمز، همان عضو می‌تواند وارد سامانه شود. اگر نام کاربری خالی باشد و رمز بگذارید، ایمیل به‌عنوان نام کاربری استفاده می‌شود. خالی گذاشتن رمز یعنی رمز قبلی عوض نشود. جزئیات HR در پروندهٔ هر همکار است.'
-              : canEdit
-                ? 'ویرایش فهرست فقط برای مدیر سامانه است؛ ایمیل و تلفن خودتان را در بخش «اطلاعات من» تغییر دهید.'
-                : 'حساب شما فقط اجازهٔ مشاهده دارد.'}
+            {canManageMembers
+              ? 'دسترسی هر عضو به‌طور کامل از روی «نقش» او تعیین می‌شود. با تعیین نام کاربری و رمز، همان عضو می‌تواند وارد سامانه شود (خالی گذاشتن رمز یعنی رمز قبلی عوض نشود).'
+              : canEditSelf
+                ? 'ویرایش فهرست اعضا نیاز به مجوز مدیریت اعضا دارد؛ ایمیل و تلفن خودتان را در بخش «اطلاعات من» تغییر دهید.'
+                : 'نقش شما فقط اجازهٔ مشاهده دارد.'}
           </p>
-          {isAdmin ? (
+          {canManageMembers ? (
             <p className="mt-1 flex items-center gap-1.5 text-xs text-muted">
               <Info className="size-3.5" aria-hidden />
               حذف عضو ارجاع‌های قبلی (مالک، مسئول اقدام) را پاک نمی‌کند.
@@ -221,7 +230,7 @@ export default function MembersPage() {
                       <div className="min-w-0">
                         <b className="block whitespace-normal break-words text-sm group-hover:text-accent">{m.name}</b>
                         <small className="block whitespace-normal break-words text-xs text-muted">
-                          {m.title || 'سمت تعیین نشده'}
+                          {m.title || 'نقش تعیین نشده'}
                           {m.department ? ` · ${m.department}` : ''}
                         </small>
                       </div>

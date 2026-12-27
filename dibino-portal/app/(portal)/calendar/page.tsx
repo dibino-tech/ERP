@@ -63,7 +63,10 @@ function addDays(iso: string, delta: number): string {
 }
 
 export default function UnifiedCalendarPage() {
-  const { workspace, user, isAdmin, canEdit, access } = useWorkspace();
+  const { workspace, user, access, can } = useWorkspace();
+  const isAdmin = can('hr.view_team') || can('hr.manage');
+  const canManageTeamMeetings = can('meetings.manage_team');
+  const canEditProjects = can('projects.edit_own') || can('projects.edit_all');
   const isMobile = useIsMobile();
   const todayIso = getTodayIsoTehran();
 
@@ -149,7 +152,7 @@ export default function UnifiedCalendarPage() {
   );
 
   const selectedEvents = eventsByDate.get(selectedDate) ?? [];
-  const canCreateMeeting = isAdmin || (canEdit && access.fullProjectIds.length > 0);
+  const canCreateMeeting = canManageTeamMeetings || (canEditProjects && access.fullProjectIds.length > 0);
   const mobileDays = (viewMode === 'week' ? weekDates.map((iso) => ({ iso, jd: 0 })) : monthDays).filter(
     ({ iso }) => iso === todayIso || iso === selectedDate || (eventsByDate.get(iso)?.length ?? 0) > 0,
   );

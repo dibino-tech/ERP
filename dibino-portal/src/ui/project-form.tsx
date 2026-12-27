@@ -66,7 +66,8 @@ export function useMemberOptions(extra: string[] = []): Option[] {
 
 /** فرم مشترک ساخت/ویرایش پروژه با خطای درون‌خطی. */
 export function useProjectForm(initial: ProjectDraft, currentId?: string) {
-  const { workspace, user, isAdmin } = useWorkspace();
+  const { workspace, user, can } = useWorkspace();
+  const isAdmin = can('projects.edit_all');
   const [draft, setDraft] = useState<ProjectDraft>(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const set = <K extends keyof ProjectDraft>(k: K, v: ProjectDraft[K]) => {

@@ -106,7 +106,8 @@ export function AttendanceCard({
   variant?: 'default' | 'clean';
   onRequestCorrection?: (date: string) => void;
 }) {
-  const { workspace, update, me, canEdit } = useWorkspace();
+  const { workspace, update, me, can } = useWorkspace();
+  const canEdit = can('hr.self') || can('hr.manage');
   const [nowIso, setNowIso] = useState(() => nowTehranIsoSeconds());
   const [eodOpen, setEodOpen] = useState(false);
   const [eodText, setEodText] = useState('');

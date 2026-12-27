@@ -4,6 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import type { AccessInfo } from '../access';
+import { canUserWrite, hasPermission, isSystemAdmin, userPermissions } from '../roles';
+import type { PermissionKey } from '../roles';
 import { ConflictError, fetchWorkspace, fetchWorkspaceIfChanged, logoutRequest, saveWorkspaceApi, takeInitialWorkspace } from '../api-client';
 import { toPersianDigits } from '../jalali';
 import type { AuthUser, WorkspaceMember, WorkspacePayload } from '../types';
@@ -19,6 +21,8 @@ interface WorkspaceContextValue {
   storageMode: 'mongo';
   isAdmin: boolean;
   canEdit: boolean;
+  permissions: Set<PermissionKey>;
+  can: (permission: PermissionKey) => boolean;
   /** شناسهٔ عضو متناظر با کاربر فعلی (یا null). */
   me: WorkspaceMember | null;
   update: (mutator: (draft: WorkspacePayload) => void) => void;
@@ -147,7 +151,7 @@ export function WorkspaceProvider({ children, fallback }: { children: ReactNode;
     }, SAVE_DEBOUNCE_MS);
   }, [flush, toast, goLogin, apply]);
 
-  const canEdit = user?.role === 'admin' || user?.role === 'editor';
+  const canEdit = canUserWrite(user);
 
   const update = useCallback(
     (mutator: (draft: WorkspacePayload) => void) => {
@@ -206,13 +210,16 @@ export function WorkspaceProvider({ children, fallback }: { children: ReactNode;
   const value = useMemo<WorkspaceContextValue | null>(() => {
     if (!user || !access) return null;
     const byId = new Map(workspace.members.map((m) => [m.id, m.name]));
+    const permissions = userPermissions(user);
     return {
       user,
       access,
       workspace,
       storageMode,
-      isAdmin: user.role === 'admin',
+      isAdmin: isSystemAdmin(user),
       canEdit,
+      permissions,
+      can: (permission: PermissionKey) => hasPermission(user, permission),
       me: access.member,
       update,
       refresh,

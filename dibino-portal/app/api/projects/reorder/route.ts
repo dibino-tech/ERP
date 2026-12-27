@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { SessionStoreError, getRequestUser } from '../../../../lib/auth';
 import { BodyError, isSameOrigin, jsonError, readJsonBody } from '../../../../lib/http';
 import { getWorkspaceRepository } from '../../../../lib/storage';
-import { effectiveUser, isAdmin, resolveMember } from '../../../../src/access';
+import { effectiveUser, hasPermission, resolveMember } from '../../../../src/access';
 import { EntityError } from '../../../../src/entity-ops';
 import { isMemberEmploymentActive } from '../../../../src/hr-domain';
 import { ProjectReorderError, applyProjectOrderList, sortProjectsByOrder } from '../../../../src/project-order';
@@ -49,8 +49,8 @@ export async function POST(request: NextRequest) {
       if (sessionUser.role !== 'admin' && member && !isMemberEmploymentActive(member)) {
         throw new EntityError(403, 'حساب همکاری شما غیرفعال است.');
       }
-      const user = effectiveUser(sessionUser, current.members);
-      if (!isAdmin(user)) throw new EntityError(403, 'فقط مدیر سامانه می‌تواند ترتیب پروژه‌ها را تغییر دهد.');
+      const user = effectiveUser(sessionUser, current.members, current.roles);
+      if (!hasPermission(user, 'projects.reorder')) throw new EntityError(403, 'نقش شما مجوز تغییر ترتیب پروژه‌ها را ندارد.');
       const { projects, changedIds } = applyProjectOrderList(current.projects, refs as string[]);
       const next: WorkspacePayload = changedIds.length ? { ...current, projects } : current;
       const validation = validateWorkspace(next);

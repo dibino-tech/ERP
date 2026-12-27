@@ -52,7 +52,8 @@ export function MeetingDialog({
   defaultProjectId?: string;
   defaultDate?: string;
 }) {
-  const { workspace, update, isAdmin, user, me, access } = useWorkspace();
+  const { workspace, update, user, me, access, can } = useWorkspace();
+  const isAdmin = can('meetings.manage_team');
   const toast = useToast();
   const modSettings = workspace.moduleSettings ?? createDefaultModuleSettings();
   const recurrenceOptions = useMemo(

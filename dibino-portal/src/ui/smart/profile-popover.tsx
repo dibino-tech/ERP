@@ -47,7 +47,8 @@ function toggleThemeNow(): 'light' | 'dark' {
  * امکان ثبت ورود/خروج و مشاهدهٔ تایمر مینی از هر صفحه‌ای در ERP بدون خروج از صفحهٔ فعلی.
  */
 export function ProfilePopover() {
-  const { user, workspace, update, logout, isAdmin, canEdit, access, me } = useWorkspace();
+  const { user, workspace, update, logout, isAdmin, access, me, can } = useWorkspace();
+  const canEdit = can('hr.self') || can('hr.manage');
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>

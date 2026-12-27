@@ -129,7 +129,7 @@ export async function resolveCurrentOwner(owner: AuthUser): Promise<AuthUser | n
   }
   const member = resolveMember(user, ws.members);
   if (user.role !== 'admin' && member && !isMemberEmploymentActive(member)) return null;
-  return effectiveUser(user, ws.members);
+  return effectiveUser(user, ws.members, ws.roles);
 }
 
 /** کلید معتبر → کاربر صاحب آن؛ در غیر این صورت null. */

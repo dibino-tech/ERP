@@ -2,8 +2,27 @@ import { redactMemberSecrets, redactWorkspaceMembers } from '../lib/member-crede
 import type { ErpMeeting, VaultAccessGrant, VaultCredential } from './erp-domain';
 import type { AttendanceCorrectionRequest, LeaveRequest, WorkDay } from './hr-domain';
 import type { ProjectAction } from './project-domain';
+import {
+  ALL_PERMISSIONS,
+  canUserWrite,
+  createDefaultRoles,
+  DEFAULT_MEMBER_PERMISSIONS,
+  findRoleById,
+  findRoleByName,
+  hasAnyWritePermission,
+  hasPermission,
+  isSystemAdmin,
+  normalizeRoles,
+  SYSTEM_ADMIN_ROLE_ID,
+  SYSTEM_ADMIN_ROLE_NAME,
+  userPermissions,
+} from './roles';
+import type { PermissionKey, RoleDefinition } from './roles';
 import type { AuthUser, PortalProject, UserRole, WorkspaceMember, WorkspacePayload } from './types';
 import { normalizeWorkspacePayload } from './workspace-config';
+
+export { hasPermission, isSystemAdmin, userPermissions, canUserWrite };
+export type { PermissionKey, RoleDefinition };
 
 export type ProjectAccess = 'full' | 'partial' | 'none';
 
@@ -12,6 +31,7 @@ export interface AccessInfo {
   member: WorkspaceMember | null;
   fullProjectIds: string[];
   partialProjectIds: string[];
+  permissions: PermissionKey[];
 }
 
 export function normalizeIdentity(value: unknown): string {
@@ -66,19 +86,83 @@ export function projectAccess(project: PortalProject, keys: Set<string>): Projec
   return 'none';
 }
 
-export const isAdmin = (user: AuthUser): boolean => user.role === 'admin';
+export const isAdmin = (user: AuthUser): boolean => isSystemAdmin(user);
 
-export const ACCESS_LEVEL_LABELS: Record<UserRole, string> = {
-  admin: 'مدیر سامانه',
-  editor: 'ویرایشگر',
-  viewer: 'فقط مشاهده',
-};
+/**
+ * محاسبهٔ کاربر مؤثر و مجوزهایش صرفاً بر اساس نقش پویا (workspace.roles) و عضو متناظر.
+ * حساب‌هایی که در PORTAL_USERS_JSON مدیر هستند همیشه نقش قفل‌شده «مدیر» را حفظ می‌کنند تا دسترسی قفل نشود.
+ */
+export function effectiveUser(
+  user: AuthUser,
+  members: WorkspaceMember[],
+  roles?: RoleDefinition[],
+): AuthUser {
+  const effectiveRoles = roles && roles.length > 0 ? roles : createDefaultRoles();
+  const member = resolveMember(user, members);
 
-export function effectiveUser(user: AuthUser, members: WorkspaceMember[]): AuthUser {
-  if (user.role === 'admin') return user;
-  const level = resolveMember(user, members)?.accessLevel;
-  if (!level || level === user.role) return user;
-  return { ...user, role: level, roleLabel: ACCESS_LEVEL_LABELS[level] };
+  if (user.role === 'admin' && !member) {
+    return {
+      ...user,
+      role: 'admin',
+      roleId: SYSTEM_ADMIN_ROLE_ID,
+      roleLabel: SYSTEM_ADMIN_ROLE_NAME,
+      permissions: [...ALL_PERMISSIONS],
+    };
+  }
+
+  // مدیر تعریف‌شده در env هرگز از طریق تغییر فیلد عضو پایین نمی‌آید
+  if (user.role === 'admin' && (!user.roleId || user.roleId === SYSTEM_ADMIN_ROLE_ID)) {
+    return {
+      ...user,
+      role: 'admin',
+      roleId: SYSTEM_ADMIN_ROLE_ID,
+      roleLabel: SYSTEM_ADMIN_ROLE_NAME,
+      permissions: [...ALL_PERMISSIONS],
+      ...(member && !user.memberId ? { memberId: member.id } : {}),
+    };
+  }
+
+  if (member) {
+    const roleDef =
+      findRoleById(effectiveRoles, member.roleId) ??
+      findRoleByName(effectiveRoles, member.title);
+    if (roleDef) {
+      const perms: PermissionKey[] = roleDef.isSystemAdmin
+        ? [...ALL_PERMISSIONS]
+        : [...roleDef.permissions];
+      const derivedRole: UserRole = roleDef.isSystemAdmin
+        ? 'admin'
+        : hasAnyWritePermission(perms)
+          ? 'editor'
+          : 'viewer';
+      return {
+        ...user,
+        role: derivedRole,
+        roleId: roleDef.id,
+        roleLabel: roleDef.name,
+        permissions: perms,
+        ...(user.memberId ? {} : { memberId: member.id }),
+      };
+    }
+  }
+
+  if (Array.isArray(user.permissions)) {
+    return user;
+  }
+
+  if (user.role === 'editor') {
+    return {
+      ...user,
+      permissions: [...DEFAULT_MEMBER_PERMISSIONS],
+      ...(member && !user.memberId ? { memberId: member.id } : {}),
+    };
+  }
+
+  return {
+    ...user,
+    permissions: [],
+    ...(member && !user.memberId ? { memberId: member.id } : {}),
+  };
 }
 
 export function sanitizeVaultCredentialForClient(cred: VaultCredential): VaultCredential {
@@ -135,49 +219,99 @@ export function scopeWorkspace(
   const resolved = resolveMember(user, workspace.members);
   // هش رمز ورود اعضا هرگز به کلاینت نمی‌رود.
   const member = resolved ? redactMemberSecrets(resolved) : null;
+  const perms = [...userPermissions(user)];
+
+  const canViewAllProjects =
+    hasPermission(user, 'projects.view_all') || hasPermission(user, 'projects.edit_all');
+  const canEditAllProjects = hasPermission(user, 'projects.edit_all');
+  const canViewTeamHr =
+    hasPermission(user, 'hr.view_team') || hasPermission(user, 'hr.manage');
+  const canViewAllMeetings =
+    hasPermission(user, 'meetings.manage_team') || hasPermission(user, 'hr.view_team');
+  const canManageVault = hasPermission(user, 'vault.manage');
+
   if (isAdmin(user)) {
     return {
       workspace: redactWorkspaceMembers({
         ...workspace,
         vaultCredentials: (workspace.vaultCredentials ?? []).map(sanitizeVaultCredentialForClient),
       }),
-      access: { scope: 'all', member, fullProjectIds: workspace.projects.map((p) => p.id), partialProjectIds: [] },
+      access: {
+        scope: 'all',
+        member,
+        fullProjectIds: workspace.projects.map((p) => p.id),
+        partialProjectIds: [],
+        permissions: perms,
+      },
     };
   }
+
   const keys = identityKeys(user, workspace.members);
   const full: string[] = [];
   const partial: string[] = [];
   const projects: PortalProject[] = [];
+
   for (const p of workspace.projects) {
     const level = projectAccess(p, keys);
-    if (level === 'full') {
+    if (canEditAllProjects || level === 'full') {
       full.push(p.id);
+      projects.push(p);
+    } else if (canViewAllProjects) {
+      if (level === 'partial') partial.push(p.id);
       projects.push(p);
     } else if (level === 'partial') {
       partial.push(p.id);
       projects.push(stripToMyActions(p, keys));
     }
   }
+
   const fullSet = new Set(full);
+  const visiblePulses = canViewAllProjects
+    ? workspace.pulses ?? []
+    : (workspace.pulses ?? []).filter((x) => fullSet.has(x.projectId));
+
+  const visibleWorkDays = canViewTeamHr
+    ? workspace.workDays ?? []
+    : (workspace.workDays ?? []).filter((wd) => refersTo(wd.memberId, keys));
+  const visibleCorrections = canViewTeamHr
+    ? workspace.attendanceCorrections ?? []
+    : (workspace.attendanceCorrections ?? []).filter((c) => refersTo(c.memberId, keys));
+  const visibleLeaves = canViewTeamHr
+    ? workspace.leaveRequests ?? []
+    : (workspace.leaveRequests ?? []).filter((l) => refersTo(l.memberId, keys));
+
+  const visibleMeetings = canViewAllMeetings
+    ? workspace.erpMeetings ?? []
+    : (workspace.erpMeetings ?? []).filter((m) => userCanSeeMeeting(m, keys, fullSet));
+
   const ownGrants = (workspace.vaultGrants ?? []).filter((g) => refersTo(g.memberId, keys));
   const grantedCredIds = new Set(ownGrants.map((g) => g.credentialId));
-  const visibleVault = (workspace.vaultCredentials ?? [])
-    .filter((c) => grantedCredIds.has(c.id))
-    .map(sanitizeVaultCredentialForClient);
+  const visibleVault = canManageVault
+    ? (workspace.vaultCredentials ?? []).map(sanitizeVaultCredentialForClient)
+    : (workspace.vaultCredentials ?? [])
+        .filter((c) => grantedCredIds.has(c.id))
+        .map(sanitizeVaultCredentialForClient);
+  const visibleGrants = canManageVault ? workspace.vaultGrants ?? [] : ownGrants;
 
   return {
     workspace: redactWorkspaceMembers({
       ...workspace,
       projects,
-      pulses: (workspace.pulses ?? []).filter((x) => fullSet.has(x.projectId)),
-      workDays: (workspace.workDays ?? []).filter((wd) => refersTo(wd.memberId, keys)),
-      attendanceCorrections: (workspace.attendanceCorrections ?? []).filter((c) => refersTo(c.memberId, keys)),
-      leaveRequests: (workspace.leaveRequests ?? []).filter((l) => refersTo(l.memberId, keys)),
-      erpMeetings: (workspace.erpMeetings ?? []).filter((m) => userCanSeeMeeting(m, keys, fullSet)),
+      pulses: visiblePulses,
+      workDays: visibleWorkDays,
+      attendanceCorrections: visibleCorrections,
+      leaveRequests: visibleLeaves,
+      erpMeetings: visibleMeetings,
       vaultCredentials: visibleVault,
-      vaultGrants: ownGrants,
+      vaultGrants: visibleGrants,
     }),
-    access: { scope: 'own', member, fullProjectIds: full, partialProjectIds: partial },
+    access: {
+      scope: canViewAllProjects ? 'all' : 'own',
+      member,
+      fullProjectIds: full,
+      partialProjectIds: partial,
+      permissions: perms,
+    },
   };
 }
 
@@ -201,6 +335,32 @@ function same(a: unknown, b: unknown): boolean {
   const keys = Object.keys(aRec);
   if (keys.length !== Object.keys(bRec).length) return false;
   return keys.every((key) => Object.prototype.hasOwnProperty.call(bRec, key) && same(aRec[key], bRec[key]));
+}
+
+/** اعتبارسنجی تغییرات نقش‌ها: نقش قفل‌شده «مدیر» هرگز حذف یا محدود نمی‌شود و نقشِ در حال استفاده حذف نمی‌شود. */
+export function assertValidRoleMutation(
+  currentRoles: RoleDefinition[],
+  incomingRoles: RoleDefinition[],
+  members: WorkspaceMember[],
+): RoleDefinition[] {
+  const adminRole = incomingRoles.find((r) => r.id === SYSTEM_ADMIN_ROLE_ID);
+  if (!adminRole) {
+    throw new AccessError('نقش سیستمی «مدیر» قفل است و قابل حذف نیست.');
+  }
+  const normalized = normalizeRoles(incomingRoles);
+  const incomingIds = new Set(normalized.map((r) => r.id));
+  for (const prev of currentRoles) {
+    if (!incomingIds.has(prev.id)) {
+      if (prev.isSystemAdmin || prev.id === SYSTEM_ADMIN_ROLE_ID) {
+        throw new AccessError('نقش سیستمی «مدیر» قفل است و قابل حذف نیست.');
+      }
+      const inUse = members.some((m) => m.roleId === prev.id);
+      if (inUse) {
+        throw new AccessError(`نقش «${prev.name}» به همکارانی تخصیص داده شده است؛ ابتدا نقش آن‌ها را تغییر دهید.`);
+      }
+    }
+  }
+  return normalized;
 }
 
 /** اعضا بدون فیلدهایی که خود کاربر مجاز به تغییرشان است و بدون هش رمز (برای مقایسه). */
@@ -279,11 +439,11 @@ function mergeOwnCorrections(
     const before = currentById.get(c.id);
     if (!before) {
       if (c.status !== 'pending' || c.reviewerId || c.managerNote) {
-        throw new AccessError('تأیید یا رد درخواست اصلاح تردد فقط با مدیر سامانه است.');
+        throw new AccessError('تأیید یا رد درخواست اصلاح تردد نیاز به مجوز مدیریت منابع انسانی دارد.');
       }
       ownResult.set(c.id, c);
     } else if (!same(before, c)) {
-      throw new AccessError('پس از ثبت درخواست اصلاح تردد، فقط مدیر سامانه می‌تواند وضعیت آن را تغییر دهد.');
+      throw new AccessError('درخواست اصلاح تردد پس از ثبت فقط توسط مدیر منابع انسانی بررسی می‌شود.');
     }
   }
   return [...others, ...Array.from(ownResult.values())];
@@ -304,14 +464,14 @@ function mergeOwnLeaves(current: LeaveRequest[], incoming: LeaveRequest[], keys:
     const before = currentById.get(l.id);
     if (!before) {
       if ((l.status !== 'pending' && l.status !== 'draft') || l.reviewerId || l.managerNote) {
-        throw new AccessError('تأیید یا رد مرخصی فقط با مدیر سامانه است.');
+        throw new AccessError('تأیید یا رد مرخصی نیاز به مجوز مدیریت منابع انسانی دارد.');
       }
       ownResult.set(l.id, l);
     } else if (!same(before, l)) {
       const canModify = before.status === 'pending' || before.status === 'draft';
       const validNext = l.status === 'cancelled' || l.status === 'pending' || l.status === 'draft';
       if (!canModify || !validNext || l.reviewerId !== before.reviewerId || l.managerNote !== before.managerNote) {
-        throw new AccessError('مرخصی بررسی‌شده فقط توسط مدیر سامانه قابل تغییر یا لغو است.');
+        throw new AccessError('مرخصی بررسی‌شده فقط با مجوز مدیریت منابع انسانی قابل تغییر یا لغو است.');
       }
       ownResult.set(l.id, l);
     }
@@ -330,10 +490,10 @@ function mergeOwnMeetings(
     const before = currentById.get(m.id);
     if (before && same(before, m)) continue;
     if (m.kind !== 'project' || !m.projectId || !fullProjectIds.has(m.projectId)) {
-      throw new AccessError('ثبت یا ویرایش جلسهٔ تیمی و پروژه‌های دیگر فقط برای مدیر سامانه مجاز است.');
+      throw new AccessError('ثبت یا ویرایش جلسهٔ تیمی و پروژه‌های دیگر نیاز به مجوز مدیریت جلسات تیمی دارد.');
     }
     if (before && (before.kind !== 'project' || !fullProjectIds.has(before.projectId))) {
-      throw new AccessError('تغییر این جلسه فقط برای مدیر سامانه مجاز است.');
+      throw new AccessError('تغییر این جلسه نیاز به مجوز مدیریت جلسات تیمی دارد.');
     }
     result.set(m.id, m);
   }
@@ -341,86 +501,217 @@ function mergeOwnMeetings(
 }
 
 export function mergeScopedWrite(current: WorkspacePayload, incoming: WorkspacePayload, user: AuthUser): WorkspacePayload {
-  if (isAdmin(user)) return preserveVaultSecrets(current, incoming);
+  const stored = normalizeWorkspacePayload(current);
+  const canManageRoles = hasPermission(user, 'roles.manage');
+  const canManageSettings = hasPermission(user, 'settings.manage');
+  const canManageMembers = hasPermission(user, 'members.manage');
+  const canManageVault = hasPermission(user, 'vault.manage');
+  const canEditAllProjects = hasPermission(user, 'projects.edit_all');
+  const canEditOwnProjects = hasPermission(user, 'projects.edit_own');
+  const canDeleteProjects = hasPermission(user, 'projects.delete');
+  const canEditCustomers = hasPermission(user, 'customers.edit');
+  const canDeleteCustomers = hasPermission(user, 'customers.delete');
+  const canManageHr = hasPermission(user, 'hr.manage');
+  const canSelfHr = hasPermission(user, 'hr.self');
+  const canManageTeamMeetings = hasPermission(user, 'meetings.manage_team');
+
+  if (isAdmin(user)) {
+    const validRoles = assertValidRoleMutation(stored.roles, incoming.roles, incoming.members);
+    return preserveVaultSecrets(current, { ...incoming, roles: validRoles });
+  }
+
   const me = resolveMember(user, current.members);
   const keys = identityKeys(user, current.members);
-  const ownGrants = (current.vaultGrants ?? []).filter((g) => refersTo(g.memberId, keys));
-  const grantedIds = new Set(ownGrants.map((g) => g.credentialId));
-  const visibleCurrentVault = (current.vaultCredentials ?? [])
-    .filter((c) => grantedIds.has(c.id))
-    .map(sanitizeVaultCredentialForClient);
-  const incomingSanitizedVault = (incoming.vaultCredentials ?? []).map(sanitizeVaultCredentialForClient);
 
-  // incoming قبلاً یک بار نرمال شده است؛ برای مقایسهٔ منصفانه، نسخهٔ ذخیره‌شده هم یک بار دیگر از همان مسیر
-  // نرمال‌سازی می‌گذرد تا تفاوت‌های ناچیز قالب (نه تغییر واقعی کاربر) باعث خطای دسترسی نشود.
-  const stored = normalizeWorkspacePayload(current);
-  if (
+  // 1. Settings / HR Settings / Module Settings / Labels / TabColors
+  const settingsChanged =
     !same(stored.settings, incoming.settings) ||
     !same(stored.hrSettings, incoming.hrSettings) ||
     !same(stored.moduleSettings, incoming.moduleSettings) ||
     !same(stored.labels, incoming.labels) ||
-    !same(stored.tabColors, incoming.tabColors) ||
-    !same(withoutOwnContact(stored.members, me?.id), withoutOwnContact(incoming.members, me?.id)) ||
-    !same(visibleCurrentVault, incomingSanitizedVault) ||
-    !same(ownGrants, incoming.vaultGrants ?? [])
-  ) {
-    throw new AccessError('فقط مدیر سامانه می‌تواند تنظیمات، اعضا، برچسب‌ها، رنگ تب‌ها و گاوصندوق را تغییر دهد.');
+    !same(stored.tabColors, incoming.tabColors);
+  if (settingsChanged && !canManageSettings) {
+    throw new AccessError('نقش شما مجوز تغییر تنظیمات، برچسب‌ها و رنگ تب‌ها را ندارد.');
   }
 
-  const members = current.members.map((m) => {
-    if (!me || m.id !== me.id) return m;
-    const next = incoming.members.find((x) => x.id === m.id);
-    return next ? { ...m, weeklyCapacityHours: next.weeklyCapacityHours, email: next.email, phone: next.phone } : m;
-  });
+  // 2. Roles
+  let nextRoles = current.roles;
+  if (!same(stored.roles, incoming.roles)) {
+    if (!canManageRoles) {
+      throw new AccessError('نقش شما مجوز مدیریت نقش‌ها و مجوزها را ندارد.');
+    }
+    nextRoles = assertValidRoleMutation(stored.roles, incoming.roles, canManageMembers ? incoming.members : current.members);
+  }
 
+  // 3. Vault
+  const ownGrants = (current.vaultGrants ?? []).filter((g) => refersTo(g.memberId, keys));
+  const grantedIds = new Set(ownGrants.map((g) => g.credentialId));
+  const visibleCurrentVault = (current.vaultCredentials ?? [])
+    .filter((c) => canManageVault || grantedIds.has(c.id))
+    .map(sanitizeVaultCredentialForClient);
+  const incomingSanitizedVault = (incoming.vaultCredentials ?? []).map(sanitizeVaultCredentialForClient);
+  const visibleCurrentGrants = canManageVault ? current.vaultGrants ?? [] : ownGrants;
+  if (
+    !canManageVault &&
+    (!same(visibleCurrentVault, incomingSanitizedVault) || !same(visibleCurrentGrants, incoming.vaultGrants ?? []))
+  ) {
+    throw new AccessError('نقش شما مجوز مدیریت گاوصندوق اعتبارنامه‌ها را ندارد.');
+  }
+
+  // 4. Members
+  let members: WorkspaceMember[];
+  if (canManageMembers) {
+    members = incoming.members;
+  } else {
+    if (!same(withoutOwnContact(stored.members, me?.id), withoutOwnContact(incoming.members, me?.id))) {
+      throw new AccessError('نقش شما مجوز مدیریت اطلاعات و نقش اعضا را ندارد.');
+    }
+    const ownChanged =
+      me &&
+      !same(
+        stored.members.find((m) => m.id === me.id),
+        incoming.members.find((m) => m.id === me.id),
+      );
+    if (ownChanged && !canSelfHr) {
+      throw new AccessError('نقش شما مجوز ویرایش اطلاعات تماس شخصی را ندارد.');
+    }
+    members = current.members.map((m) => {
+      if (!me || m.id !== me.id) return m;
+      const next = incoming.members.find((x) => x.id === m.id);
+      return next ? { ...m, weeklyCapacityHours: next.weeklyCapacityHours, email: next.email, phone: next.phone } : m;
+    });
+  }
+
+  // 5. Projects
   const incomingById = new Map(incoming.projects.map((p) => [p.id, p]));
   const currentIds = new Set(current.projects.map((p) => p.id));
+  const projects: PortalProject[] = [];
 
-  const projects = current.projects.map((p) => {
+  for (const p of current.projects) {
     const next = incomingById.get(p.id);
-    if (!next) return p;
-    const level = projectAccess(p, keys);
-    if (level === 'full') return next;
-    if (level === 'partial') {
-      return { ...p, actions: mergeMyActions(p.actions, next.actions, keys), updatedAt: next.updatedAt || p.updatedAt };
+    if (!next) {
+      if (canDeleteProjects) continue;
+      projects.push(p);
+      continue;
     }
-    return p;
-  });
+    if (canEditAllProjects) {
+      projects.push(next);
+      continue;
+    }
+    const level = projectAccess(p, keys);
+    if (level === 'full') {
+      if (!same(p, next) && !canEditOwnProjects) {
+        throw new AccessError('نقش شما مجوز ویرایش پروژه را ندارد.');
+      }
+      projects.push(canEditOwnProjects ? next : p);
+    } else if (level === 'partial') {
+      const mergedActions = canEditOwnProjects ? mergeMyActions(p.actions, next.actions, keys) : p.actions;
+      if (!canEditOwnProjects && !same(p.actions.filter((a) => refersTo(a.assigneeId, keys)), next.actions.filter((a) => refersTo(a.assigneeId, keys)))) {
+        throw new AccessError('نقش شما مجوز ویرایش اقدامات را ندارد.');
+      }
+      projects.push({ ...p, actions: mergedActions, updatedAt: next.updatedAt || p.updatedAt });
+    } else {
+      if (!same(p, next)) {
+        throw new AccessError('نقش شما مجوز ویرایش این پروژه را ندارد.');
+      }
+      projects.push(p);
+    }
+  }
 
   for (const p of incoming.projects) {
     if (currentIds.has(p.id)) continue;
-    if (projectAccess(p, keys) !== 'full') {
+    if (!canEditAllProjects && !canEditOwnProjects) {
+      throw new AccessError('نقش شما مجوز ایجاد پروژهٔ جدید را ندارد.');
+    }
+    if (!canEditAllProjects && projectAccess(p, keys) !== 'full') {
       throw new AccessError('پروژهٔ جدید باید شما را به‌عنوان مالک یا مدیر فنی داشته باشد.');
     }
     projects.push(p);
   }
 
+  // 6. Customers
   const customerMap = new Map(current.customers.map((c) => [c.id, c]));
-  for (const c of incoming.customers) customerMap.set(c.id, c);
-
-  const fullIds = new Set(projects.filter((p) => projectAccess(p, keys) === 'full').map((p) => p.id));
-  for (const x of incoming.pulses ?? []) {
-    if (!fullIds.has(x.projectId)) {
-      const before = (current.pulses ?? []).find((c) => c.id === x.id);
-      if (!before || !same(before, x)) throw new AccessError('پالس فقط برای پروژه‌ای ثبت می‌شود که مالک یا مدیر فنی آن هستید.');
+  const incomingCustIds = new Set(incoming.customers.map((c) => c.id));
+  for (const c of current.customers) {
+    if (!incomingCustIds.has(c.id)) {
+      if (canDeleteCustomers) customerMap.delete(c.id);
     }
   }
-  const pulses = [
-    ...(current.pulses ?? []).filter((x) => !fullIds.has(x.projectId)),
-    ...(incoming.pulses ?? []).filter((x) => fullIds.has(x.projectId)),
-  ];
+  for (const c of incoming.customers) {
+    const prev = customerMap.get(c.id);
+    if (!prev || !same(prev, c)) {
+      if (!canEditCustomers) throw new AccessError('نقش شما مجوز افزودن یا ویرایش مشتریان را ندارد.');
+      customerMap.set(c.id, c);
+    }
+  }
 
-  const workDays = mergeOwnWorkDays(current.workDays ?? [], incoming.workDays ?? [], keys);
-  const attendanceCorrections = mergeOwnCorrections(
-    current.attendanceCorrections ?? [],
-    incoming.attendanceCorrections ?? [],
-    keys,
+  // 7. Pulses
+  const fullIds = new Set(
+    projects.filter((p) => canEditAllProjects || projectAccess(p, keys) === 'full').map((p) => p.id),
   );
-  const leaveRequests = mergeOwnLeaves(current.leaveRequests ?? [], incoming.leaveRequests ?? [], keys);
-  const erpMeetings = mergeOwnMeetings(current.erpMeetings ?? [], incoming.erpMeetings ?? [], fullIds);
+  let pulses = current.pulses ?? [];
+  if (canEditAllProjects) {
+    pulses = incoming.pulses ?? [];
+  } else {
+    for (const x of incoming.pulses ?? []) {
+      const before = (current.pulses ?? []).find((c) => c.id === x.id);
+      if (!before || !same(before, x)) {
+        if (!canEditOwnProjects || !fullIds.has(x.projectId)) {
+          throw new AccessError('پالس فقط برای پروژه‌ای ثبت می‌شود که مالک یا مدیر فنی آن هستید.');
+        }
+      }
+    }
+    pulses = [
+      ...(current.pulses ?? []).filter((x) => !fullIds.has(x.projectId)),
+      ...(incoming.pulses ?? []).filter((x) => fullIds.has(x.projectId)),
+    ];
+  }
 
-  return {
+  // 8. HR (workDays, attendanceCorrections, leaveRequests)
+  let workDays = current.workDays ?? [];
+  let attendanceCorrections = current.attendanceCorrections ?? [];
+  let leaveRequests = current.leaveRequests ?? [];
+  if (canManageHr) {
+    workDays = incoming.workDays ?? [];
+    attendanceCorrections = incoming.attendanceCorrections ?? [];
+    leaveRequests = incoming.leaveRequests ?? [];
+  } else if (canSelfHr) {
+    workDays = mergeOwnWorkDays(current.workDays ?? [], incoming.workDays ?? [], keys);
+    attendanceCorrections = mergeOwnCorrections(
+      current.attendanceCorrections ?? [],
+      incoming.attendanceCorrections ?? [],
+      keys,
+    );
+    leaveRequests = mergeOwnLeaves(current.leaveRequests ?? [], incoming.leaveRequests ?? [], keys);
+  } else {
+    const ownWd = (current.workDays ?? []).filter((w) => refersTo(w.memberId, keys));
+    const ownCorr = (current.attendanceCorrections ?? []).filter((c) => refersTo(c.memberId, keys));
+    const ownLeaves = (current.leaveRequests ?? []).filter((l) => refersTo(l.memberId, keys));
+    if (
+      !same(ownWd, (incoming.workDays ?? []).filter((w) => refersTo(w.memberId, keys))) ||
+      !same(ownCorr, (incoming.attendanceCorrections ?? []).filter((c) => refersTo(c.memberId, keys))) ||
+      !same(ownLeaves, (incoming.leaveRequests ?? []).filter((l) => refersTo(l.memberId, keys)))
+    ) {
+      throw new AccessError('نقش شما مجوز ثبت یا تغییر تردد و مرخصی را ندارد.');
+    }
+  }
+
+  // 9. Meetings
+  let erpMeetings = current.erpMeetings ?? [];
+  if (canManageTeamMeetings) {
+    erpMeetings = incoming.erpMeetings ?? [];
+  } else if (canEditOwnProjects || canEditAllProjects) {
+    erpMeetings = mergeOwnMeetings(current.erpMeetings ?? [], incoming.erpMeetings ?? [], fullIds);
+  } else {
+    const visibleMeetings = (current.erpMeetings ?? []).filter((m) => userCanSeeMeeting(m, keys, fullIds));
+    if (!same(visibleMeetings, incoming.erpMeetings ?? [])) {
+      throw new AccessError('نقش شما مجوز ثبت یا ویرایش جلسات را ندارد.');
+    }
+  }
+
+  const merged: WorkspacePayload = {
     ...current,
+    roles: nextRoles,
     members,
     projects,
     customers: Array.from(customerMap.values()),
@@ -429,5 +720,22 @@ export function mergeScopedWrite(current: WorkspacePayload, incoming: WorkspaceP
     attendanceCorrections,
     leaveRequests,
     erpMeetings,
+    ...(canManageSettings
+      ? {
+          settings: incoming.settings,
+          hrSettings: incoming.hrSettings,
+          moduleSettings: incoming.moduleSettings,
+          labels: incoming.labels,
+          tabColors: incoming.tabColors,
+        }
+      : {}),
+    ...(canManageVault
+      ? {
+          vaultCredentials: incoming.vaultCredentials,
+          vaultGrants: incoming.vaultGrants,
+        }
+      : {}),
   };
+
+  return preserveVaultSecrets(current, merged);
 }

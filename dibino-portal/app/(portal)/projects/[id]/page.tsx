@@ -83,7 +83,8 @@ type PulseRow = Pick<WeeklyPulse, 'id' | 'weekStart' | 'health' | 'note' | 'auth
 
 /** پالس هفتگی پروژه: جدول Excel‌مانند، ردیف خالی آخر برای ثبت هفتهٔ تازه. */
 function Pulses({ project }: { project: PortalProject }) {
-  const { workspace, update, canEdit, me, user, memberName } = useWorkspace();
+  const { workspace, update, me, user, memberName, can } = useWorkspace();
+  const canEdit = can('projects.edit_own') || can('projects.edit_all');
   const rows: PulseRow[] = workspace.pulses
     .filter((x) => x.projectId === project.id)
     .sort((a, b) => b.weekStart.localeCompare(a.weekStart) || (b.updatedAt || '').localeCompare(a.updatedAt || ''))
@@ -333,7 +334,8 @@ function useProjectTable<T>(projectId: string, key: 'milestoneDetails' | 'action
 }
 
 function Milestones({ project }: { project: PortalProject }) {
-  const { canEdit } = useWorkspace();
+  const { can } = useWorkspace();
+  const canEdit = can('projects.edit_own') || can('projects.edit_all');
   const save = useProjectTable<ProjectMilestone>(project.id, 'milestoneDetails');
   const rows = [...project.milestoneDetails].sort((a, b) => a.order - b.order);
   const columns: Array<GridColumn<ProjectMilestone>> = [
@@ -370,7 +372,8 @@ function Milestones({ project }: { project: PortalProject }) {
 }
 
 function Actions({ project }: { project: PortalProject }) {
-  const { canEdit } = useWorkspace();
+  const { can } = useWorkspace();
+  const canEdit = can('projects.edit_own') || can('projects.edit_all');
   const toast = useToast();
   const members = useMemberOptions(project.actions.map((a) => a.assigneeId));
   const save = useProjectTable<ProjectAction>(project.id, 'actions');
@@ -508,7 +511,8 @@ function Actions({ project }: { project: PortalProject }) {
 }
 
 function Meetings({ project }: { project: PortalProject }) {
-  const { workspace, canEdit } = useWorkspace();
+  const { workspace, can } = useWorkspace();
+  const canEdit = can('projects.edit_own') || can('projects.edit_all');
   const save = useProjectTable<ProjectMeeting>(project.id, 'meetings');
   const [newMeetOpen, setNewMeetOpen] = useState(false);
   const erpProjectMeetings = (workspace.erpMeetings ?? [])
@@ -607,7 +611,8 @@ function Meetings({ project }: { project: PortalProject }) {
 }
 
 function Assets({ project }: { project: PortalProject }) {
-  const { workspace, canEdit } = useWorkspace();
+  const { workspace, can } = useWorkspace();
+  const canEdit = can('projects.edit_own') || can('projects.edit_all');
   const saveAssets = useProjectTable<ProjectLink>(project.id, 'assets');
   const saveAddresses = useProjectTable<ProjectAddress>(project.id, 'addresses');
   return (
@@ -657,7 +662,8 @@ function Assets({ project }: { project: PortalProject }) {
 
 
 function ProjectVault({ project }: { project: PortalProject }) {
-  const { workspace, isAdmin, refresh } = useWorkspace();
+  const { workspace, refresh, can } = useWorkspace();
+  const isAdmin = can('vault.manage');
   const [addOpen, setAddOpen] = useState(false);
   const creds = (workspace.vaultCredentials ?? []).filter((c) => c.projectId === project.id);
   const grants = workspace.vaultGrants ?? [];
@@ -720,7 +726,8 @@ export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
   const params = useSearchParams();
   const [editing, setEditing] = useState(false);
-  const { workspace, access, update, isAdmin } = useWorkspace();
+  const { workspace, access, update, can } = useWorkspace();
+  const isAdmin = can('projects.delete');
   const toast = useToast();
   const projectId = decodeURIComponent(id);
   const project = workspace.projects.find((p) => p.id === projectId);
@@ -744,7 +751,7 @@ export default function ProjectDetailPage() {
   const requested = params.get('tab') as Tab | null;
   const tab: Tab = tabs.some((t) => t.value === requested) ? (requested as Tab) : tabs[0].value;
 
-  const { canEdit } = useWorkspace();
+  const canEdit = can('projects.edit_own') || can('projects.edit_all');
   const openTab = (t: Tab) => () => window.history.replaceState(null, '', '?tab=' + t);
 
   if (!project) {

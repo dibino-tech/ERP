@@ -46,7 +46,8 @@ function HealthDot({ health, manual, reasons }: { health: ProjectHealth; manual:
 }
 
 function CreateProject({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { workspace, update, me, isAdmin } = useWorkspace();
+  const { workspace, update, me, can } = useWorkspace();
+  const isAdmin = can('projects.edit_all');
   const router = useRouter();
   const form = useProjectForm(newProjectDraft(workspace.settings.codePrefix, workspace.projects.map((p) => p.code), isAdmin ? '' : me?.id ?? ''));
   const submit = () => {
@@ -85,7 +86,9 @@ function CreateProject({ open, onClose }: { open: boolean; onClose: () => void }
 }
 
 export default function ProjectsPage() {
-  const { workspace, update, canEdit, memberName, access, user } = useWorkspace();
+  const { workspace, update, memberName, access, user, can } = useWorkspace();
+  const canEdit = can('projects.edit_own') || can('projects.edit_all');
+  const canReorder = can('projects.reorder');
   const params = useSearchParams();
   const router = useRouter();
   const team = params.get('team') ?? '';
@@ -173,7 +176,7 @@ export default function ProjectsPage() {
 
   const labelColor = (name: string) => workspace.labels.find((l) => l.name === name)?.color ?? 'orange';
 
-  const canDrag = canEdit && sort === 'manual' && access.scope === 'all';
+  const canDrag = canReorder && sort === 'manual' && access.scope === 'all';
   const reorder = (fromId: string, toId: string, viewIds: string[]) => {
     update((ws) => {
       ws.projects = reorderProjectsInView(ws.projects, viewIds, fromId, toId);

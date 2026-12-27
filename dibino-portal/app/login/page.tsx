@@ -4,12 +4,13 @@ import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { KeyRound, LogIn, ShieldCheck, User } from 'lucide-react';
 import { ApiError, fetchSession, loginRequest, preloadWorkspace } from '../../src/api-client';
-import type { UserRole } from '../../src/types';
+import { hasPermission } from '../../src/roles';
+import type { AuthUser } from '../../src/types';
 import { ThemeToggleStandalone } from './theme';
 import { Button, Field } from '../../src/ui/primitives';
 import { TypeText } from '../../src/ui/motion';
 
-const defaultLandingForRole = (role?: UserRole): string => (role === 'admin' ? '/dashboard' : '/hr');
+const defaultLandingForUser = (user?: AuthUser | null): string => (hasPermission(user, 'hr.view_team') || hasPermission(user, 'projects.view_all') ? '/dashboard' : '/hr');
 
 function LoginForm() {
   const router = useRouter();
@@ -23,7 +24,7 @@ function LoginForm() {
 
   useEffect(() => {
     void fetchSession().then((s) => {
-      if (s.authenticated) router.replace(explicitNext ?? defaultLandingForRole(s.user?.role));
+      if (s.authenticated) router.replace(explicitNext ?? defaultLandingForUser(s.user));
     });
   }, [router, explicitNext]);
 
@@ -42,7 +43,7 @@ function LoginForm() {
       const loggedIn = await loginRequest(username.trim(), password);
       // دادهٔ فضای کاری هم‌زمان با رفتن به صفحهٔ مقصد دریافت می‌شود.
       preloadWorkspace();
-      router.replace(explicitNext ?? defaultLandingForRole(loggedIn.role));
+      router.replace(explicitNext ?? defaultLandingForUser(loggedIn));
     } catch (error) {
       if (error instanceof ApiError) setErrors({ ...error.fields, ...(Object.keys(error.fields).length ? {} : { password: error.message }) });
       else setErrors({ password: 'ارتباط با سرور برقرار نشد.' });

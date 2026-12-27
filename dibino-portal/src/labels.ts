@@ -104,12 +104,10 @@ export function memberRoleOptions(current: string[] = []): Option[] {
   return [...base, ...extra.map((x) => ({ value: x, label: x }))];
 }
 
-/** سطح دسترسی در فرم اعضا؛ خالی یعنی همان نقش حساب ورود. */
-export const ACCESS_LEVEL_OPTIONS: Option[] = [
-  { value: 'admin', label: 'مدیر سامانه' },
-  { value: 'editor', label: 'ویرایشگر' },
-  { value: 'viewer', label: 'فقط مشاهده' },
-];
+/** گزینه‌های انتخاب نقش از فهرست نقش‌های پویا (بدون سطح دسترسی جداگانه). */
+export function roleSelectOptions(roles: Array<{ id: string; name: string }> = []): Option[] {
+  return roles.map((r) => ({ value: r.id, label: r.name }));
+}
 
 /** بخش‌های رسمی (مطابق شیت پورتفوی). مقدار قدیمی مثل «داخلی» دست‌نخورده نمایش داده می‌شود. */
 export const DEPARTMENTS = ['برنامه‌نویسی', 'سایت', 'سئو'] as const;

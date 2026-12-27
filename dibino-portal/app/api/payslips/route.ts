@@ -8,7 +8,7 @@ import {
 import { getPayslipReceiptMeta } from '../../../lib/payslip-receipts';
 import { getWorkspaceRepository } from '../../../lib/storage';
 import { getTarazIntegration, TarazApiError } from '../../../lib/taraz-client';
-import { effectiveUser, resolveMember } from '../../../src/access';
+import { effectiveUser, hasPermission, resolveMember } from '../../../src/access';
 import {
   buildEmployeePublishedPeriods,
   buildPayslipPublicationView,
@@ -57,8 +57,8 @@ export async function GET(request: NextRequest) {
   }
 
   const workspace = await getWorkspaceRepository().read();
-  const eff = effectiveUser(sessionUser, workspace.members);
-  const isAdmin = eff.role === 'admin';
+  const eff = effectiveUser(sessionUser, workspace.members, workspace.roles);
+  const isAdmin = hasPermission(eff, 'payslips.manage');
   const currentMember = resolveMember(eff, workspace.members);
 
   const sp = request.nextUrl.searchParams;

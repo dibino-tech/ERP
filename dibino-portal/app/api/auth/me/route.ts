@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
         { headers: { 'Cache-Control': 'no-store' } },
       );
     }
-    user = effectiveUser(sessionUser, ws.members);
+    user = effectiveUser(sessionUser, ws.members, ws.roles);
   } catch {
     // fallback to sessionUser
   }

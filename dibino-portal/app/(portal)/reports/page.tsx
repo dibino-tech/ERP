@@ -44,7 +44,8 @@ function Bars({ rows, testId, toneKey = false }: { rows: CountRow[]; testId: str
 }
 
 export default function ReportsPage() {
-  const { workspace, user, isAdmin, memberName } = useWorkspace();
+  const { workspace, user, memberName, can } = useWorkspace();
+  const isAdmin = can('hr.view_team') || can('projects.view_all');
   const [view, setView] = useState<'all' | 'mine'>('all');
   const [projectId, setProjectId] = useState('');
   const [from, setFrom] = useState('');

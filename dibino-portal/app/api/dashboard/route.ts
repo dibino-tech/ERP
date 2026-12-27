@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { SessionStoreError, getRequestUser } from '../../../lib/auth';
 import { jsonError } from '../../../lib/http';
 import { getWorkspaceRepository } from '../../../lib/storage';
-import { effectiveUser, identityKeys, isAdmin, refersTo, scopeWorkspace } from '../../../src/access';
+import { effectiveUser, hasPermission, identityKeys, refersTo, scopeWorkspace } from '../../../src/access';
 import { buildDashboard } from '../../../src/dashboard';
 import type { DashboardFilters } from '../../../src/dashboard';
 
@@ -27,10 +27,11 @@ export async function GET(request: NextRequest) {
   try {
     const repo = getWorkspaceRepository();
     const raw = await repo.read();
-    const user = effectiveUser(sessionUser, raw.members);
+    const user = effectiveUser(sessionUser, raw.members, raw.roles);
     const scoped = scopeWorkspace(raw, user);
     const params = request.nextUrl.searchParams;
-    const personal = !isAdmin(user) || params.get('view') === 'mine';
+    const canViewTeam = hasPermission(user, 'hr.view_team') || hasPermission(user, 'projects.view_all');
+    const personal = !canViewTeam || params.get('view') === 'mine';
     const keys = identityKeys(user, raw.members);
     const filters: DashboardFilters = {};
     for (const k of FILTER_KEYS) {

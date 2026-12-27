@@ -6,7 +6,7 @@
  * - کاربر غیرمدیر روی «نمای scope‌شدهٔ خودش» تغییر می‌دهد و نتیجه با `mergeScopedWrite`
  *   ادغام می‌شود؛ یعنی دقیقاً همان قواعد دسترسی PUT /api/workspace اعمال می‌شود.
  */
-import { AccessError, isAdmin, mergeScopedWrite, preserveVaultSecrets, resolveMember, sanitizeVaultCredentialForClient, scopeWorkspace } from './access';
+import { AccessError, canUserWrite, hasPermission, isAdmin, mergeScopedWrite, preserveVaultSecrets, resolveMember, sanitizeVaultCredentialForClient, scopeWorkspace } from './access';
 import {
   applyMemberCredentials,
   extractPasswordFromEntity,
@@ -61,19 +61,19 @@ export class EntityError extends Error {
   }
 }
 
-const canWrite = (user: AuthUser) => user.role === 'admin' || user.role === 'editor';
+const canWrite = (user: AuthUser) => canUserWrite(user);
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '');
 const notFound = (what: string) => new EntityError(404, `${what} پیدا نشد.`);
 const adminOnly = (what: string) => {
-  throw new EntityError(403, `فقط مدیر سامانه می‌تواند ${what}.`);
+  throw new EntityError(403, `نقش شما مجوز این کار را ندارد (${what}).`);
 };
 
 function cleanProject(raw: unknown): PortalProject | null {
   return normalizeWorkspacePayload({ projects: [raw] }).projects[0] ?? null;
 }
-function cleanMember(raw: unknown): WorkspaceMember | null {
-  return normalizeWorkspacePayload({ members: [raw] }).members[0] ?? null;
+function cleanMember(raw: unknown, roles: WorkspacePayload['roles']): WorkspaceMember | null {
+  return normalizeWorkspacePayload({ roles, members: [raw] }).members[0] ?? null;
 }
 function cleanCustomer(raw: unknown): CustomerRecord | null {
   return normalizeWorkspacePayload({ customers: [raw] }).customers[0] ?? null;
@@ -139,6 +139,16 @@ export function applyEntityOp(
 ): EntityResult {
   if (!canWrite(user)) throw new EntityError(403, 'حساب شما فقط اجازهٔ مشاهده دارد.');
   const admin = isAdmin(user);
+  const canEditAllProjects = hasPermission(user, 'projects.edit_all');
+  const canEditOwnProjects = hasPermission(user, 'projects.edit_own');
+  const canDeleteProjects = hasPermission(user, 'projects.delete');
+  const canEditCustomers = hasPermission(user, 'customers.edit');
+  const canDeleteCustomers = hasPermission(user, 'customers.delete');
+  const canManageMembers = hasPermission(user, 'members.manage');
+  const canManageHr = hasPermission(user, 'hr.manage');
+  const canSelfHr = hasPermission(user, 'hr.self');
+  const canManageTeamMeetings = hasPermission(user, 'meetings.manage_team');
+  const canManageVault = hasPermission(user, 'vault.manage');
   const scoped = scopeWorkspace(current, user);
   const view: WorkspacePayload = structuredClone(admin ? current : scoped.workspace);
   const partial = new Set(scoped.access.partialProjectIds);
@@ -149,6 +159,7 @@ export function applyEntityOp(
   switch (op.kind) {
     case 'projects': {
       if (op.method === 'create') {
+        if (!canEditAllProjects && !canEditOwnProjects) adminOnly('پروژهٔ جدید بسازد');
         const id = str(data.id) || createProjectId();
         if (current.projects.some((p) => p.id === id)) throw new EntityError(409, 'پروژه‌ای با این شناسه وجود دارد.');
         const code = str(data.code);
@@ -169,12 +180,13 @@ export function applyEntityOp(
         const i = view.projects.findIndex((p) => p.id === op.id);
         if (i < 0) throw notFound('پروژه');
         if (op.method === 'delete') {
-          if (!admin) adminOnly('پروژه را حذف کند (بایگانی کنید)');
+          if (!canDeleteProjects) adminOnly('پروژه را حذف کند (بایگانی کنید)');
           entity = view.projects[i];
           view.projects.splice(i, 1);
           view.pulses = view.pulses.filter((x) => x.projectId !== op.id);
         } else {
-          if (!admin && partial.has(op.id as string)) throw new EntityError(403, 'در این پروژه فقط اقدام‌های خودتان را می‌توانید تغییر دهید.');
+          if (!canEditAllProjects && !canEditOwnProjects) adminOnly('پروژه را ویرایش کند');
+          if (!canEditAllProjects && partial.has(op.id as string)) throw new EntityError(403, 'در این پروژه فقط اقدام‌های خودتان را می‌توانید تغییر دهید.');
           const cur = view.projects[i] as PortalProject;
           const code = data.code === undefined ? cur.code : str(data.code);
           if (code !== cur.code && current.projects.some((p) => p.code === code && p.id !== cur.id)) throw new EntityError(409, 'این کد پروژه قبلاً استفاده شده است.');
@@ -201,6 +213,7 @@ export function applyEntityOp(
       break;
     }
     case 'actions': {
+      if (!canEditAllProjects && !canEditOwnProjects) adminOnly('اقدام‌های پروژه را تغییر دهد');
       const project = view.projects.find((p) => p.id === op.projectId);
       if (!project) throw notFound('پروژه');
       if (op.method === 'create') {
@@ -237,7 +250,7 @@ export function applyEntityOp(
         throw new EntityError(422, 'ظرفیت هفتگی باید عددی بین ۰ تا ۱۶۸ ساعت باشد.');
       }
       const password = extractPasswordFromEntity(data);
-      if (password && !admin) adminOnly('رمز ورود اعضا را تعیین کند');
+      if (password && !canManageMembers) adminOnly('رمز ورود اعضا را تعیین کند');
       const withPassword = (member: WorkspaceMember, previous: WorkspaceMember[]): WorkspaceMember => {
         try {
           const passwords = new Map<string, string>();
@@ -249,10 +262,10 @@ export function applyEntityOp(
         }
       };
       if (op.method === 'create') {
-        if (!admin) adminOnly('عضو تازه اضافه کند');
+        if (!canManageMembers) adminOnly('عضو تازه اضافه کند');
         const id = str(data.id) || createProjectId();
         if (view.members.some((m) => m.id === id)) throw new EntityError(409, 'عضوی با این شناسه وجود دارد.');
-        const member = cleanMember({ ...data, id });
+        const member = cleanMember({ ...data, id }, current.roles);
         if (!member) invalid('عضو');
         const saved = withPassword(member, view.members);
         view.members.push(saved);
@@ -261,21 +274,23 @@ export function applyEntityOp(
         const i = view.members.findIndex((m) => m.id === op.id);
         if (i < 0) throw notFound('عضو');
         if (op.method === 'delete') {
-          if (!admin) adminOnly('عضو را حذف کند');
+          if (!canManageMembers) adminOnly('عضو را حذف کند');
           entity = redactMemberSecrets(view.members[i]!);
           view.members.splice(i, 1);
         } else {
           let patch: Record<string, unknown> = data;
-          if (!admin) {
+          if (!canManageMembers) {
+            if (!canSelfHr) adminOnly('اطلاعات عضو را تغییر دهد');
             if (!me || me.id !== op.id) adminOnly('اطلاعات عضو دیگری را تغییر دهد');
             const allowed = new Set(['email', 'phone', 'weeklyCapacityHours', 'id', 'password']);
             const cur = view.members[i] as unknown as Record<string, unknown>;
             if (Object.entries(data).some(([k, v]) => !allowed.has(k) && JSON.stringify(v) !== JSON.stringify(cur[k]))) {
-              adminOnly('نام، نقش، برنامهٔ کاری یا سطح دسترسی عضو را تغییر دهد');
+              adminOnly('نام، نقش یا برنامهٔ کاری عضو را تغییر دهد');
             }
             patch = Object.fromEntries(Object.entries(data).filter(([k]) => allowed.has(k)));
           }
-          const member = cleanMember({ ...view.members[i], ...patch, id: op.id });
+          const mergedMemberInput = patch.title !== undefined && patch.roleId === undefined ? { ...view.members[i], ...patch, roleId: '', id: op.id } : { ...view.members[i], ...patch, id: op.id };
+          const member = cleanMember(mergedMemberInput, current.roles);
           if (!member) invalid('عضو');
           const saved = withPassword(member, view.members);
           view.members[i] = saved;
@@ -286,6 +301,7 @@ export function applyEntityOp(
     }
     case 'customers': {
       if (op.method === 'create') {
+        if (!canEditCustomers) adminOnly('مشتری جدید اضافه کند');
         const id = str(data.id) || createProjectId();
         if (view.customers.some((c) => c.id === id)) throw new EntityError(409, 'مشتری‌ای با این شناسه وجود دارد.');
         const customer = cleanCustomer({ ...data, id });
@@ -296,11 +312,12 @@ export function applyEntityOp(
         const i = view.customers.findIndex((c) => c.id === op.id);
         if (i < 0) throw notFound('مشتری');
         if (op.method === 'delete') {
-          if (!admin) adminOnly('مشتری را حذف کند');
+          if (!canDeleteCustomers) adminOnly('مشتری را حذف کند');
           if (current.projects.some((p) => p.customerId === op.id)) throw new EntityError(409, 'این مشتری پروژه دارد؛ به‌جای حذف، وضعیتش را «بایگانی» کنید.');
           entity = view.customers[i];
           view.customers.splice(i, 1);
         } else {
+          if (!canEditCustomers) adminOnly('اطلاعات مشتری را ویرایش کند');
           const customer = cleanCustomer({ ...view.customers[i], ...data, id: op.id });
           if (!customer) invalid('مشتری');
           view.customers[i] = customer;
@@ -312,8 +329,9 @@ export function applyEntityOp(
     }
     case 'pulses': {
       const checkProject = (projectId: string) => {
+        if (!canEditAllProjects && !canEditOwnProjects) adminOnly('پالس هفتگی ثبت یا ویرایش کند');
         if (!view.projects.some((p) => p.id === projectId)) throw notFound('پروژه');
-        if (!admin && partial.has(projectId)) throw new EntityError(403, 'پالس فقط برای پروژه‌ای ثبت می‌شود که مالک یا مدیر فنی آن هستید.');
+        if (!canEditAllProjects && partial.has(projectId)) throw new EntityError(403, 'پالس فقط برای پروژه‌ای ثبت می‌شود که مالک یا مدیر فنی آن هستید.');
       };
       if (op.method === 'create') {
         const projectId = str(data.projectId);
@@ -326,7 +344,7 @@ export function applyEntityOp(
           projectId,
           health: str(data.health) || undefined,
           weekStart: weekStartOf(str(data.weekStart) || getTodayIsoTehran()),
-          author: admin && str(data.author) ? str(data.author) : me?.id ?? user.displayName,
+          author: canEditAllProjects && str(data.author) ? str(data.author) : me?.id ?? user.displayName,
           createdAt: now,
           updatedAt: now,
         });
@@ -352,7 +370,7 @@ export function applyEntityOp(
             id: cur.id,
             projectId,
             weekStart: data.weekStart === undefined ? cur.weekStart : weekStartOf(str(data.weekStart)),
-            author: admin && data.author !== undefined ? str(data.author) : cur.author,
+            author: canEditAllProjects && data.author !== undefined ? str(data.author) : cur.author,
             createdAt: cur.createdAt,
             updatedAt: now,
           });
@@ -366,7 +384,8 @@ export function applyEntityOp(
     case 'workDays': {
       view.workDays ??= [];
       if (op.method === 'create') {
-        const memberId = admin && str(data.memberId) ? str(data.memberId) : me?.id ?? '';
+        if (!canManageHr && !canSelfHr) adminOnly('روز کاری ثبت کند');
+        const memberId = canManageHr && str(data.memberId) ? str(data.memberId) : me?.id ?? '';
         if (!memberId) throw new EntityError(422, 'عضو متناظر برای ثبت روز کاری مشخص نیست.');
         const date = str(data.date).slice(0, 10) || getTodayIsoTehran();
         if (current.workDays.some((w) => w.memberId === memberId && w.date === date)) {
@@ -385,10 +404,11 @@ export function applyEntityOp(
         if (i < 0) throw notFound('روز کاری');
         const cur = view.workDays[i]!;
         if (op.method === 'delete') {
-          if (!admin) adminOnly('روز کاری را حذف کند');
+          if (!canManageHr) adminOnly('روز کاری را حذف کند');
           entity = cur;
           view.workDays.splice(i, 1);
         } else {
+          if (!canManageHr && !canSelfHr) adminOnly('روز کاری را ویرایش کند');
           const wd = cleanWorkDay({ ...cur, ...data, id: cur.id, memberId: cur.memberId, date: cur.date, updatedAt: now });
           if (!wd) invalid('روز کاری');
           if (wd.status === 'closed' && !wd.eodReport.trim()) {
@@ -403,7 +423,8 @@ export function applyEntityOp(
     case 'attendanceCorrections': {
       view.attendanceCorrections ??= [];
       if (op.method === 'create') {
-        const memberId = admin && str(data.memberId) ? str(data.memberId) : me?.id ?? '';
+        if (!canManageHr && !canSelfHr) adminOnly('درخواست اصلاح تردد ثبت کند');
+        const memberId = canManageHr && str(data.memberId) ? str(data.memberId) : me?.id ?? '';
         if (!memberId) throw new EntityError(422, 'عضو متناظر برای ثبت درخواست اصلاح تردد مشخص نیست.');
         const id = str(data.id) || createProjectId();
         const corr = cleanCorrection({
@@ -440,11 +461,11 @@ export function applyEntityOp(
         if (i < 0) throw notFound('درخواست اصلاح تردد');
         const cur = view.attendanceCorrections[i]!;
         if (op.method === 'delete') {
-          if (!admin) adminOnly('درخواست اصلاح تردد را حذف کند');
+          if (!canManageHr) adminOnly('درخواست اصلاح تردد را حذف کند');
           entity = cur;
           view.attendanceCorrections.splice(i, 1);
         } else {
-          if (!admin) adminOnly('درخواست اصلاح تردد را بررسی و تأیید/رد کند');
+          if (!canManageHr) adminOnly('درخواست اصلاح تردد را بررسی و تأیید/رد کند');
           const nextStatus = str(data.status) || cur.status;
           const managerNote = data.managerNote === undefined ? cur.managerNote : str(data.managerNote);
           if (nextStatus === 'rejected' && !managerNote) {
@@ -502,7 +523,8 @@ export function applyEntityOp(
     case 'leaveRequests': {
       view.leaveRequests ??= [];
       if (op.method === 'create') {
-        const memberId = admin && str(data.memberId) ? str(data.memberId) : me?.id ?? '';
+        if (!canManageHr && !canSelfHr) adminOnly('درخواست مرخصی ثبت کند');
+        const memberId = canManageHr && str(data.memberId) ? str(data.memberId) : me?.id ?? '';
         if (!memberId) throw new EntityError(422, 'عضو متناظر برای ثبت مرخصی مشخص نیست.');
         const id = str(data.id) || createProjectId();
         const leave = cleanLeave({
@@ -532,27 +554,28 @@ export function applyEntityOp(
         if (i < 0) throw notFound('درخواست مرخصی');
         const cur = view.leaveRequests[i]!;
         if (op.method === 'delete') {
-          if (!admin) adminOnly('درخواست مرخصی را حذف کند');
+          if (!canManageHr) adminOnly('درخواست مرخصی را حذف کند');
           entity = cur;
           view.leaveRequests.splice(i, 1);
         } else {
+          if (!canManageHr && !canSelfHr) adminOnly('درخواست مرخصی را تغییر دهد');
           const nextStatus = str(data.status) || cur.status;
-          if (!admin) {
+          if (!canManageHr) {
             if (cur.status !== 'pending' && cur.status !== 'draft') {
-              throw new EntityError(403, 'مرخصی تأیید یا ردشده فقط توسط مدیر سامانه قابل تغییر است.');
+              throw new EntityError(403, 'مرخصی تأیید یا ردشده فقط با مجوز مدیریت منابع انسانی قابل تغییر است.');
             }
             if (nextStatus !== 'cancelled' && nextStatus !== 'pending' && nextStatus !== 'draft') {
               adminOnly('مرخصی را تأیید یا رد کند');
             }
           }
-          const managerNote = admin && data.managerNote !== undefined ? str(data.managerNote) : cur.managerNote;
+          const managerNote = canManageHr && data.managerNote !== undefined ? str(data.managerNote) : cur.managerNote;
           if (nextStatus === 'rejected' && !managerNote) {
             throw new EntityError(422, 'هنگام رد مرخصی، نوشتن توضیح مدیریت الزامی است.');
           }
-          const reviewed = admin && (nextStatus === 'approved' || nextStatus === 'rejected');
+          const reviewed = canManageHr && (nextStatus === 'approved' || nextStatus === 'rejected');
           const leave = cleanLeave({
             ...cur,
-            ...(admin
+            ...(canManageHr
               ? data
               : cur.status === 'draft'
                 ? {
@@ -607,7 +630,8 @@ export function applyEntityOp(
 
       if (op.method === 'create') {
         const kind = str(data.kind) === 'team' ? 'team' : 'project';
-        if (kind === 'team' && !admin) adminOnly('جلسهٔ تیمی بسازد');
+        if (kind === 'team' && !canManageTeamMeetings) adminOnly('جلسهٔ تیمی بسازد');
+        if (kind === 'project' && !canManageTeamMeetings && !canEditAllProjects && !canEditOwnProjects) adminOnly('جلسهٔ پروژه بسازد');
         const id = str(data.id) || createProjectId();
         if (current.erpMeetings.some((x) => x.id === id)) throw new EntityError(409, 'جلسه‌ای با این شناسه وجود دارد.');
         const meeting = cleanErpMeeting({
@@ -627,11 +651,11 @@ export function applyEntityOp(
         if (i < 0) throw notFound('جلسه');
         const cur = view.erpMeetings[i]!;
         if (op.method === 'delete') {
-          if (!admin && cur.kind === 'team') adminOnly('جلسهٔ تیمی را حذف کند');
+          if (!canManageTeamMeetings && cur.kind === 'team') adminOnly('جلسهٔ تیمی را حذف کند');
           entity = cur;
           view.erpMeetings.splice(i, 1);
         } else {
-          if (!admin && cur.kind === 'team') adminOnly('جلسهٔ تیمی را ویرایش کند');
+          if (!canManageTeamMeetings && cur.kind === 'team') adminOnly('جلسهٔ تیمی را ویرایش کند');
           const meeting = cleanErpMeeting({
             ...cur,
             ...data,
@@ -649,7 +673,7 @@ export function applyEntityOp(
       break;
     }
     case 'vaultCredentials': {
-      if (!admin) adminOnly('گاوصندوق اعتبارنامه‌ها را مدیریت کند');
+      if (!canManageVault) adminOnly('گاوصندوق اعتبارنامه‌ها را مدیریت کند');
       view.vaultCredentials ??= [];
       if (op.method === 'create') {
         const id = str(data.id) || createProjectId();
@@ -697,7 +721,7 @@ export function applyEntityOp(
       break;
     }
     case 'vaultGrants': {
-      if (!admin) adminOnly('دسترسی افراد به گاوصندوق را تغییر دهد');
+      if (!canManageVault) adminOnly('دسترسی افراد به گاوصندوق را تغییر دهد');
       view.vaultGrants ??= [];
       if (op.method === 'create') {
         const credentialId = str(data.credentialId);
@@ -736,7 +760,7 @@ export function applyEntityOp(
 
   let next: WorkspacePayload;
   try {
-    next = admin ? (op.kind === 'vaultCredentials' ? view : preserveVaultSecrets(current, view)) : mergeScopedWrite(current, normalizeWorkspacePayload({ ...view, revision: current.revision }), user);
+    next = admin || (op.kind === 'vaultCredentials' && canManageVault) ? (op.kind === 'vaultCredentials' ? view : preserveVaultSecrets(current, view)) : mergeScopedWrite(current, normalizeWorkspacePayload({ ...view, revision: current.revision }), user);
   } catch (error) {
     if (error instanceof AccessError) throw new EntityError(403, error.message);
     throw error;

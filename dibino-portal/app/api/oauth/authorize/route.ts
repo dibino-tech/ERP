@@ -45,7 +45,7 @@ async function resolveAuthenticatedUser(request: NextRequest) {
   if (sessionUser.role !== 'admin' && member && !isMemberEmploymentActive(member)) {
     return null;
   }
-  return effectiveUser(sessionUser, ws.members);
+  return effectiveUser(sessionUser, ws.members, ws.roles);
 }
 
 /** بررسی پارامترهای OAuth و وضعیت نشست کاربر برای صفحهٔ تأیید دسترسی. */

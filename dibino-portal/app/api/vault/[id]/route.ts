@@ -67,7 +67,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx<{ id: string }>) {
       if (sessionUser.role !== 'admin' && member && !isMemberEmploymentActive(member)) {
         throw new EntityError(403, 'حساب همکاری شما غیرفعال است.');
       }
-      const { next, entity } = applyEntityOp(current, effectiveUser(sessionUser, current.members), {
+      const { next, entity } = applyEntityOp(current, effectiveUser(sessionUser, current.members, current.roles), {
         kind: 'vaultCredentials',
         method: 'update',
         id,

@@ -4,7 +4,8 @@ import { getMongoClient, getMongoDbName } from './mongo-client';
 import { decryptSecret, encryptSecret, isVaultConfigured } from './vault-crypto';
 import { getRequestUser, SessionStoreError } from './auth';
 import { getWorkspaceRepository } from './storage';
-import { effectiveUser } from '../src/access';
+import { effectiveUser, hasPermission } from '../src/access';
+import type { PermissionKey } from '../src/roles';
 import type { AuthUser, WorkspacePayload } from '../src/types';
 import type {
   OrderLookup,
@@ -121,7 +122,11 @@ export async function upsertTarazIntegration(
   return doc;
 }
 
-export async function requireAdminApi(request: NextRequest): Promise<
+export async function requirePermissionApi(
+  request: NextRequest,
+  permission: PermissionKey,
+  forbiddenMessage = 'نقش شما مجوز دسترسی به این بخش را ندارد.',
+): Promise<
   | { ok: true; user: AuthUser; workspace: WorkspacePayload }
   | { ok: false; status: number; message: string }
 > {
@@ -138,11 +143,18 @@ export async function requireAdminApi(request: NextRequest): Promise<
     return { ok: false, status: 401, message: 'لطفاً ابتدا وارد حساب کاربری شوید.' };
   }
   const workspace = await getWorkspaceRepository().read();
-  const eff = effectiveUser(sessionUser, workspace.members);
-  if (eff.role !== 'admin') {
-    return { ok: false, status: 403, message: 'این بخش فقط برای مدیر سامانه در دسترس است.' };
+  const eff = effectiveUser(sessionUser, workspace.members, workspace.roles);
+  if (!hasPermission(eff, permission)) {
+    return { ok: false, status: 403, message: forbiddenMessage };
   }
   return { ok: true, user: eff, workspace };
+}
+
+export async function requireAdminApi(request: NextRequest): Promise<
+  | { ok: true; user: AuthUser; workspace: WorkspacePayload }
+  | { ok: false; status: number; message: string }
+> {
+  return requirePermissionApi(request, 'taraz.manage', 'این بخش فقط با مجوز مدیریت اتصال تراز در دسترس است.');
 }
 
 export async function getValidTarazAccessToken(

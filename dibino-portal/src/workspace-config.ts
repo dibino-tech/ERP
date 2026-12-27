@@ -1,4 +1,14 @@
 import { nowTehran, projectInsight } from './dashboard';
+import {
+  createDefaultRoles,
+  DEFAULT_MEMBER_PERMISSIONS,
+  findRoleById,
+  findRoleByName,
+  normalizeRoles,
+  SYSTEM_ADMIN_ROLE_ID,
+  SYSTEM_ADMIN_ROLE_NAME,
+} from './roles';
+import type { RoleDefinition } from './roles';
 import { createDefaultModuleSettings } from './erp-domain';
 import type { ErpMeeting, ModuleSettings, VaultAccessGrant, VaultCredential } from './erp-domain';
 import {
@@ -100,6 +110,7 @@ export function createEmptyWorkspace(): WorkspacePayload {
   return {
     projects: [],
     customers: [],
+    roles: createDefaultRoles(),
     members: [],
     pulses: [],
     workDays: [],
@@ -264,31 +275,85 @@ function normalizeWeeklySchedule(raw: unknown): WeeklyWorkDay[] {
   );
 }
 
-function normalizeMember(raw: unknown): WorkspaceMember | null {
+function ensureViewerRole(roles: RoleDefinition[]): RoleDefinition {
+  const existing = findRoleById(roles, 'role-viewer') ?? findRoleByName(roles, 'فقط مشاهده');
+  if (existing) return existing;
+  const created: RoleDefinition = {
+    id: 'role-viewer',
+    name: 'فقط مشاهده',
+    description: 'مشاهده بدون اجازه ویرایش (مهاجرت از داده‌های قبلی)',
+    permissions: [],
+  };
+  roles.push(created);
+  return created;
+}
+
+function resolveMemberRole(
+  rec: Record<string, unknown>,
+  roles: RoleDefinition[],
+): { roleId: string; title: string } {
+  const rawRoleId = sanitizePlainText(rec.roleId, 100);
+  const rawTitle = sanitizePlainText(rec.title, 100);
+  const legacyAccess = typeof rec.accessLevel === 'string' ? rec.accessLevel.trim() : '';
+
+  if (rawRoleId) {
+    const byId = findRoleById(roles, rawRoleId);
+    if (byId) return { roleId: byId.id, title: byId.name };
+  }
+
+  // مهاجرت خودکار از داده‌های قدیمی (accessLevel / title) به نقش پویا
+  if (legacyAccess === 'admin') {
+    return { roleId: SYSTEM_ADMIN_ROLE_ID, title: SYSTEM_ADMIN_ROLE_NAME };
+  }
+
+  if (legacyAccess === 'viewer') {
+    const viewer = ensureViewerRole(roles);
+    return { roleId: viewer.id, title: viewer.name };
+  }
+
+  if (rawTitle) {
+    const byName = findRoleByName(roles, rawTitle);
+    if (byName) return { roleId: byName.id, title: byName.name };
+    const slugId = `role-migrated-${roles.length + 1}`;
+    const created: RoleDefinition = {
+      id: slugId,
+      name: rawTitle,
+      description: 'نقش مهاجرت‌شده از عنوان شغلی قبلی',
+      permissions: [...DEFAULT_MEMBER_PERMISSIONS],
+    };
+    roles.push(created);
+    return { roleId: created.id, title: created.name };
+  }
+
+  return { roleId: '', title: '' };
+}
+
+function normalizeMember(raw: unknown, roles: RoleDefinition[]): WorkspaceMember | null {
   if (!raw || typeof raw !== 'object') return null;
-  const rec = raw as Partial<WorkspaceMember> & { passwordHash?: unknown };
+  const rec = raw as Record<string, unknown>;
   const id = sanitizePlainText(rec.id, 100);
   const name = sanitizePlainText(rec.name, 100);
   if (!id || !name) return null;
   const cap =
     rec.weeklyCapacityHours === null ||
     rec.weeklyCapacityHours === undefined ||
-    (rec.weeklyCapacityHours as unknown) === ''
+    rec.weeklyCapacityHours === ''
       ? NaN
       : Number(rec.weeklyCapacityHours);
   const employmentStatus = sanitizePlainText(rec.employmentStatus, 60) || (rec.active === false ? 'خاتمه‌یافته' : 'فعال');
   const active = rec.active !== false && employmentStatus !== 'معلق' && employmentStatus !== 'خاتمه‌یافته';
   const hash = typeof rec.passwordHash === 'string' ? rec.passwordHash.trim() : '';
+  const { roleId, title } = resolveMemberRole(rec, roles);
   const member: WorkspaceMember = {
     id,
     name,
     username: sanitizePlainText(rec.username, 100),
     active,
-    title: sanitizePlainText(rec.title, 100),
+    roleId,
+    title,
     weeklyCapacityHours: Number.isFinite(cap) && cap >= 0 && cap <= 168 ? Math.round(cap * 10) / 10 : null,
     email: sanitizePlainText(rec.email, 200),
     phone: sanitizePlainText(rec.phone, 40),
-    accessLevel: rec.accessLevel === 'admin' || rec.accessLevel === 'editor' || rec.accessLevel === 'viewer' ? rec.accessLevel : '',
     department: sanitizePlainText(rec.department, 80),
     cooperationType: sanitizePlainText(rec.cooperationType, 60),
     employmentStatus,
@@ -689,11 +754,12 @@ export function normalizeWorkspacePayload(input: unknown): WorkspacePayload {
     ? raw.customers.slice(0, WORKSPACE_LIMITS.customers).map(normalizeCustomer).filter((c): c is CustomerRecord => c !== null)
     : [];
 
+  const roles = normalizeRoles(raw.roles);
   const seenMembers = new Set<string>();
   const members = Array.isArray(raw.members)
     ? raw.members
         .slice(0, WORKSPACE_LIMITS.members)
-        .map(normalizeMember)
+        .map((m) => normalizeMember(m, roles))
         .filter((m): m is WorkspaceMember => m !== null && !seenMembers.has(m.id) && Boolean(seenMembers.add(m.id)))
     : [];
 
@@ -709,6 +775,7 @@ export function normalizeWorkspacePayload(input: unknown): WorkspacePayload {
   return {
     projects,
     customers,
+    roles,
     members,
     pulses: normalizePulses(raw.pulses),
     workDays: normalizeWorkDays(raw.workDays),
@@ -793,6 +860,7 @@ export function mergeWorkspaces(
       ...remote,
       projects: mergeById(base.projects, local.projects, remote.projects, conflicts, 'project'),
       customers: mergeById(base.customers, local.customers, remote.customers, conflicts, 'customer'),
+      roles: normalizeRoles(mergeById(base.roles ?? [], local.roles ?? [], remote.roles ?? [], conflicts, 'role')),
       members: mergeById(base.members ?? [], local.members ?? [], remote.members ?? [], conflicts, 'member'),
       pulses: mergeById(base.pulses ?? [], local.pulses ?? [], remote.pulses ?? [], conflicts, 'pulse'),
       workDays: mergeById(base.workDays ?? [], local.workDays ?? [], remote.workDays ?? [], conflicts, 'workDay'),

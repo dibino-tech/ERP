@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { NextRequest } from 'next/server';
+import { canUserWrite } from '../src/roles';
 import type { AuthUser, UserRole } from '../src/types';
 import { isPasswordHash, safeEqual, verifyPasswordHash } from './passwords';
 import { SessionStoreError, isSessionRevoked, revokeSession } from './session-store';
@@ -198,7 +199,7 @@ export async function verifyLogin(username: string, password: string): Promise<A
   const { verifyMemberCredentials } = await import('./member-credentials');
   try {
     const ws = await getWorkspaceRepository().read();
-    const memberUser = verifyMemberCredentials(ws.members, username, password);
+    const memberUser = verifyMemberCredentials(ws.members, username, password, ws.roles);
     if (memberUser) return memberUser;
   } catch (error) {
     console.error('[auth] member credential lookup failed', error);
@@ -281,5 +282,5 @@ export async function getRequestUser(request: NextRequest): Promise<AuthUser | n
 }
 
 export function canEdit(user: AuthUser): boolean {
-  return user.role === 'admin' || user.role === 'editor';
+  return canUserWrite(user);
 }

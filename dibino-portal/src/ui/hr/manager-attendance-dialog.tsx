@@ -70,7 +70,8 @@ export function ManagerAttendanceDialog({
   memberId: string;
   initialDate?: string;
 }) {
-  const { workspace, update, isAdmin } = useWorkspace();
+  const { workspace, update, can } = useWorkspace();
+  const isAdmin = can('hr.manage');
   const toast = useToast();
 
   const member = useMemo(() => workspace.members.find((m) => m.id === memberId), [workspace.members, memberId]);

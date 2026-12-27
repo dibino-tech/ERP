@@ -45,7 +45,7 @@ function makeMember(partial: Partial<WorkspaceMember>): WorkspaceMember {
     weeklyCapacityHours: 40,
     email: partial.email ?? 'sara@dibino.tech',
     phone: partial.phone ?? '09121234567',
-    accessLevel: '',
+    roleId: 'role-designer',
     department: partial.department ?? 'محصول',
     cooperationType: 'monthly',
     employmentStatus: 'فعال',

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ALL_PERMISSIONS } from './roles';
 import { normalizeTimeInput } from './hr-domain';
 
 /**
@@ -381,7 +382,7 @@ export const MemberSchema = z.object({
     .optional(),
   email: str(200).optional(),
   phone: str(40).optional(),
-  accessLevel: z.enum(['', 'admin', 'editor', 'viewer']).optional(),
+  roleId: str(100).optional(),
   department: str(80).optional(),
   cooperationType: str(60).optional(),
   employmentStatus: str(60).optional(),
@@ -403,9 +404,20 @@ export const PulseSchema = z.object({
 
 const color = z.enum(['orange', 'red', 'brown', 'sand', 'green', 'blue', 'copper']);
 
+export const PermissionKeySchema = z.enum(ALL_PERMISSIONS);
+
+export const RoleDefinitionSchema = z.object({
+  id,
+  name: z.string().trim().min(1, { message: 'نام نقش الزامی است.' }).max(100),
+  description: str(300).optional(),
+  permissions: z.array(PermissionKeySchema).max(ALL_PERMISSIONS.length),
+  isSystemAdmin: z.boolean().optional(),
+});
+
 export const WorkspaceSchema = z.object({
   projects: z.array(ProjectSchema).max(WORKSPACE_LIMITS.projects),
   customers: z.array(CustomerSchema).max(WORKSPACE_LIMITS.customers),
+  roles: z.array(RoleDefinitionSchema).max(100).optional(),
   members: z.array(MemberSchema).max(WORKSPACE_LIMITS.members).optional(),
   pulses: z.array(PulseSchema).max(WORKSPACE_LIMITS.pulses).optional(),
   workDays: z.array(WorkDaySchema).max(WORKSPACE_LIMITS.workDays).optional(),

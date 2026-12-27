@@ -1,3 +1,12 @@
+import {
+  ALL_PERMISSIONS,
+  createDefaultRoles,
+  DEFAULT_MEMBER_PERMISSIONS,
+  findRoleById,
+  findRoleByName,
+  hasAnyWritePermission,
+} from '../src/roles';
+import type { PermissionKey, RoleDefinition } from '../src/roles';
 import type { AuthUser, UserRole, WorkspaceMember } from '../src/types';
 import { hashPassword, isPasswordHash, verifyPasswordHash } from './passwords';
 
@@ -113,25 +122,39 @@ export function redactWorkspaceMembers<T extends { members: WorkspaceMember[] }>
   };
 }
 
-function roleForMember(member: WorkspaceMember): UserRole {
-  return member.accessLevel === 'admin' || member.accessLevel === 'editor' || member.accessLevel === 'viewer'
-    ? member.accessLevel
-    : 'editor';
-}
-
-export function authUserFromMember(member: WorkspaceMember): AuthUser {
-  const role = roleForMember(member);
+export function authUserFromMember(member: WorkspaceMember, roles?: RoleDefinition[]): AuthUser {
+  const effectiveRoles = roles && roles.length > 0 ? roles : createDefaultRoles();
+  const roleDef = findRoleById(effectiveRoles, member.roleId) ?? findRoleByName(effectiveRoles, member.title);
+  if (roleDef) {
+    const perms: PermissionKey[] = roleDef.isSystemAdmin ? [...ALL_PERMISSIONS] : [...roleDef.permissions];
+    const role: UserRole = roleDef.isSystemAdmin ? 'admin' : hasAnyWritePermission(perms) ? 'editor' : 'viewer';
+    return {
+      username: loginUsername(member),
+      displayName: member.name,
+      role,
+      roleId: roleDef.id,
+      roleLabel: roleDef.name,
+      permissions: perms,
+      memberId: member.id,
+    };
+  }
   return {
     username: loginUsername(member),
     displayName: member.name,
-    role,
-    roleLabel: ROLE_LABELS[role],
+    role: 'editor',
+    roleLabel: member.title || ROLE_LABELS.editor,
+    permissions: [...DEFAULT_MEMBER_PERMISSIONS],
     memberId: member.id,
   };
 }
 
 /** ورود با حساب تعریف‌شده روی عضو تیم (پس از بررسی کاربران env). */
-export function verifyMemberCredentials(members: WorkspaceMember[], username: string, password: string): AuthUser | null {
+export function verifyMemberCredentials(
+  members: WorkspaceMember[],
+  username: string,
+  password: string,
+  roles?: RoleDefinition[],
+): AuthUser | null {
   const key = username.trim().toLowerCase();
   if (!key) return null;
   const target = members.find((m) => {

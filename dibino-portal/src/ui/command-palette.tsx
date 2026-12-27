@@ -46,7 +46,9 @@ interface CommandItem {
  */
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
-  const { workspace, isAdmin } = useWorkspace();
+  const { workspace, can } = useWorkspace();
+  const canOpenSettings = can('settings.manage') || can('roles.manage') || can('mcp.manage') || can('taraz.manage');
+  const canManageVault = can('vault.manage');
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -64,13 +66,13 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       { id: 'pg-timeline', group: 'صفحه‌ها', label: 'زمان‌بندی', icon: CalendarRange, href: '/timeline' },
       { id: 'pg-ms', group: 'صفحه‌ها', label: 'مایلستون‌ها', icon: Flag, href: '/milestones' },
       { id: 'pg-cust', group: 'صفحه‌ها', label: 'مشتری‌ها', icon: Users, href: '/customers' },
-      ...(isAdmin ? [{ id: 'pg-set', group: 'صفحه‌ها', label: 'تنظیمات ماژول‌ها', icon: Settings, href: '/settings' }] : []),
+      ...(canOpenSettings ? [{ id: 'pg-set', group: 'صفحه‌ها', label: 'تنظیمات ماژول‌ها', icon: Settings, href: '/settings' }] : []),
     ];
 
     const quickActions: CommandItem[] = [
       { id: 'qa-att', group: 'میان‌برهای سریع', label: 'ثبت ورود / خروج و گزارش پایان روز', hint: 'منابع انسانی', icon: Clock, href: '/hr?tab=my-day' },
       { id: 'qa-leave', group: 'میان‌برهای سریع', label: 'ثبت یا پیگیری مرخصی', hint: 'منابع انسانی', icon: CalendarDays, href: '/hr?tab=leaves' },
-      ...(isAdmin
+      ...(canManageVault
         ? [{ id: 'qa-team', group: 'میان‌برهای سریع', label: 'کارتابل تأیید مدیریت منابع انسانی', hint: 'مرخصی‌ها و اصلاح تردد', icon: ShieldCheck, href: '/hr?tab=team' }]
         : []),
     ];
@@ -108,7 +110,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     }));
 
     return [...quickActions, ...pages, ...projects, ...members, ...vault];
-  }, [workspace.projects, workspace.members, workspace.vaultCredentials, isAdmin]);
+  }, [workspace.projects, workspace.members, workspace.vaultCredentials, canOpenSettings, canManageVault]);
 
   const filtered = useMemo(() => {
     const q = normalizeIdentity(query);
